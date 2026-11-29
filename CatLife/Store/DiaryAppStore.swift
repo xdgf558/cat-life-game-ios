@@ -702,10 +702,10 @@ final class DiaryAppStore {
         guard isLoaded, !hasEntered else { return }
         hasEntered = true
         let startOut = engine.start(now: nowMs)
-        syncStateAndApply(events: startOut.events, save: false)
+        syncStateAndApply(events: startOut.events, save: false, allowOutingReturnWalk: false)
         if state.orders.storyBackpay > 0 {
             let backpayOut = engine.takeStoryBackpay(now: nowMs)
-            syncStateAndApply(events: backpayOut.events, save: false)
+            syncStateAndApply(events: backpayOut.events, save: false, allowOutingReturnWalk: false)
             if backpayOut.value > 0 {
                 notices.show(GameStrings.format("story.backpayNotice", backpayOut.value))
             }
@@ -713,7 +713,7 @@ final class DiaryAppStore {
 
         let visit = engine.visitHome(now: nowMs)
         lastPresencePingMs = nowMs
-        syncStateAndApply(events: visit.events, save: true)
+        syncStateAndApply(events: visit.events, save: true, allowOutingReturnWalk: false)
         refreshXueqiuHangoutIfUnanchored()
         syncCatRooms(allowWalk: false)
         if state.tutorialStep == .finish && !photoQueue.contains(DiaryCatalog.tutorialPhotoID) {
@@ -749,7 +749,6 @@ final class DiaryAppStore {
 
     func tickHomePresence() {
         guard isLoaded, hasEntered, isForeground, activeScreen == .home else { return }
-        let hadOuting = (state.home.outing != nil)
         _ = refreshDayIfNeeded()
         if let outing = state.home.outing, nowMs >= outing.returnAt {
             let out = engine.checkOuting(now: nowMs)
@@ -759,11 +758,7 @@ final class DiaryAppStore {
             let out = engine.stayHome(now: nowMs)
             syncStateAndApply(events: out.events, save: true)
         }
-        let returnedFromOuting = hadOuting && state.home.outing == nil
         syncCatRooms(allowWalk: true)
-        if returnedFromOuting && !isXiaojuOut && isXiaojuInActiveRoom && canXiaojuWander && !isDecorating && xiaojuWalk == nil {
-            arriveXiaoju(mode: .room)
-        }
     }
 
     func retrySaveNow() {
@@ -786,18 +781,22 @@ final class DiaryAppStore {
             }
         } else if !wasForeground, foreground, isLoaded, hasEntered {
             overlaysReady = true
+            let hadOuting = (state.home.outing != nil)
             let dayOut = engine.refreshDay(now: nowMs)
             if dayOut.didMutate || engine.state != state {
-                syncStateAndApply(events: dayOut.events, save: true)
+                syncStateAndApply(events: dayOut.events, save: true, allowOutingReturnWalk: false)
             }
             if activeScreen == .home {
                 let visit = engine.visitHome(now: nowMs)
                 lastPresencePingMs = nowMs
-                syncStateAndApply(events: visit.events, save: true)
+                syncStateAndApply(events: visit.events, save: true, allowOutingReturnWalk: false)
                 refreshXueqiuHangoutIfUnanchored()
                 syncCatRooms(allowWalk: false)
+                let returnedFromOuting = hadOuting && state.home.outing == nil
                 if !isDecorating {
-                    if isXiaojuInActiveRoom && canXiaojuWander { arriveXiaoju(mode: .enter) }
+                    if isXiaojuInActiveRoom && canXiaojuWander {
+                        arriveXiaoju(mode: returnedFromOuting ? .room : .enter)
+                    }
                     if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
                 }
                 if let note = visit.value.offlineNoteID {
@@ -823,12 +822,16 @@ final class DiaryAppStore {
         activeScreen = screen
         audio.play(.tap, userInitiated: true)
         if screen == .home {
+            let hadOuting = (state.home.outing != nil)
             let visit = engine.visitHome(now: nowMs)
             lastPresencePingMs = nowMs
-            syncStateAndApply(events: visit.events, save: true)
+            syncStateAndApply(events: visit.events, save: true, allowOutingReturnWalk: false)
             refreshXueqiuHangoutIfUnanchored()
             syncCatRooms(allowWalk: false)
-            if isXiaojuInActiveRoom && canXiaojuWander { arriveXiaoju(mode: .enter) }
+            let returnedFromOuting = hadOuting && state.home.outing == nil
+            if isXiaojuInActiveRoom && canXiaojuWander {
+                arriveXiaoju(mode: returnedFromOuting ? .room : .enter)
+            }
             if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
             if let note = visit.value.offlineNoteID {
                 offlineNoteID = note
@@ -1181,10 +1184,6 @@ final class DiaryAppStore {
         switch out.value {
         case .recalled:
             syncStateAndApply(events: out.events, save: true)
-            syncCatRooms(allowWalk: false)
-            if activeScreen == .home && !isDecorating && isXiaojuInActiveRoom && canXiaojuWander {
-                arriveXiaoju(mode: .room)
-            }
             audio.play(.catHappy, userInitiated: true)
             notices.show(GameStrings.text("outing.recalledNotice"))
         case .failed(.usedToday):
@@ -1556,7 +1555,7 @@ final class DiaryAppStore {
         xueqiuSpot = RoomID.defaultXueqiuSpot
         // Sync fresh Day-1 state BEFORE clearing `activeSheet` so `activeSheet.didSet`
         // cannot inspect the previous diary's elapsed days and re-queue an old milestone.
-        syncStateAndApply(events: out.events, save: true)
+        syncStateAndApply(events: out.events, save: true, allowOutingReturnWalk: false)
         syncCatRooms(allowWalk: false)
         activeSheet = nil
         notices.show(GameStrings.text("settings.resetDone"))
@@ -1597,9 +1596,14 @@ final class DiaryAppStore {
         milestoneModal = show
     }
 
-    private func syncStateAndApply(events: [DiaryGameEvent], save: Bool) {
+    private func syncStateAndApply(
+        events: [DiaryGameEvent],
+        save: Bool,
+        allowOutingReturnWalk: Bool = true
+    ) {
         let previousDayKey = state.dayKey
         let previousWish = state.home.wish
+        let hadOuting = (state.home.outing != nil)
         let nextState = engine.state
         let dayRolled = nextState.dayKey != previousDayKey
             || events.contains(where: { if case .dayStarted = $0 { return true } else { return false } })
@@ -1658,6 +1662,19 @@ final class DiaryAppStore {
                 notices.show(GameStrings.format("wish.completedNotice", bonusXP))
             default:
                 break
+            }
+        }
+        // Any Home command (e.g. petting Xueqiu, ticking presence, or recalling) may settle a finished outing.
+        if allowOutingReturnWalk,
+           hadOuting,
+           state.home.outing == nil,
+           hasEntered,
+           isForeground,
+           activeScreen == .home,
+           !isDecorating {
+            syncCatRooms(allowWalk: false)
+            if !isXiaojuOut && isXiaojuInActiveRoom && canXiaojuWander {
+                arriveXiaoju(mode: .room)
             }
         }
         if save || dayRolled { scheduleSave() }
@@ -2358,8 +2375,8 @@ final class DiaryAppStore {
 
     private func refreshXueqiuHangoutIfUnanchored() {
         guard hasXueqiu else { return }
-        // Keep sleeping or hungry Xueqiu anchored in her current room instead of re-rolling her room.
-        guard xueqiuStayRoom == nil else { return }
+        // Only skip re-rolling once Xueqiu is already anchored sleeping or waiting hungry in a placed room.
+        guard xueqiuCurrentRoom == nil || xueqiuStayRoom == nil else { return }
         #if DEBUG
         if let forced = forcedXueqiuHangout {
             xueqiuHangout = forced

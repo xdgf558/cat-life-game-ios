@@ -2868,7 +2868,7 @@ final class DiaryAppStoreTests: XCTestCase {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
 
-        // 1. Sleeping Xueqiu anchored in Bedroom stays in Bedroom across room switches, Workshop round-trips, and foreground returns.
+        // 1. Sleeping Xueqiu anchored in her initial room stays put across room switches, Workshop round-trips, and foreground returns.
         var nightComps = DateComponents()
         nightComps.calendar = utcCal
         nightComps.timeZone = utcCal.timeZone
@@ -2876,16 +2876,29 @@ final class DiaryAppStoreTests: XCTestCase {
         nightComps.month = 11
         nightComps.day = 28
         nightComps.hour = 23
-        let night = try XCTUnwrap(nightComps.date)
-        let nightClock = MutableTestClock(night)
+        let baseNight = try XCTUnwrap(nightComps.date)
 
-        var nightState = DiaryGameState.fresh(now: DayClock.epochMs(night), calendar: utcCal)
+        var nightState = DiaryGameState.fresh(now: DayClock.epochMs(baseNight), calendar: utcCal)
         nightState.tutorialActive = false
         nightState.primaryCat.level = 8
         nightState.primaryCat.satiety = 85
-        var nightXq = DiaryCatState(id: .xueqiu, now: DayClock.epochMs(night))
+        var nightXq = DiaryCatState(id: .xueqiu, now: DayClock.epochMs(baseNight))
         nightXq.satiety = 85
         nightState.cats[.xueqiu] = nightXq
+
+        // 1a. Cold start at night with `.follow` timestamp sleeps with Xiaoju in Bedroom and never moves.
+        var followNight = baseNight
+        for offset in 0..<60 {
+            let candidate = baseNight.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(nightState, visitAt: DayClock.epochMs(candidate)) == .follow {
+                followNight = candidate
+                break
+            }
+        }
+        nightState.updatedAt = DayClock.epochMs(followNight)
+        nightState.primaryCat.updatedAt = DayClock.epochMs(followNight)
+        nightState.cats[.xueqiu]?.updatedAt = DayClock.epochMs(followNight)
+        let nightClock = MutableTestClock(followNight)
 
         let nightStore = DiaryAppStore(
             repository: FlakySaveRepository(initialState: nightState),
@@ -2894,11 +2907,12 @@ final class DiaryAppStoreTests: XCTestCase {
             calendar: utcCal
         )
         try await bootstrapReady(nightStore)
+        XCTAssertEqual(nightStore.xueqiuHangout, .follow)
         XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
 
         // Advance time across multiple Workshop & background cycles: sleeping Xueqiu must never teleport rooms.
         for step in 1...6 {
-            nightClock.now = night.addingTimeInterval(Double(step * 17))
+            nightClock.now = followNight.addingTimeInterval(Double(step * 17))
             nightStore.selectRoom(.livingroom)
             XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
             nightStore.switchScreen(to: .workshop)
@@ -2909,6 +2923,35 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
             XCTAssertNil(nightStore.xueqiuWalk)
         }
+
+        // 1b. Cold start while sleeping or hungry must STILL roll Xueqiu's initial hangout room instead of skipping selection.
+        var balconyNight = baseNight
+        for offset in 0..<200 {
+            let candidate = baseNight.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(nightState, visitAt: DayClock.epochMs(candidate)) == .room(.balcony) {
+                balconyNight = candidate
+                break
+            }
+        }
+        var coldBalconyNight = nightState
+        coldBalconyNight.updatedAt = DayClock.epochMs(balconyNight)
+        coldBalconyNight.primaryCat.updatedAt = DayClock.epochMs(balconyNight)
+        coldBalconyNight.cats[.xueqiu]?.updatedAt = DayClock.epochMs(balconyNight)
+        let balconyNightClock = MutableTestClock(balconyNight)
+        let balconyNightStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: coldBalconyNight),
+            adService: MockRewardedAdService(),
+            clock: { balconyNightClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(balconyNightStore)
+        XCTAssertEqual(balconyNightStore.xueqiuHangout, .room(.balcony))
+        XCTAssertEqual(balconyNightStore.xueqiuRoom, .balcony)
+        // Once placed on cold start, subsequent re-entries keep her anchored in Balcony.
+        balconyNightClock.now = followNight
+        balconyNightStore.switchScreen(to: .workshop)
+        balconyNightStore.switchScreen(to: .home)
+        XCTAssertEqual(balconyNightStore.xueqiuRoom, .balcony)
 
         // 2. Hungry Xueqiu stays put in her room across room switches and Home re-entry (both `.follow` and `.room(...)`).
         var dayComps = nightComps
@@ -3006,6 +3049,34 @@ final class DiaryAppStoreTests: XCTestCase {
         roomStore.setForeground(false)
         roomStore.setForeground(true)
         XCTAssertEqual(roomStore.xueqiuRoom, .bedroom)
+
+        // 2c. Cold start during daytime while hungry with a `.room(.balcony)` timestamp still rolls Balcony and stays anchored there.
+        var coldHungryBalcony = hungryState
+        var balconyNoon = noon
+        for offset in 0..<200 {
+            let candidate = noon.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(coldHungryBalcony, visitAt: DayClock.epochMs(candidate)) == .room(.balcony) {
+                balconyNoon = candidate
+                break
+            }
+        }
+        coldHungryBalcony.updatedAt = DayClock.epochMs(balconyNoon)
+        coldHungryBalcony.primaryCat.updatedAt = DayClock.epochMs(balconyNoon)
+        coldHungryBalcony.cats[.xueqiu]?.updatedAt = DayClock.epochMs(balconyNoon)
+        let balconyHungryClock = MutableTestClock(balconyNoon)
+        let balconyHungryStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: coldHungryBalcony),
+            adService: MockRewardedAdService(),
+            clock: { balconyHungryClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(balconyHungryStore)
+        XCTAssertEqual(balconyHungryStore.xueqiuHangout, .room(.balcony))
+        XCTAssertEqual(balconyHungryStore.xueqiuRoom, .balcony)
+        balconyHungryClock.now = followNoon
+        balconyHungryStore.switchScreen(to: .workshop)
+        balconyHungryStore.switchScreen(to: .home)
+        XCTAssertEqual(balconyHungryStore.xueqiuRoom, .balcony)
     }
 
     func testReduceMotionPetDoesNotJumpCatPosition() async throws {
@@ -3130,6 +3201,46 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertFalse(store.isXiaojuOut)
         XCTAssertTrue(store.isXiaojuInActiveRoom)
         XCTAssertEqual(store.xiaojuWalk?.room, .livingroom)
+
+        // Petting Xueqiu right as Xiaoju's outing ends also settles the outing AND plays Xiaoju's entry walk.
+        var multiInitial = initial
+        var xq = DiaryCatState(id: .xueqiu, now: DayClock.epochMs(noon))
+        xq.satiety = 90
+        multiInitial.cats[.xueqiu] = xq
+        var followNoon = noon
+        for offset in 0..<60 {
+            let candidate = noon.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(multiInitial, visitAt: DayClock.epochMs(candidate)) == .follow {
+                followNoon = candidate
+                break
+            }
+        }
+        multiInitial.updatedAt = DayClock.epochMs(followNoon)
+        multiInitial.primaryCat.updatedAt = DayClock.epochMs(followNoon)
+        multiInitial.cats[.xueqiu]?.updatedAt = DayClock.epochMs(followNoon)
+        multiInitial.home.outing = OutingState(
+            departAt: DayClock.epochMs(followNoon.addingTimeInterval(-600)),
+            returnAt: DayClock.epochMs(followNoon.addingTimeInterval(600)),
+            packedItem: nil,
+            spot: .garden
+        )
+        let multiClock = MutableTestClock(followNoon)
+        let multiStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: multiInitial),
+            adService: MockRewardedAdService(),
+            clock: { multiClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(multiStore)
+        XCTAssertTrue(multiStore.isXiaojuOut)
+        XCTAssertTrue(multiStore.isXueqiuInActiveRoom)
+
+        multiClock.now = followNoon.addingTimeInterval(660)
+        multiStore.petCat(.xueqiu)
+        XCTAssertEqual(multiStore.state.cats[.xueqiu]?.petCount, 1)
+        XCTAssertNil(multiStore.state.home.outing)
+        XCTAssertTrue(multiStore.isXiaojuInActiveRoom)
+        XCTAssertEqual(multiStore.xiaojuWalk?.room, .livingroom)
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
