@@ -90,13 +90,11 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
-    func testAppReleaseIncludesBuild72AndPreservesHistoricalBuilds() {
-        XCTAssertEqual(AppVersion.current.version, "2.2.0")
-        XCTAssertEqual(AppVersion.current.buildNumber, 72)
+    func testAppReleaseIncludesBuild73AndPreservesHistoricalBuilds() {
+        XCTAssertEqual(AppVersion.current.version, "2.2.1")
+        XCTAssertEqual(AppVersion.current.buildNumber, 73)
         let builds = AppRelease.recent.map(\.build)
-        XCTAssertTrue(builds.contains(72))
-        XCTAssertTrue(builds.contains(71))
-        XCTAssertTrue(builds.contains(70))
+        XCTAssertEqual(builds, [73, 72, 71])
     }
 
     func testRelaunchAtTutorialFinishRequeuesTutorialPhotoModal() async throws {
@@ -2712,6 +2710,17 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertFalse(store.isXueqiuInActiveRoom)
         XCTAssertEqual(store.xueqiuRoom, .bedroom)
         XCTAssertNil(store.xueqiuWalk)
+
+        // Returning from Entrance to Bedroom where Xueqiu already remained must NOT replay Xueqiu's entry walk.
+        store.selectRoom(.bedroom)
+        XCTAssertTrue(store.isXueqiuInActiveRoom)
+        XCTAssertEqual(store.xiaojuWalk?.room, .bedroom)
+        XCTAssertNil(store.xueqiuWalk)
+
+        // Switching to Living Room (a different room) makes both Xiaoju and Xueqiu walk in.
+        store.selectRoom(.livingroom)
+        XCTAssertEqual(store.xiaojuWalk?.room, .livingroom)
+        XCTAssertEqual(store.xueqiuWalk?.room, .livingroom)
     }
 
     func testSleepingAndHungryXiaojuStaysPutAcrossRoomSwitches() async throws {
@@ -2853,6 +2862,274 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(store.activeRoom, .bedroom)
         XCTAssertEqual(store.xiaojuWalk?.room, .bedroom)
         XCTAssertNil(store.activeSheet)
+    }
+
+    func testSleepingAndHungryXueqiuStayPutAcrossRoomSwitchesAndHomeReentry() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+
+        // 1. Sleeping Xueqiu anchored in Bedroom stays in Bedroom across room switches, Workshop round-trips, and foreground returns.
+        var nightComps = DateComponents()
+        nightComps.calendar = utcCal
+        nightComps.timeZone = utcCal.timeZone
+        nightComps.year = 2026
+        nightComps.month = 11
+        nightComps.day = 28
+        nightComps.hour = 23
+        let night = try XCTUnwrap(nightComps.date)
+        let nightClock = MutableTestClock(night)
+
+        var nightState = DiaryGameState.fresh(now: DayClock.epochMs(night), calendar: utcCal)
+        nightState.tutorialActive = false
+        nightState.primaryCat.level = 8
+        nightState.primaryCat.satiety = 85
+        var nightXq = DiaryCatState(id: .xueqiu, now: DayClock.epochMs(night))
+        nightXq.satiety = 85
+        nightState.cats[.xueqiu] = nightXq
+
+        let nightStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: nightState),
+            adService: MockRewardedAdService(),
+            clock: { nightClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(nightStore)
+        XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
+
+        // Advance time across multiple Workshop & background cycles: sleeping Xueqiu must never teleport rooms.
+        for step in 1...6 {
+            nightClock.now = night.addingTimeInterval(Double(step * 17))
+            nightStore.selectRoom(.livingroom)
+            XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
+            nightStore.switchScreen(to: .workshop)
+            nightStore.switchScreen(to: .home)
+            XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
+            nightStore.setForeground(false)
+            nightStore.setForeground(true)
+            XCTAssertEqual(nightStore.xueqiuRoom, .bedroom)
+            XCTAssertNil(nightStore.xueqiuWalk)
+        }
+
+        // 2. Hungry Xueqiu stays put in her room across room switches and Home re-entry (both `.follow` and `.room(...)`).
+        var dayComps = nightComps
+        dayComps.hour = 12
+        let noon = try XCTUnwrap(dayComps.date)
+
+        var hungryState = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        hungryState.tutorialActive = false
+        hungryState.primaryCat.level = 8
+        hungryState.primaryCat.satiety = 90
+        var hungryXq = DiaryCatState(id: .xueqiu, now: DayClock.epochMs(noon))
+        hungryXq.satiety = 10
+        hungryState.cats[.xueqiu] = hungryXq
+        hungryState.home.food = [MergeItem(chain: .food, level: 4)]
+
+        // 2a. Follow-mode hungry Xueqiu waits in Living Room while fed Xiaoju walks to Bedroom; feeding frees her to follow.
+        var followNoon = noon
+        for offset in 0..<60 {
+            let candidate = noon.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(hungryState, visitAt: DayClock.epochMs(candidate)) == .follow {
+                followNoon = candidate
+                break
+            }
+        }
+        hungryState.updatedAt = DayClock.epochMs(followNoon)
+        hungryState.primaryCat.updatedAt = DayClock.epochMs(followNoon)
+        hungryState.cats[.xueqiu]?.updatedAt = DayClock.epochMs(followNoon)
+        let followClock = MutableTestClock(followNoon)
+        let followStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: hungryState),
+            adService: MockRewardedAdService(),
+            clock: { followClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(followStore)
+        XCTAssertEqual(followStore.xueqiuRoom, .livingroom)
+        XCTAssertEqual(followStore.xueqiuHungryRoom, .livingroom)
+
+        for step in 1...4 {
+            followClock.now = followNoon.addingTimeInterval(Double(step * 19))
+            followStore.selectRoom(.bedroom)
+            XCTAssertEqual(followStore.xueqiuRoom, .livingroom)
+            XCTAssertNil(followStore.xueqiuWalk)
+            followStore.switchScreen(to: .workshop)
+            followStore.switchScreen(to: .home)
+            XCTAssertEqual(followStore.xueqiuRoom, .livingroom)
+            followStore.setForeground(false)
+            followStore.setForeground(true)
+            XCTAssertEqual(followStore.xueqiuRoom, .livingroom)
+        }
+
+        // Feed Xueqiu in Living Room -> now she follows into Bedroom and walks in.
+        followStore.selectRoom(.livingroom)
+        followStore.feedCat(at: 0, catID: .xueqiu)
+        XCTAssertNil(followStore.xueqiuHungryRoom)
+        followStore.selectRoom(.bedroom)
+        XCTAssertEqual(followStore.xueqiuRoom, .bedroom)
+        XCTAssertEqual(followStore.xueqiuWalk?.room, .bedroom)
+
+        // 2b. Room-mode Xueqiu that becomes hungry in Bedroom stays in Bedroom across Workshop/background re-entry.
+        var roomState = hungryState
+        roomState.cats[.xueqiu]?.satiety = 90
+        var roomBedroomNoon = noon
+        for offset in 0..<200 {
+            let candidate = noon.addingTimeInterval(Double(offset))
+            if DiaryAdoption.xueqiuHangout(roomState, visitAt: DayClock.epochMs(candidate)) == .room(.bedroom) {
+                roomBedroomNoon = candidate
+                break
+            }
+        }
+        roomState.updatedAt = DayClock.epochMs(roomBedroomNoon)
+        roomState.primaryCat.updatedAt = DayClock.epochMs(roomBedroomNoon)
+        roomState.cats[.xueqiu]?.updatedAt = DayClock.epochMs(roomBedroomNoon)
+        let roomClock = MutableTestClock(roomBedroomNoon)
+        let roomStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: roomState),
+            adService: MockRewardedAdService(),
+            clock: { roomClock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(roomStore)
+        XCTAssertEqual(roomStore.xueqiuHangout, .room(.bedroom))
+        XCTAssertEqual(roomStore.xueqiuRoom, .bedroom)
+
+        // When night falls on room-mode Xueqiu in Bedroom, she remains in Bedroom even after Workshop/foreground round-trips.
+        var sameDayNight = dayComps
+        sameDayNight.hour = 23
+        let nightLater = try XCTUnwrap(sameDayNight.date)
+        roomClock.now = nightLater
+        roomStore.selectRoom(.livingroom)
+        XCTAssertEqual(roomStore.xueqiuRoom, .bedroom)
+        roomStore.switchScreen(to: .workshop)
+        roomStore.switchScreen(to: .home)
+        XCTAssertEqual(roomStore.xueqiuRoom, .bedroom)
+        roomStore.setForeground(false)
+        roomStore.setForeground(true)
+        XCTAssertEqual(roomStore.xueqiuRoom, .bedroom)
+    }
+
+    func testReduceMotionPetDoesNotJumpCatPosition() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var noonComps = DateComponents()
+        noonComps.calendar = utcCal
+        noonComps.timeZone = utcCal.timeZone
+        noonComps.year = 2026
+        noonComps.month = 11
+        noonComps.day = 28
+        noonComps.hour = 12
+        let noon = try XCTUnwrap(noonComps.date)
+        let clock = MutableTestClock(noon)
+
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 5
+        initial.primaryCat.satiety = 85
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+
+        // Case A: Reduce Motion enabled before room switch settles immediately and stays put on tap.
+        store.setReduceMotion(true)
+        store.selectRoom(.bedroom)
+        XCTAssertNil(store.xiaojuWalk)
+        let visualBeforePet = store.renderSnapshot(for: .primary, at: clock.now, reduceMotion: true).spot
+        clock.now = noon.addingTimeInterval(0.1)
+        store.petCat(.primary)
+        let visualAfterPet = store.renderSnapshot(for: .primary, at: clock.now, reduceMotion: true).spot
+        XCTAssertEqual(visualAfterPet.x, visualBeforePet.x, accuracy: 0.0001)
+        XCTAssertEqual(visualAfterPet.y, visualBeforePet.y, accuracy: 0.0001)
+
+        // Case B: Reduce Motion toggled on mid-walk snaps to destination and petting does not jump backward.
+        store.setReduceMotion(false)
+        store.selectRoom(.livingroom)
+        let walk = try XCTUnwrap(store.xiaojuWalk)
+        clock.now = clock.now.addingTimeInterval(0.1)
+        store.setReduceMotion(true)
+        XCTAssertNil(store.xiaojuWalk)
+        XCTAssertEqual(store.xiaojuSpots[.livingroom], walk.to)
+        store.petCat(.primary)
+        XCTAssertEqual(store.xiaojuSpots[.livingroom], walk.to)
+    }
+
+    func testRetappingEntranceChecksStrayArrivalWithoutRestartingWalk() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(baseDate), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 7
+        initial.primaryCat.satiety = 90
+        initial.home.food = [MergeItem(chain: .food, level: 4)]
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+
+        // Enter Entrance -> stray peeks (trust 0), meet once -> stray leaves.
+        store.selectRoom(.entrance)
+        XCTAssertTrue(store.isStrayPresentAtEntrance)
+        store.meetStray()
+        XCTAssertFalse(store.isStrayPresentAtEntrance)
+
+        // Stay on Entrance, pack food, settle walk, advance 6h, and tap Entrance tab again -> stray returns!
+        store.stopWalk(for: .primary)
+        store.packBasket(source: .food, index: 0)
+        clock.now = clock.now.addingTimeInterval(6 * 3600)
+        store.selectRoom(.entrance)
+        XCTAssertTrue(store.isStrayPresentAtEntrance)
+        XCTAssertNil(store.xiaojuWalk)
+    }
+
+    func testNaturalOutingReturnPlaysXiaojuEntryWalk() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var noonComps = DateComponents()
+        noonComps.calendar = utcCal
+        noonComps.timeZone = utcCal.timeZone
+        noonComps.year = 2026
+        noonComps.month = 11
+        noonComps.day = 28
+        noonComps.hour = 12
+        let noon = try XCTUnwrap(noonComps.date)
+        let clock = MutableTestClock(noon)
+
+        let departMs = DayClock.epochMs(noon.addingTimeInterval(-600))
+        let returnMs = DayClock.epochMs(noon.addingTimeInterval(600))
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 7
+        initial.primaryCat.satiety = 90
+        initial.home.outing = OutingState(departAt: departMs, returnAt: returnMs, packedItem: nil, spot: .garden)
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        XCTAssertTrue(store.isXiaojuOut)
+        XCTAssertFalse(store.isXiaojuInActiveRoom)
+
+        // Advance past `returnAt` and tick Home presence -> Xiaoju settles return AND walks back into the room!
+        clock.now = noon.addingTimeInterval(660)
+        store.tickHomePresence()
+        XCTAssertNil(store.state.home.outing)
+        XCTAssertFalse(store.isXiaojuOut)
+        XCTAssertTrue(store.isXiaojuInActiveRoom)
+        XCTAssertEqual(store.xiaojuWalk?.room, .livingroom)
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {

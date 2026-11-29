@@ -145,7 +145,7 @@ struct HomeView: View {
 
                     // Resident cats (hidden while decorating)
                     if !store.isDecorating {
-                        TimelineView(.animation(paused: !store.hasActiveWalk || reduceMotion)) { context in
+                        TimelineView(.animation(paused: !store.hasActiveWalk || reduceMotion || store.isReduceMotionEnabled)) { context in
                             let now = context.date
                             ZStack {
                                 if store.isXiaojuInActiveRoom {
@@ -233,11 +233,15 @@ struct HomeView: View {
             }
         }
         .onAppear {
+            store.setReduceMotion(reduceMotion)
             store.tickHomePresence()
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
                 idleBreathe = true
             }
+        }
+        .onChange(of: reduceMotion) { _, enabled in
+            store.setReduceMotion(enabled)
         }
         .task {
             while !Task.isCancelled {

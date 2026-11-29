@@ -15,7 +15,7 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(version.exists)
         XCTAssertLessThanOrEqual(version.frame.maxY, app.frame.maxY, "Cover version text must not clip past the screen bottom")
         attachScreenshot(named: "00-Cover")
-        enter.tap()
+        enterFromCover(app, enterButton: enter)
 
         // Dismiss any queued photo reveal modal if an existing save triggered one
         let keepPhoto = app.buttons["photoKeepButton"]
@@ -27,19 +27,6 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(catButton.waitForExistence(timeout: 8))
         catButton.tap()
         attachScreenshot(named: "01-Home")
-
-        let bedroomTab = app.buttons["roomTab_bedroom"]
-        if bedroomTab.waitForExistence(timeout: 1.0) {
-            bedroomTab.tap()
-            attachScreenshot(named: "01b-Bedroom-Walk")
-            sleep(1)
-            attachScreenshot(named: "01c-Bedroom-Settled")
-            let livingTab = app.buttons["roomTab_livingroom"]
-            if livingTab.exists {
-                livingTab.tap()
-                sleep(1)
-            }
-        }
 
         let diaryButton = app.buttons["homeDiaryButton"]
         if diaryButton.waitForExistence(timeout: 1.5) {
@@ -71,6 +58,63 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(homeButton.waitForExistence(timeout: 5))
         homeButton.tap()
         XCTAssertTrue(catButton.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRoomSwitchShowsCatsAcrossUnlockedRooms() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestMultiRoom"]
+        app.launch()
+
+        let enter = app.buttons["coverEnterButton"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 10))
+        enterFromCover(app, enterButton: enter)
+
+        let keepPhoto = app.buttons["photoKeepButton"]
+        for _ in 0..<3 where keepPhoto.waitForExistence(timeout: 0.8) {
+            keepPhoto.tap()
+        }
+
+        let livingTab = app.buttons["roomTab_livingroom"]
+        let bedroomTab = app.buttons["roomTab_bedroom"]
+        let entranceTab = app.buttons["roomTab_entrance"]
+        XCTAssertTrue(livingTab.waitForExistence(timeout: 8))
+        XCTAssertTrue(bedroomTab.exists)
+        XCTAssertTrue(entranceTab.exists)
+
+        let xiaoju = app.descendants(matching: .any)["homeCatButton"]
+        let xueqiu = app.descendants(matching: .any)["homeXueqiuButton"]
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
+        XCTAssertTrue(xueqiu.waitForExistence(timeout: 5))
+
+        // Switch to Bedroom: both Xiaoju and following Xueqiu walk in and stay interactive.
+        bedroomTab.tap()
+        attachScreenshot(named: "02-Bedroom-Walk")
+        sleep(1)
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
+        XCTAssertTrue(xueqiu.waitForExistence(timeout: 3))
+        attachScreenshot(named: "02b-Bedroom-Settled")
+
+        // Switch to Entrance: Xiaoju walks in, while Xueqiu stays behind in Bedroom.
+        entranceTab.tap()
+        sleep(1)
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
+        XCTAssertFalse(xueqiu.exists)
+        attachScreenshot(named: "02c-Entrance-XiaojuOnly")
+
+        // Return to Bedroom: both cats are present again.
+        bedroomTab.tap()
+        sleep(1)
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
+        XCTAssertTrue(xueqiu.waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    private func enterFromCover(_ app: XCUIApplication, enterButton: XCUIElement) {
+        enterButton.tap()
+        if enterButton.waitForExistence(timeout: 0.8) {
+            enterButton.tap()
+        }
     }
 
     @MainActor
