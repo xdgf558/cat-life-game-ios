@@ -2,7 +2,7 @@ import SwiftUI
 import CatGameCore
 
 /// Settings menu with second-level pages, mirroring the WeChat `settingsSheet` structure:
-/// 声音 · 通用 · 存档 · 关于 (+ 测试 while ads are simulated).
+/// 声音 · 通用 · 存档 · 关于 (+ Debug-only 测试).
 struct SettingsSheetView: View {
     enum Page: Hashable {
         case sound
@@ -65,6 +65,7 @@ struct SettingsSheetView: View {
                         .buttonStyle(.plain)
                     }
 
+                    #if DEBUG
                     group(GameStrings.text("settings.group.test")) {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle(isOn: $store.mockAdsEnabled) {
@@ -87,6 +88,7 @@ struct SettingsSheetView: View {
                         .padding(.vertical, 10)
                         .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    #endif
 
                     Text(AppVersion.current.localizedDisplay)
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))

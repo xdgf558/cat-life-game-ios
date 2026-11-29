@@ -273,8 +273,14 @@ final class DiaryAppStore {
     private(set) var pendingSkinPurchases: [PendingSkinPurchase] = []
     private(set) var pendingFurniturePurchases: [PendingFurniturePurchase] = []
 
-    // Debug / testing toggles (exposed in Settings)
-    var mockAdsEnabled: Bool = true {
+    #if DEBUG
+    static let defaultMockAdsEnabled = true
+    #else
+    static let defaultMockAdsEnabled = false
+    #endif
+
+    // Debug / testing toggles (exposed in Settings only in DEBUG builds)
+    var mockAdsEnabled: Bool = DiaryAppStore.defaultMockAdsEnabled {
         didSet {
             engine.adConfig.adEnabled = mockAdsEnabled
             if !mockAdsEnabled {
@@ -641,12 +647,14 @@ final class DiaryAppStore {
         clock: @escaping @Sendable () -> Date = Date.init,
         calendar: Calendar = .current,
         userDefaults: UserDefaults = .standard,
-        saveRetryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(60)]
+        saveRetryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(60)],
+        mockAdsEnabled: Bool = DiaryAppStore.defaultMockAdsEnabled
     ) {
         self.clock = clock
         self.calendar = calendar
         self.userDefaults = userDefaults
         self.saveRetryDelays = saveRetryDelays.isEmpty ? [.seconds(2)] : saveRetryDelays
+        self.mockAdsEnabled = mockAdsEnabled
         let resolvedRepo: any GameSaveRepository
         if let repository {
             resolvedRepo = repository
@@ -663,7 +671,7 @@ final class DiaryAppStore {
 
         let initial = DiaryGameState.fresh(now: DayClock.epochMs(clock()), calendar: calendar)
         self.state = initial
-        self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: true), calendar: calendar)
+        self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: mockAdsEnabled), calendar: calendar)
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
 
@@ -1422,6 +1430,10 @@ final class DiaryAppStore {
     // MARK: - Ads
 
     private func tryPresentMaterialAd(for chain: MergeChain) {
+        guard mockAdsEnabled else {
+            notices.show(GameStrings.text("workshop.noEnergyNotice"))
+            return
+        }
         guard canPresentAdOfferOverlay, activeAdOffer == nil, pendingAdCompletions.isEmpty else { return }
         let pendingOrderIDs = Set(pendingOrderDeliveries.map(\.orderID))
         let out = engine.materialOfferFor(

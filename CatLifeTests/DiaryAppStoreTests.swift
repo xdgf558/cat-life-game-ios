@@ -91,10 +91,12 @@ final class DiaryAppStoreTests: XCTestCase {
     }
 
     func testAppReleaseIncludesBuild73AndPreservesHistoricalBuilds() {
-        XCTAssertEqual(AppVersion.current.version, "2.2.1")
+        XCTAssertEqual(AppVersion.current.version, "1.0.0")
         XCTAssertEqual(AppVersion.current.buildNumber, 73)
-        let builds = AppRelease.recent.map(\.build)
-        XCTAssertEqual(builds, [73, 72, 71])
+        XCTAssertEqual(AppRelease.recent.map(\.build), [73])
+        XCTAssertEqual(AppRelease.recent.first?.version, "1.0.0")
+        let allBuilds = Set(AppRelease.history.map(\.build))
+        XCTAssertTrue(allBuilds.isSuperset(of: [73, 72, 71, 70, 69]))
     }
 
     func testRelaunchAtTutorialFinishRequeuesTutorialPhotoModal() async throws {
@@ -3241,6 +3243,57 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertNil(multiStore.state.home.outing)
         XCTAssertTrue(multiStore.isXiaojuInActiveRoom)
         XCTAssertEqual(multiStore.xiaojuWalk?.room, .livingroom)
+    }
+
+    func testZeroAdReleaseModeSuppressesOffersAndPrivacyCopyMatchesAdFreeLaunch() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+
+        let item = MergeItem(chain: .cloth, level: 3)
+        let order = CustomerOrder(id: "zero_ad_ord", customer: .grandma, items: [item], wage: 35)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.energy.current = 0
+        initial.energy.updatedAt = nowMs
+        initial.orders.completedTotal = 4
+        initial.orders.active = [order]
+        initial.board.cells[0] = item
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            mockAdsEnabled: false
+        )
+        try await bootstrapReady(store)
+        XCTAssertFalse(store.mockAdsEnabled)
+
+        // 0 energy generator tap shows the normal no-energy notice and never presents a material ad offer.
+        store.switchScreen(to: .workshop)
+        store.tapGenerator(.cloth)
+        XCTAssertNil(store.activeAdOffer)
+        XCTAssertEqual(store.notices.toast, GameStrings.text("workshop.noEnergyNotice"))
+
+        // Delivering an eligible order credits coins without presenting a wage ad offer or recording ad cooldown.
+        store.deliverOrder(order.id)
+        try await waitUntil { !store.isSaving && store.pendingOrderDeliveries.isEmpty }
+        XCTAssertEqual(store.state.coins, 35)
+        XCTAssertNil(store.activeAdOffer)
+        XCTAssertNil(store.state.ads.lastOfferAt)
+
+        // Official launch privacy copy across all three languages must not describe beta/simulated ads.
+        for table in [GameStrings.chinese, GameStrings.traditionalChinese, GameStrings.english] {
+            let p2 = try XCTUnwrap(table["privacy.p2"]).lowercased()
+            XCTAssertFalse(p2.contains("测试版"))
+            XCTAssertFalse(p2.contains("測試版"))
+            XCTAssertFalse(p2.contains("beta"))
+            XCTAssertFalse(p2.contains("模拟"))
+            XCTAssertFalse(p2.contains("模擬"))
+            XCTAssertFalse(p2.contains("simulation"))
+        }
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {

@@ -1,12 +1,12 @@
 # 养猫日记本：iPhone 和 iPad 版隐私政策
 
-生效日期：2026 年 11 月 28 日
+生效日期：2026 年 11 月 29 日
 
 本政策适用于 Station Cat 通过 App Store 提供的《养猫日记本》iPhone 和 iPad 版。隐私和支持联系邮箱：[brodstem@protonmail.com](mailto:brodstem@protonmail.com)。
 
 ## 本机数据
 
-游戏进度、猫咪记录及游戏设置仅保存在设备本机（当前版本不提供游戏内手动导入或导出存档功能）。游戏不要求注册或登录账号，也不将这些数据上传给 Station Cat；游戏不集成广告、分析或跨 App 跟踪 SDK。测试版中的激励视频入口仅在本机模拟，不会联网或连接广告网络。如果你启用了 Apple 设备备份，系统备份可能包含本机游戏数据，具体取决于你的设备设置。
+游戏进度、猫咪记录及游戏设置仅保存在设备本机（当前版本不提供游戏内手动导入或导出存档功能）。游戏不要求注册或登录账号，也不将这些数据上传给 Station Cat；游戏不集成广告、分析或跨 App 跟踪 SDK，游戏内不含广告。如果你启用了 Apple 设备备份，系统备份可能包含本机游戏数据，具体取决于你的设备设置。
 
 当你使用「分享明信片」时，系统分享面板只会把你主动选择的图片与文案交给你选择的目标 App 处理。
 
@@ -26,13 +26,13 @@
 
 # 養貓日記本：iPhone 和 iPad 版隱私政策
 
-生效日期：2026 年 11 月 28 日
+生效日期：2026 年 11 月 29 日
 
 本政策適用於 Station Cat 透過 App Store 提供的《養貓日記本》iPhone 和 iPad 版。隱私及支援聯絡信箱：[brodstem@protonmail.com](mailto:brodstem@protonmail.com)。
 
 ## 本機資料
 
-遊戲進度、貓咪紀錄及遊戲設定僅儲存在裝置本機（目前版本不提供遊戲內手動匯入或匯出存檔功能）。遊戲不要求註冊或登入帳號，也不會將這些資料上傳至 Station Cat；遊戲不整合廣告、分析或跨 App 追蹤 SDK。測試版中的激勵影片入口僅於本機模擬，不會連網或連線至廣告網路。如果你啟用了 Apple 裝置備份，系統備份可能包含本機遊戲資料，具體取決於你的裝置設定。
+遊戲進度、貓咪紀錄及遊戲設定僅儲存在裝置本機（目前版本不提供遊戲內手動匯入或匯出存檔功能）。遊戲不要求註冊或登入帳號，也不會將這些資料上傳至 Station Cat；遊戲不整合廣告、分析或跨 App 追蹤 SDK，遊戲內不含廣告。如果你啟用了 Apple 裝置備份，系統備份可能包含本機遊戲資料，具體取決於你的裝置設定。
 
 當你使用「分享明信片」時，系統分享面板只會把你主動選擇的圖片與文案交給你選擇的目標 App 處理。
 
@@ -52,13 +52,13 @@
 
 # Cat Diary for iPhone and iPad: Privacy Policy
 
-Effective date: November 28, 2026
+Effective date: November 29, 2026
 
 This policy applies to Cat Diary for iPhone and iPad, provided by Station Cat through the App Store. For privacy or support questions, contact [brodstem@protonmail.com](mailto:brodstem@protonmail.com).
 
 ## Data on your device
 
-Game progress, cat records, and game settings are stored only on your device (the current version does not include in-app manual save export or import). The game does not require an account or login and does not upload this data to Station Cat. It does not integrate advertising, analytics, or cross-app tracking SDKs. Rewarded-video entries in test builds are local on-device simulations and never connect to ad networks. If you enable Apple device backups, a system backup may include local game data depending on your device settings.
+Game progress, cat records, and game settings are stored only on your device (the current version does not include in-app manual save export or import). The game does not require an account or login and does not upload this data to Station Cat. It does not integrate advertising, analytics, or cross-app tracking SDKs, and contains no ads. If you enable Apple device backups, a system backup may include local game data depending on your device settings.
 
 When you use Share Postcard, the iOS share sheet sends only the image and text you choose to the app or destination you select.
 
