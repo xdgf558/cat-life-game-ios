@@ -303,7 +303,8 @@ struct AdOfferOverlayView: View {
     }
 }
 
-// MARK: - M1 Mock Rewarded Ad Player
+#if DEBUG
+// MARK: - Debug Mock Rewarded Ad Player
 
 struct MockAdPlaybackOverlayView: View {
     let slot: AdSlot
@@ -363,6 +364,7 @@ struct MockAdPlaybackOverlayView: View {
         }
     }
 }
+#endif
 
 // MARK: - Polaroid Photo Reveal & Level Up Celebrations
 

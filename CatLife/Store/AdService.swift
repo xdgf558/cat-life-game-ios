@@ -9,8 +9,16 @@ protocol RewardedAdService: AnyObject {
     func play(slot: AdSlot) async -> AdPlayResult
 }
 
-/// Interactive mock player for M1 development & automated tests.
-/// shortcut: Replace with GoogleMobileAds SDK adapter in M3 once AdMob unit IDs are provisioned.
+/// No-op ad service used in ad-free Release builds until a real ad SDK adapter is integrated.
+@MainActor
+final class DisabledRewardedAdService: RewardedAdService {
+    func isReady(slot: AdSlot) -> Bool { false }
+    func play(slot: AdSlot) async -> AdPlayResult { .failed }
+}
+
+#if DEBUG
+/// Interactive mock player for local development & automated tests.
+/// shortcut: Replace with GoogleMobileAds SDK adapter once AdMob unit IDs are provisioned.
 @MainActor
 final class MockRewardedAdService: RewardedAdService {
     var readySlots: Set<AdSlot> = Set(AdSlot.allCases)
@@ -43,3 +51,4 @@ final class MockRewardedAdService: RewardedAdService {
         cont?.resume(returning: result)
     }
 }
+#endif

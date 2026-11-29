@@ -15,12 +15,20 @@ struct AppRelease: Identifiable, Sendable {
     let build: Int
     let version: String
     let date: String
+    let isPublicRelease: Bool
     var id: Int { build }
 
-    // Keep release history as data. Only the latest three entries for this
-    // installed binary are rendered; older entries have no hidden UI elements.
-    private static let history: [AppRelease] = [
-        .init(build: 73, version: "2.2.1", date: "2026-11-29"),
+    init(build: Int, version: String, date: String, isPublicRelease: Bool = false) {
+        self.build = build
+        self.version = version
+        self.date = date
+        self.isPublicRelease = isPublicRelease
+    }
+
+    // Keep internal TestFlight history as data. Settings › Release Notes only renders
+    // public App Store releases (1.0.0 build 73 onward), latest three entries.
+    static let history: [AppRelease] = [
+        .init(build: 73, version: "1.0.0", date: "2026-11-29", isPublicRelease: true),
         .init(build: 72, version: "2.2.0", date: "2026-11-28"),
         .init(build: 71, version: "2.1.0", date: "2026-11-28"),
         .init(build: 70, version: "2.0.0", date: "2026-11-27"),
@@ -78,7 +86,7 @@ struct AppRelease: Identifiable, Sendable {
         .init(build: 10, version: "0.1.0", date: "2026-10-31")
     ]
     static var recent: [AppRelease] {
-        Array(history.filter { $0.build <= AppVersion.current.buildNumber }
+        Array(history.filter { $0.isPublicRelease && $0.build <= AppVersion.current.buildNumber }
             .sorted { $0.build > $1.build }.prefix(3))
     }
 
