@@ -145,11 +145,16 @@ struct HomeView: View {
 
                     // Resident cats (hidden while decorating)
                     if !store.isDecorating {
-                        if !store.isXiaojuOut {
-                            xiaojuActorView(in: frame)
-                        }
-                        if store.isXueqiuInActiveRoom {
-                            xueqiuActorView(in: frame)
+                        TimelineView(.animation(paused: !store.hasActiveWalk || reduceMotion || store.isReduceMotionEnabled)) { context in
+                            let now = context.date
+                            ZStack {
+                                if store.isXiaojuInActiveRoom {
+                                    xiaojuActorView(in: frame, at: now)
+                                }
+                                if store.isXueqiuInActiveRoom {
+                                    xueqiuActorView(in: frame, at: now)
+                                }
+                            }
                         }
                     }
 
@@ -188,6 +193,11 @@ struct HomeView: View {
                             pendingGiftBanner(arrival)
                         } else if store.isXiaojuOut, let outing = store.state.home.outing, !isTutorial {
                             xiaojuOutBanner(outing)
+                        } else if !store.isXiaojuInActiveRoom,
+                                  let awayText = store.xiaojuAwayNotice,
+                                  let catRoom = store.xiaojuStayRoom,
+                                  !isTutorial {
+                            xiaojuAwayBanner(awayText, room: catRoom)
                         }
                     }
 
@@ -223,11 +233,15 @@ struct HomeView: View {
             }
         }
         .onAppear {
+            store.setReduceMotion(reduceMotion)
             store.tickHomePresence()
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
                 idleBreathe = true
             }
+        }
+        .onChange(of: reduceMotion) { _, enabled in
+            store.setReduceMotion(enabled)
         }
         .task {
             while !Task.isCancelled {
@@ -438,10 +452,16 @@ struct HomeView: View {
 
     // MARK: - Resident Cats (Xiaoju & Xueqiu)
 
-    private func xiaojuActorView(in frame: CGRect) -> some View {
-        let catSize = frame.width * 0.41 * primaryStage.displayScale
-        let cx = frame.minX + frame.width * (store.isXueqiuInActiveRoom ? 0.36 : 0.50)
-        let cy = frame.minY + frame.height * 0.69
+    private func xiaojuActorView(in frame: CGRect, at date: Date) -> some View {
+        let snap = store.renderSnapshot(for: .primary, at: date, reduceMotion: reduceMotion)
+        let depth = min(1.06, max(0.92, 1.0 + (snap.spot.y - store.activeRoom.defaultXiaojuSpot.y) * 0.6))
+        let catSize = frame.width * 0.41 * primaryStage.displayScale * CGFloat(depth)
+        let cx = frame.minX + frame.width * snap.spot.x
+        let cy = frame.minY + frame.height * snap.spot.y
+        let assetName = snap.isWalking
+            ? CatHomePose.walkAssetName(frame: snap.walkFrame, stage: primaryStage, cat: .primary)
+            : store.displayedPose(for: .primary).assetName(stage: primaryStage, cat: .primary)
+        let walkBobY: CGFloat = snap.isWalking ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
 
         return ZStack {
             Ellipse()
@@ -458,15 +478,17 @@ struct HomeView: View {
                     .opacity(idleBreathe ? 0.25 : 0.8)
             }
 
-            Image(store.displayedPose(for: .primary).assetName(stage: primaryStage, cat: .primary))
+            Image(assetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
+                .scaleEffect(x: snap.facingLeft ? -1.0 : 1.0, y: 1.0)
                 .scaleEffect(
                     x: catPressed ? 1.06 : 1.0,
-                    y: catPressed ? 0.93 : (idleBreathe && !reduceMotion ? 1.018 : 1.0),
+                    y: catPressed ? 0.93 : (!snap.isWalking && idleBreathe && !reduceMotion ? 1.018 : 1.0),
                     anchor: .bottom
                 )
+                .offset(y: walkBobY)
                 .animation(.spring(response: 0.24, dampingFraction: 0.52), value: catPressed)
                 .onTapGesture {
                     catPressed = true
@@ -497,12 +519,19 @@ struct HomeView: View {
             }
         }
         .position(x: cx, y: cy)
+        .zIndex(snap.spot.y)
     }
 
-    private func xueqiuActorView(in frame: CGRect) -> some View {
-        let catSize = frame.width * 0.37
-        let cx = frame.minX + frame.width * 0.74
-        let cy = frame.minY + frame.height * 0.70
+    private func xueqiuActorView(in frame: CGRect, at date: Date) -> some View {
+        let snap = store.renderSnapshot(for: .xueqiu, at: date, reduceMotion: reduceMotion)
+        let depth = min(1.06, max(0.92, 1.0 + (snap.spot.y - RoomID.defaultXueqiuSpot.y) * 0.6))
+        let catSize = frame.width * 0.37 * CGFloat(depth)
+        let cx = frame.minX + frame.width * snap.spot.x
+        let cy = frame.minY + frame.height * snap.spot.y
+        let assetName = snap.isWalking
+            ? CatHomePose.walkAssetName(frame: snap.walkFrame, cat: .xueqiu)
+            : store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu)
+        let walkBobY: CGFloat = snap.isWalking ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
 
         return ZStack {
             Ellipse()
@@ -511,15 +540,17 @@ struct HomeView: View {
                 .blur(radius: 6)
                 .offset(y: catSize * 0.38)
 
-            Image(store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu))
+            Image(assetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
+                .scaleEffect(x: snap.facingLeft ? -1.0 : 1.0, y: 1.0)
                 .scaleEffect(
                     x: xueqiuPressed ? 1.06 : 1.0,
-                    y: xueqiuPressed ? 0.93 : (idleBreathe && !reduceMotion ? 1.015 : 1.0),
+                    y: xueqiuPressed ? 0.93 : (!snap.isWalking && idleBreathe && !reduceMotion ? 1.015 : 1.0),
                     anchor: .bottom
                 )
+                .offset(y: walkBobY)
                 .animation(.spring(response: 0.24, dampingFraction: 0.52), value: xueqiuPressed)
                 .onTapGesture {
                     xueqiuPressed = true
@@ -539,6 +570,7 @@ struct HomeView: View {
             }
         }
         .position(x: cx, y: cy)
+        .zIndex(snap.spot.y)
     }
 
     private func speechBubble(_ text: String) -> some View {
@@ -767,6 +799,30 @@ struct HomeView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(WarmGlassBackground(cornerRadius: 16, tintOpacity: 0.92))
+    }
+
+    private func xiaojuAwayBanner(_ text: String, room: RoomID) -> some View {
+        Button {
+            store.selectRoom(room)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: store.xiaojuRestingRoom != nil ? "moon.zzz.fill" : "fork.knife")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(RoomTheme.coral)
+                Text(text)
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(RoomTheme.ink)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(RoomTheme.secondary)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 9)
+            .background(WarmGlassBackground(cornerRadius: 16, tintOpacity: 0.90))
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityIdentifier("xiaojuAwayBannerButton")
     }
 
     // MARK: - Decorate Mode Chrome
@@ -1011,9 +1067,7 @@ struct HomeView: View {
                 let selected = store.activeRoom == room
                 let hasStrayDot = room == .entrance && store.isStrayPresentAtEntrance
                 Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                        store.selectRoom(room)
-                    }
+                    store.selectRoom(room)
                 } label: {
                     HStack(spacing: 4) {
                         Text(GameStrings.roomName(room))
@@ -1037,10 +1091,12 @@ struct HomeView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("roomTab_\(room.rawValue)")
             }
         }
         .padding(4)
         .background(WarmGlassBackground(cornerRadius: 24, tintOpacity: 0.84))
+        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: store.activeRoom)
     }
 
     // MARK: - Airy Floating Bottom Dock

@@ -397,6 +397,8 @@ extension GameStrings {
         "settings.save.notYet": "尚未保存",
         "home.switchCatHint": "点一下切换小橘和雪球",
         "home.toyUses": "×%d",
+        "release.73.title": "2.2.1 切房走动修复",
+        "release.73.body": "修复切换房间和出游归来时猫咪原地不动的问题：小橘与跟随的雪球现在会逐帧走入房间；睡着或饿着时留在原房间，小橘在别的房间时会展示可点击定位提示条；完整遵循减弱动态效果。",
         "release.72.title": "2.2.0 界面焕新",
         "release.72.body": "新增「翻开日记」封面页；统一暖橙配色；修复小家名片挤压和纪念卡溢出；工作台订单三列不再被裁、周末委托改为独立横条；家具店三列浏览；日记分类不再被裁；设置改为分类二级页面。",
 
@@ -405,6 +407,8 @@ extension GameStrings {
         "home.tapXueqiuHint": "点一点雪球摸摸它",
         "home.selectCatFormat": "当前互动：%@",
         "home.catOutNotice": "小橘溜出门玩去了，在门口等它或摇零食袋叫回吧",
+        "home.xiaojuSleepingInRoom": "小橘在%@休息",
+        "home.xiaojuHungryInRoom": "小橘饿着肚子在%@等你",
         "home.xueqiuNotHere": "雪球这会儿在别的房间呢，切过去找找它吧",
         "home.hungryRefusePlayCat": "%@肚子饿了，先喂它吃点东西吧",
 

@@ -379,6 +379,8 @@ extension GameStrings {
         "settings.save.notYet": "Not saved yet",
         "home.switchCatHint": "Tap to switch between Marmalade and Snowball",
         "home.toyUses": "×%d",
+        "release.73.title": "2.2.1 Room Walking Fix",
+        "release.73.body": "Fixes cats standing still when switching rooms or returning from outings: Marmalade and following Snowball now walk into rooms frame by frame, stay put while sleeping or hungry (with a tappable room banner when Marmalade is in another room), and honor Reduce Motion.",
         "release.72.title": "2.2.0 Fresh New Look",
         "release.72.body": "Adds an \"Open the Diary\" cover screen, one warm orange color scheme, fixes the squeezed cat card and overflowing keepsake card, three unclipped order receipts with a separate weekend strip, a 3-column furniture shop, unclipped diary tabs, and Settings split into category pages.",
 
@@ -386,6 +388,8 @@ extension GameStrings {
         "home.tapXueqiuHint": "Tap Snowball to give a gentle pet",
         "home.selectCatFormat": "Interacting with %@",
         "home.catOutNotice": "Marmalade slipped out to explore—check the Entrance or shake the snack bag!",
+        "home.xiaojuSleepingInRoom": "Marmalade is resting in the %@",
+        "home.xiaojuHungryInRoom": "Marmalade is hungry and waiting in the %@",
         "home.xueqiuNotHere": "Snowball is relaxing in another room—switch rooms to find her!",
         "home.hungryRefusePlayCat": "%@ is hungry—feed a meal first!",
 

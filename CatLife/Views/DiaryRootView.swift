@@ -188,7 +188,11 @@ struct DiaryRootView: View {
             }
         }
         .task {
+            store.setReduceMotion(reduceMotion)
             await store.bootstrap(enterImmediately: false)
+        }
+        .onChange(of: reduceMotion) { _, enabled in
+            store.setReduceMotion(enabled)
         }
         .onChange(of: scenePhase) { _, phase in
             store.setForeground(phase == .active)
