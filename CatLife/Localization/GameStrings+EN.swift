@@ -386,6 +386,8 @@ extension GameStrings {
         "home.tapXueqiuHint": "Tap Snowball to give a gentle pet",
         "home.selectCatFormat": "Interacting with %@",
         "home.catOutNotice": "Marmalade slipped out to explore—check the Entrance or shake the snack bag!",
+        "home.xiaojuSleepingInRoom": "Marmalade is resting in the %@",
+        "home.xiaojuHungryInRoom": "Marmalade is hungry and waiting in the %@",
         "home.xueqiuNotHere": "Snowball is relaxing in another room—switch rooms to find her!",
         "home.hungryRefusePlayCat": "%@ is hungry—feed a meal first!",
 

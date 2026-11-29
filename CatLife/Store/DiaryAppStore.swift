@@ -26,6 +26,119 @@ enum CatHomePose: String, Equatable {
         case .adult: return "cat_adult_\(rawValue)"
         }
     }
+
+    static func walkAssetName(frame: Int, stage: CatGrowthStage = .kitten, cat: CatID = .primary) -> String {
+        let clamped = ((frame - 1) % 4 + 4) % 4 + 1
+        if cat == .xueqiu {
+            return "cat_xueqiu_walk_\(clamped)"
+        }
+        switch stage {
+        case .kitten: return "cat_walk_\(clamped)"
+        case .junior: return "cat_junior_walk_\(clamped)"
+        case .adult: return "cat_adult_walk_\(clamped)"
+        }
+    }
+}
+
+struct CatSpot: Equatable, Sendable {
+    var x: Double
+    var y: Double
+
+    func distance(to other: CatSpot) -> Double {
+        hypot(other.x - x, other.y - y)
+    }
+}
+
+struct CatWalkMotion: Equatable, Sendable {
+    static let speed: Double = 0.30
+    static let minDuration: TimeInterval = 0.65
+    static let maxDuration: TimeInterval = 1.50
+    static let frameDuration: TimeInterval = 0.13
+    static let roomEntryDX: Double = 0.22
+
+    let id: UUID
+    let room: RoomID
+    let from: CatSpot
+    let to: CatSpot
+    let startedAt: Date
+    let duration: TimeInterval
+
+    init(id: UUID = UUID(), room: RoomID, from: CatSpot, to: CatSpot, startedAt: Date) {
+        self.id = id
+        self.room = room
+        self.from = from
+        self.to = to
+        self.startedAt = startedAt
+        let dist = from.distance(to: to)
+        self.duration = min(Self.maxDuration, max(Self.minDuration, dist / Self.speed))
+    }
+
+    var facingLeft: Bool { to.x < from.x - 0.005 }
+
+    func progress(at date: Date) -> Double {
+        guard duration > 0 else { return 1 }
+        let elapsed = max(0, date.timeIntervalSince(startedAt))
+        return min(1, elapsed / duration)
+    }
+
+    func isFinished(at date: Date) -> Bool {
+        date.timeIntervalSince(startedAt) >= duration
+    }
+
+    func spot(at date: Date) -> CatSpot {
+        let t = progress(at: date)
+        return CatSpot(
+            x: from.x + (to.x - from.x) * t,
+            y: from.y + (to.y - from.y) * t
+        )
+    }
+
+    /// 1-based frame index (`1...4`), cycling every 130 ms to match the 4-frame walk sprites.
+    func frameIndex(at date: Date) -> Int {
+        let elapsed = max(0, date.timeIntervalSince(startedAt))
+        return (Int(elapsed / Self.frameDuration) % 4) + 1
+    }
+}
+
+struct CatRenderSnapshot: Equatable, Sendable {
+    let spot: CatSpot
+    let isWalking: Bool
+    let walkFrame: Int
+    let facingLeft: Bool
+}
+
+extension RoomID {
+    /// Default normalized floor center for Xiaoju inside `SceneCanvasLayout.sceneFrame`.
+    var defaultXiaojuSpot: CatSpot {
+        switch self {
+        case .livingroom: CatSpot(x: 0.48, y: 0.69)
+        case .bedroom: CatSpot(x: 0.46, y: 0.69)
+        case .entrance: CatSpot(x: 0.48, y: 0.69)
+        case .balcony: CatSpot(x: 0.48, y: 0.69)
+        }
+    }
+
+    /// Floor spots Xiaoju can walk to without clipping the room pill, entrance basket (`x=0.22`), or stray (`x=0.74`).
+    var xiaojuSpots: [CatSpot] {
+        switch self {
+        case .livingroom:
+            [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.34, y: 0.66), CatSpot(x: 0.60, y: 0.68), CatSpot(x: 0.38, y: 0.71), CatSpot(x: 0.55, y: 0.65)]
+        case .bedroom:
+            [CatSpot(x: 0.46, y: 0.69), CatSpot(x: 0.34, y: 0.66), CatSpot(x: 0.58, y: 0.68), CatSpot(x: 0.38, y: 0.71), CatSpot(x: 0.52, y: 0.65)]
+        case .entrance:
+            [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.42, y: 0.66), CatSpot(x: 0.54, y: 0.68), CatSpot(x: 0.45, y: 0.71), CatSpot(x: 0.52, y: 0.65)]
+        case .balcony:
+            [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.35, y: 0.66), CatSpot(x: 0.59, y: 0.68), CatSpot(x: 0.40, y: 0.71), CatSpot(x: 0.54, y: 0.65)]
+        }
+    }
+
+    static let defaultXueqiuSpot = CatSpot(x: 0.74, y: 0.70)
+    static let xueqiuSpots: [CatSpot] = [
+        CatSpot(x: 0.74, y: 0.70),
+        CatSpot(x: 0.78, y: 0.67),
+        CatSpot(x: 0.71, y: 0.72),
+    ]
+    static let maxXiaojuXWithXueqiu: Double = 0.42
 }
 
 struct LevelUpModalItem: Identifiable, Equatable {
@@ -146,6 +259,13 @@ final class DiaryAppStore {
     private(set) var transientCatPose: CatHomePose?
     private(set) var xueqiuTransientPose: CatHomePose?
     private(set) var xueqiuHangout: XueqiuHangout = .follow
+    private(set) var xiaojuRoom: RoomID?
+    private(set) var xiaojuSpots: [RoomID: CatSpot] = Dictionary(uniqueKeysWithValues: RoomID.allCases.map { ($0, $0.defaultXiaojuSpot) })
+    private(set) var xiaojuWalk: CatWalkMotion?
+    private(set) var xueqiuLastRoom: RoomID = .livingroom
+    private(set) var xueqiuSleepRoom: RoomID?
+    private(set) var xueqiuSpot: CatSpot = RoomID.defaultXueqiuSpot
+    private(set) var xueqiuWalk: CatWalkMotion?
     private(set) var luckyCells: Set<Int> = []
     private(set) var recentMergedCell: Int?
     private(set) var pendingOrderDeliveries: [PendingOrderDelivery] = []
@@ -184,6 +304,8 @@ final class DiaryAppStore {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var poseTask: Task<Void, Never>?
     @ObservationIgnored private var xueqiuPoseTask: Task<Void, Never>?
+    @ObservationIgnored private var xiaojuWalkTask: Task<Void, Never>?
+    @ObservationIgnored private var xueqiuWalkTask: Task<Void, Never>?
     @ObservationIgnored private var bubbleTask: Task<Void, Never>?
     @ObservationIgnored private var xueqiuBubbleTask: Task<Void, Never>?
     @ObservationIgnored private var strayBubbleTask: Task<Void, Never>?
@@ -253,12 +375,109 @@ final class DiaryAppStore {
     var isXiaojuOut: Bool { DiaryOuting.isCatOut(state, now: nowMs) }
     var hasXueqiu: Bool { state.cats[.xueqiu] != nil }
     var isStrayPresentAtEntrance: Bool { state.home.stray?.present == true && !hasXueqiu }
-    var isXueqiuInActiveRoom: Bool {
-        guard hasXueqiu, activeRoom != .entrance else { return false }
-        switch xueqiuHangout {
-        case .follow: return true
-        case .room(let room): return room == activeRoom
+    var hasActiveWalk: Bool { xiaojuWalk != nil || xueqiuWalk != nil }
+
+    var xiaojuRestingRoom: RoomID? {
+        guard !state.tutorialActive, sceneLight == .night else { return nil }
+        if let current = xiaojuRoom { return current }
+        return DiaryProgression.roomUnlocked(state, room: .bedroom, balance: engine.balance) ? .bedroom : .livingroom
+    }
+
+    var xiaojuHungryRoom: RoomID? {
+        guard !state.tutorialActive, DiaryHome.isHungry(state.primaryCat) else { return nil }
+        return xiaojuRoom ?? activeRoom
+    }
+
+    var xiaojuStayRoom: RoomID? {
+        xiaojuRestingRoom ?? xiaojuHungryRoom
+    }
+
+    var canXiaojuWander: Bool {
+        !state.tutorialActive && !isXiaojuOut && xiaojuStayRoom == nil
+    }
+
+    var isXiaojuInActiveRoom: Bool {
+        guard !isXiaojuOut else { return false }
+        if state.tutorialActive { return true }
+        return (xiaojuStayRoom ?? activeRoom) == activeRoom
+    }
+
+    var xiaojuAwayNotice: String? {
+        if isXiaojuOut {
+            return GameStrings.text("home.catOutNotice")
         }
+        guard !state.tutorialActive, let room = xiaojuStayRoom, room != activeRoom else {
+            return nil
+        }
+        if xiaojuRestingRoom != nil {
+            return GameStrings.format("home.xiaojuSleepingInRoom", GameStrings.roomName(room))
+        }
+        return GameStrings.format("home.xiaojuHungryInRoom", GameStrings.roomName(room))
+    }
+
+    var xueqiuRoom: RoomID? {
+        guard let xq = state.cats[.xueqiu] else { return nil }
+        switch xueqiuHangout {
+        case .room(let room):
+            return room
+        case .follow:
+            if !state.tutorialActive && sceneLight == .night {
+                if let sleepRoom = xueqiuSleepRoom { return sleepRoom }
+                if !isXiaojuOut, let bed = xiaojuRestingRoom, bed != .entrance {
+                    return bed
+                }
+                return xueqiuLastRoom
+            }
+            if !state.tutorialActive && DiaryHome.isHungry(xq) {
+                return xueqiuLastRoom
+            }
+            let lead = (!isXiaojuOut ? xiaojuHungryRoom : nil) ?? activeRoom
+            return lead == .entrance ? xueqiuLastRoom : lead
+        }
+    }
+
+    var canXueqiuWander: Bool {
+        guard let xq = state.cats[.xueqiu] else { return false }
+        return !state.tutorialActive && sceneLight != .night && !DiaryHome.isHungry(xq)
+    }
+
+    var isXueqiuInActiveRoom: Bool {
+        xueqiuRoom == activeRoom
+    }
+
+    func renderSnapshot(for catID: CatID, at date: Date, reduceMotion: Bool = false) -> CatRenderSnapshot {
+        if catID == .xueqiu {
+            if !reduceMotion, let walk = xueqiuWalk, walk.room == activeRoom, !walk.isFinished(at: date) {
+                return CatRenderSnapshot(
+                    spot: walk.spot(at: date),
+                    isWalking: true,
+                    walkFrame: walk.frameIndex(at: date),
+                    facingLeft: walk.facingLeft
+                )
+            }
+            let settled = (xueqiuWalk?.room == activeRoom ? xueqiuWalk?.to : nil) ?? xueqiuSpot
+            return CatRenderSnapshot(spot: settled, isWalking: false, walkFrame: 1, facingLeft: false)
+        }
+
+        if state.tutorialActive {
+            return CatRenderSnapshot(spot: activeRoom.defaultXiaojuSpot, isWalking: false, walkFrame: 1, facingLeft: false)
+        }
+        let xueqiuHere = isXueqiuInActiveRoom
+        if !reduceMotion, let walk = xiaojuWalk, walk.room == activeRoom, !walk.isFinished(at: date) {
+            let raw = walk.spot(at: date)
+            let spot = xueqiuHere ? CatSpot(x: min(raw.x, RoomID.maxXiaojuXWithXueqiu), y: raw.y) : raw
+            return CatRenderSnapshot(
+                spot: spot,
+                isWalking: true,
+                walkFrame: walk.frameIndex(at: date),
+                facingLeft: walk.facingLeft
+            )
+        }
+        let base = (xiaojuWalk?.room == activeRoom ? xiaojuWalk?.to : nil)
+            ?? xiaojuSpots[activeRoom]
+            ?? activeRoom.defaultXiaojuSpot
+        let spot = xueqiuHere ? CatSpot(x: min(base.x, RoomID.maxXiaojuXWithXueqiu), y: base.y) : base
+        return CatRenderSnapshot(spot: spot, isWalking: false, walkFrame: 1, facingLeft: false)
     }
     var unlockedRooms: [RoomID] {
         RoomID.allCases.filter { DiaryProgression.roomUnlocked(state, room: $0, balance: engine.balance) }
@@ -473,7 +692,9 @@ final class DiaryAppStore {
         let visit = engine.visitHome(now: nowMs)
         lastPresencePingMs = nowMs
         xueqiuHangout = DiaryAdoption.xueqiuHangout(engine.state, visitAt: nowMs, balance: engine.balance)
+        xueqiuSleepRoom = nil
         syncStateAndApply(events: visit.events, save: true)
+        syncCatRooms(allowWalk: false)
         if state.tutorialStep == .finish && !photoQueue.contains(DiaryCatalog.tutorialPhotoID) {
             photoQueue.insert(DiaryCatalog.tutorialPhotoID, at: 0)
         }
@@ -508,6 +729,7 @@ final class DiaryAppStore {
     func tickHomePresence() {
         guard isLoaded, hasEntered, isForeground, activeScreen == .home else { return }
         _ = refreshDayIfNeeded()
+        let wasOut = isXiaojuOut
         if let outing = state.home.outing, nowMs >= outing.returnAt {
             let out = engine.checkOuting(now: nowMs)
             syncStateAndApply(events: out.events, save: true)
@@ -515,6 +737,10 @@ final class DiaryAppStore {
             lastPresencePingMs = nowMs
             let out = engine.stayHome(now: nowMs)
             syncStateAndApply(events: out.events, save: true)
+        }
+        syncCatRooms(allowWalk: true)
+        if wasOut && !isXiaojuOut && isXiaojuInActiveRoom && canXiaojuWander && !isDecorating {
+            arriveXiaoju(mode: .room)
         }
     }
 
@@ -526,6 +752,8 @@ final class DiaryAppStore {
         let wasForeground = isForeground
         isForeground = foreground
         if !foreground, isLoaded, hasEntered {
+            stopWalk(for: .primary)
+            stopWalk(for: .xueqiu)
             if let pending = pendingSeenDayMilestones, milestoneModal == pending.milestone {
                 milestoneModal = nil
                 pendingSeenDayMilestones = nil
@@ -544,7 +772,13 @@ final class DiaryAppStore {
                 let visit = engine.visitHome(now: nowMs)
                 lastPresencePingMs = nowMs
                 xueqiuHangout = DiaryAdoption.xueqiuHangout(engine.state, visitAt: nowMs, balance: engine.balance)
+                xueqiuSleepRoom = nil
                 syncStateAndApply(events: visit.events, save: true)
+                syncCatRooms(allowWalk: false)
+                if !isDecorating {
+                    if isXiaojuInActiveRoom && canXiaojuWander { arriveXiaoju(mode: .enter) }
+                    if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
+                }
                 if let note = visit.value.offlineNoteID {
                     offlineNoteID = note
                     showingOfflineNote = true
@@ -560,6 +794,8 @@ final class DiaryAppStore {
         isDecorating = false
         expiredWishGuardGoal = nil
         if activeScreen == .home {
+            stopWalk(for: .primary)
+            stopWalk(for: .xueqiu)
             let out = engine.leaveHome(now: nowMs)
             syncStateAndApply(events: out.events, save: true)
         }
@@ -569,7 +805,11 @@ final class DiaryAppStore {
             let visit = engine.visitHome(now: nowMs)
             lastPresencePingMs = nowMs
             xueqiuHangout = DiaryAdoption.xueqiuHangout(engine.state, visitAt: nowMs, balance: engine.balance)
+            xueqiuSleepRoom = nil
             syncStateAndApply(events: visit.events, save: true)
+            syncCatRooms(allowWalk: false)
+            if isXiaojuInActiveRoom && canXiaojuWander { arriveXiaoju(mode: .enter) }
+            if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
             if let note = visit.value.offlineNoteID {
                 offlineNoteID = note
                 showingOfflineNote = true
@@ -585,14 +825,7 @@ final class DiaryAppStore {
             notices.show(GameStrings.format("room.lockedNotice", lv))
             return
         }
-        activeRoom = room
-        audio.play(.tap, userInitiated: true)
-        if room == .entrance && !isDecorating {
-            let strayOut = engine.checkStray(now: nowMs)
-            if strayOut.value != nil {
-                syncStateAndApply(events: strayOut.events, save: true)
-            }
-        }
+        transitionToRoom(room, playTapAudio: true)
     }
 
     func selectCat(_ catID: CatID) {
@@ -772,10 +1005,21 @@ final class DiaryAppStore {
 
     func petCat(_ catID: CatID? = nil) {
         let target = catID ?? effectiveSelectedCatID
+        if target == .xueqiu && !isXueqiuInActiveRoom {
+            notices.show(GameStrings.text("home.xueqiuNotHere"))
+            return
+        }
+        if target == .primary && !isXiaojuInActiveRoom && !isXiaojuOut {
+            if let away = xiaojuAwayNotice {
+                notices.show(away)
+            }
+            return
+        }
         selectedCatID = target
         let out = engine.pet(now: nowMs, catID: target)
         switch out.value {
         case .petted:
+            stopWalk(for: target)
             syncStateAndApply(events: out.events, save: true)
             audio.play(.pet, userInitiated: true)
             audio.playPetPurrHaptics()
@@ -784,6 +1028,7 @@ final class DiaryAppStore {
             syncStateAndApply(events: out.events, save: false)
             notices.show(GameStrings.text("home.catOutNotice"))
         case .failed(.cooldown):
+            stopWalk(for: target)
             syncStateAndApply(events: out.events, save: false)
             let catState = state.cats[target] ?? state.primaryCat
             let mood: CatBubbleMood = if DiaryHome.isHungry(catState) && !state.tutorialActive {
@@ -813,12 +1058,19 @@ final class DiaryAppStore {
             notices.show(GameStrings.text("home.xueqiuNotHere"))
             return
         }
+        if target == .primary && !isXiaojuInActiveRoom && !isXiaojuOut {
+            if let away = xiaojuAwayNotice {
+                notices.show(away)
+            }
+            return
+        }
         guard state.home.toys.indices.contains(index) else { return }
         let item = state.home.toys[index].item
         if shouldAbortItemUseAfterMidnightWishChange(for: .play(item)) { return }
         let out = engine.playWithToy(index: index, now: nowMs, catID: target)
         switch out.value {
         case .played(_, _, let wornOut):
+            stopWalk(for: target)
             syncStateAndApply(events: out.events, save: true)
             audio.play(.catHappy, userInitiated: true)
             showTransientPose(.play, for: target, durationMs: 1400)
@@ -827,6 +1079,7 @@ final class DiaryAppStore {
             syncStateAndApply(events: out.events, save: false)
             notices.show(GameStrings.text("home.catOutNotice"))
         case .failed(.hungry):
+            stopWalk(for: target)
             syncStateAndApply(events: out.events, save: false)
             showBubble(key: target == .xueqiu ? "bubble.xueqiu.hungry.01" : "bubble.hungry.01", for: target)
             notices.show(GameStrings.format("home.hungryRefusePlayCat", GameStrings.catName(target)))
@@ -841,13 +1094,21 @@ final class DiaryAppStore {
             notices.show(GameStrings.text("home.xueqiuNotHere"))
             return
         }
+        if target == .primary && !isXiaojuInActiveRoom && !isXiaojuOut {
+            if let away = xiaojuAwayNotice {
+                notices.show(away)
+            }
+            return
+        }
         guard state.home.food.indices.contains(index) else { return }
         let item = state.home.food[index]
         if shouldAbortItemUseAfterMidnightWishChange(for: .feed(item)) { return }
         let out = engine.feed(index: index, now: nowMs, catID: target)
         switch out.value {
         case .fed:
+            stopWalk(for: target)
             syncStateAndApply(events: out.events, save: true)
+            syncCatRooms(allowWalk: false)
             audio.play(.feed, userInitiated: true)
             showTransientPose(.eat, for: target, durationMs: 1600)
         case .failed(.outing):
@@ -900,6 +1161,10 @@ final class DiaryAppStore {
         switch out.value {
         case .recalled:
             syncStateAndApply(events: out.events, save: true)
+            syncCatRooms(allowWalk: false)
+            if activeScreen == .home && !isDecorating && isXiaojuInActiveRoom && canXiaojuWander {
+                arriveXiaoju(mode: .room)
+            }
             audio.play(.catHappy, userInitiated: true)
             notices.show(GameStrings.text("outing.recalledNotice"))
         case .failed(.usedToday):
@@ -917,6 +1182,8 @@ final class DiaryAppStore {
         if adopted {
             showingAdoptionModal = true
             xueqiuHangout = .follow
+            xueqiuLastRoom = .livingroom
+            xueqiuSleepRoom = nil
         } else if trust <= 1 {
             showStrayBubble(key: "stray.bubble.peek")
             notices.show(GameStrings.text("stray.met.1"))
@@ -943,12 +1210,15 @@ final class DiaryAppStore {
             notices.show(GameStrings.text("decorate.noFurniture"))
             return
         }
+        stopWalk(for: .primary)
+        stopWalk(for: .xueqiu)
         isDecorating = true
         audio.play(.tap, userInitiated: true)
     }
 
     func exitDecorateMode() {
         isDecorating = false
+        syncCatRooms(allowWalk: false)
         audio.play(.tap, userInitiated: true)
         checkDayMilestoneIfNeeded()
     }
@@ -1253,9 +1523,21 @@ final class DiaryAppStore {
         selectedCatID = .primary
         activeScreen = .home
         activeRoom = .livingroom
+        xiaojuWalkTask?.cancel()
+        xiaojuWalkTask = nil
+        xiaojuWalk = nil
+        xueqiuWalkTask?.cancel()
+        xueqiuWalkTask = nil
+        xueqiuWalk = nil
+        xiaojuRoom = nil
+        xiaojuSpots = Dictionary(uniqueKeysWithValues: RoomID.allCases.map { ($0, $0.defaultXiaojuSpot) })
+        xueqiuLastRoom = .livingroom
+        xueqiuSleepRoom = nil
+        xueqiuSpot = RoomID.defaultXueqiuSpot
         // Sync fresh Day-1 state BEFORE clearing `activeSheet` so `activeSheet.didSet`
         // cannot inspect the previous diary's elapsed days and re-queue an old milestone.
         syncStateAndApply(events: out.events, save: true)
+        syncCatRooms(allowWalk: false)
         activeSheet = nil
         notices.show(GameStrings.text("settings.resetDone"))
     }
@@ -1808,11 +2090,11 @@ final class DiaryAppStore {
         }
         self.audio.play(.purchase, userInitiated: true)
         self.notices.show(GameStrings.format("shop.boughtNotice", GameStrings.furnitureName(furniture)))
-        if let def = DiaryCatalog.furnitureDef(furniture) {
-            self.activeRoom = def.room
-        }
         if self.activeSheet == .shop {
             self.activeSheet = nil
+        }
+        if let def = DiaryCatalog.furnitureDef(furniture) {
+            self.transitionToRoom(def.room, playTapAudio: false)
         }
     }
 
@@ -2044,6 +2326,266 @@ final class DiaryAppStore {
             try? await Task.sleep(for: .milliseconds(2200))
             guard let self, !Task.isCancelled else { return }
             self.strayBubbleKey = nil
+        }
+    }
+
+    // MARK: - Cat Room Presence & Walking
+
+    private enum CatArriveMode {
+        case enter
+        case room
+    }
+
+    private func transitionToRoom(_ room: RoomID, playTapAudio: Bool) {
+        guard room != activeRoom else { return }
+        syncCatRooms(allowWalk: false)
+        let xueqiuCanFollow = hasXueqiu
+            && xueqiuHangout == .follow
+            && !state.tutorialActive
+            && sceneLight != .night
+            && state.cats[.xueqiu].map { !DiaryHome.isHungry($0) } == true
+
+        activeRoom = room
+        if playTapAudio {
+            audio.play(.tap, userInitiated: true)
+        }
+
+        if isXiaojuOut {
+            xiaojuRoom = nil
+            stopWalk(for: .primary)
+        } else if let stay = xiaojuStayRoom {
+            xiaojuRoom = stay
+            stopWalk(for: .primary)
+        } else {
+            xiaojuRoom = room
+        }
+
+        var xueqiuShouldWalkIn = false
+        if xueqiuCanFollow,
+           room != .entrance,
+           ((!isXiaojuOut ? xiaojuHungryRoom : nil) ?? room) == room {
+            xueqiuLastRoom = room
+            xueqiuShouldWalkIn = true
+        } else if xueqiuRoom != room {
+            stopWalk(for: .xueqiu)
+        }
+
+        if !isDecorating && activeScreen == .home {
+            if isXiaojuInActiveRoom && canXiaojuWander {
+                arriveXiaoju(mode: .room)
+            }
+            if xueqiuShouldWalkIn && isXueqiuInActiveRoom && canXueqiuWander {
+                arriveXueqiu(mode: .room)
+            }
+        } else {
+            stopWalk(for: .primary)
+            stopWalk(for: .xueqiu)
+        }
+
+        if room == .entrance && !isDecorating {
+            let strayOut = engine.checkStray(now: nowMs)
+            if strayOut.value != nil {
+                syncStateAndApply(events: strayOut.events, save: true)
+            }
+        }
+    }
+
+    func syncCatRooms(allowWalk: Bool = false) {
+        let previousXiaojuRoom = xiaojuRoom
+        if isXiaojuOut {
+            xiaojuRoom = nil
+            stopWalk(for: .primary)
+        } else if let stay = xiaojuStayRoom {
+            xiaojuRoom = stay
+            stopWalk(for: .primary)
+        } else {
+            xiaojuRoom = activeRoom
+            if allowWalk,
+               let prev = previousXiaojuRoom,
+               prev != activeRoom,
+               activeScreen == .home,
+               !isDecorating,
+               canXiaojuWander {
+                arriveXiaoju(mode: .room)
+            }
+        }
+
+        guard let xq = state.cats[.xueqiu] else {
+            xueqiuSleepRoom = nil
+            stopWalk(for: .xueqiu)
+            return
+        }
+        switch xueqiuHangout {
+        case .room:
+            xueqiuSleepRoom = nil
+            if !canXueqiuWander {
+                stopWalk(for: .xueqiu)
+            }
+        case .follow:
+            if !state.tutorialActive && sceneLight == .night {
+                if xueqiuSleepRoom == nil {
+                    let bed = isXiaojuOut ? nil : xiaojuRestingRoom
+                    xueqiuSleepRoom = (bed != nil && bed != .entrance) ? bed : xueqiuLastRoom
+                }
+                stopWalk(for: .xueqiu)
+            } else {
+                let previousXueqiuRoom = xueqiuSleepRoom ?? xueqiuLastRoom
+                xueqiuSleepRoom = nil
+                if !state.tutorialActive && DiaryHome.isHungry(xq) {
+                    stopWalk(for: .xueqiu)
+                } else {
+                    let lead = (!isXiaojuOut ? xiaojuHungryRoom : nil) ?? activeRoom
+                    if lead != .entrance {
+                        xueqiuLastRoom = lead
+                        if allowWalk,
+                           previousXueqiuRoom != lead,
+                           lead == activeRoom,
+                           activeScreen == .home,
+                           !isDecorating,
+                           canXueqiuWander {
+                            arriveXueqiu(mode: .room)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func pickXiaojuSpot(in room: RoomID, avoidingXueqiu: Bool) -> CatSpot {
+        let current = xiaojuSpots[room] ?? room.defaultXiaojuSpot
+        let rawCandidates = room.xiaojuSpots.map { spot in
+            avoidingXueqiu ? CatSpot(x: min(spot.x, RoomID.maxXiaojuXWithXueqiu), y: spot.y) : spot
+        }
+        let distinct = rawCandidates.filter { $0.distance(to: current) > 0.04 }
+        let pool = distinct.isEmpty ? rawCandidates : distinct
+        let fallback = avoidingXueqiu
+            ? CatSpot(x: min(room.defaultXiaojuSpot.x, RoomID.maxXiaojuXWithXueqiu), y: room.defaultXiaojuSpot.y)
+            : room.defaultXiaojuSpot
+        return pool.randomElement() ?? fallback
+    }
+
+    private func arriveXiaoju(mode: CatArriveMode) {
+        if let existing = xiaojuWalk {
+            xiaojuSpots[existing.room] = existing.to
+        }
+        xiaojuWalkTask?.cancel()
+        xiaojuWalkTask = nil
+        xiaojuWalk = nil
+
+        guard isXiaojuInActiveRoom, canXiaojuWander, !isDecorating else { return }
+        if mode == .room {
+            poseTask?.cancel()
+            poseTask = nil
+            transientCatPose = nil
+            bubbleTask?.cancel()
+            bubbleTask = nil
+            catBubbleKey = nil
+        } else if transientCatPose != nil {
+            return
+        }
+
+        let room = activeRoom
+        let current = xiaojuSpots[room] ?? room.defaultXiaojuSpot
+        let to = pickXiaojuSpot(in: room, avoidingXueqiu: isXueqiuInActiveRoom)
+        let from: CatSpot
+        switch mode {
+        case .room:
+            from = CatSpot(x: max(0.10, to.x - CatWalkMotion.roomEntryDX), y: to.y)
+        case .enter:
+            from = current
+        }
+        guard from.distance(to: to) > 0.005 else {
+            xiaojuSpots[room] = to
+            return
+        }
+        let motion = CatWalkMotion(room: room, from: from, to: to, startedAt: clock())
+        xiaojuWalk = motion
+        scheduleWalkCompletion(motion, for: .primary)
+    }
+
+    private func arriveXueqiu(mode: CatArriveMode) {
+        if let existing = xueqiuWalk {
+            xueqiuSpot = existing.to
+        }
+        xueqiuWalkTask?.cancel()
+        xueqiuWalkTask = nil
+        xueqiuWalk = nil
+
+        guard isXueqiuInActiveRoom, canXueqiuWander, !isDecorating else { return }
+        if mode == .room {
+            xueqiuPoseTask?.cancel()
+            xueqiuPoseTask = nil
+            xueqiuTransientPose = nil
+            xueqiuBubbleTask?.cancel()
+            xueqiuBubbleTask = nil
+            xueqiuBubbleKey = nil
+        } else if xueqiuTransientPose != nil {
+            return
+        }
+
+        let room = activeRoom
+        let distinct = RoomID.xueqiuSpots.filter { $0.distance(to: xueqiuSpot) > 0.02 }
+        let to = (distinct.isEmpty ? RoomID.xueqiuSpots : distinct).randomElement() ?? RoomID.defaultXueqiuSpot
+        let from: CatSpot
+        switch mode {
+        case .room:
+            from = CatSpot(x: min(0.95, to.x + CatWalkMotion.roomEntryDX), y: to.y)
+        case .enter:
+            from = xueqiuSpot
+        }
+        guard from.distance(to: to) > 0.005 else {
+            xueqiuSpot = to
+            return
+        }
+        let motion = CatWalkMotion(room: room, from: from, to: to, startedAt: clock())
+        xueqiuWalk = motion
+        scheduleWalkCompletion(motion, for: .xueqiu)
+    }
+
+    private func scheduleWalkCompletion(_ motion: CatWalkMotion, for catID: CatID) {
+        let delay = motion.duration
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.finishWalk(id: motion.id, for: catID)
+        }
+        if catID == .xueqiu {
+            xueqiuWalkTask = task
+        } else {
+            xiaojuWalkTask = task
+        }
+    }
+
+    private func finishWalk(id: UUID, for catID: CatID) {
+        if catID == .xueqiu {
+            guard let walk = xueqiuWalk, walk.id == id else { return }
+            xueqiuSpot = walk.to
+            xueqiuWalk = nil
+            xueqiuWalkTask = nil
+        } else {
+            guard let walk = xiaojuWalk, walk.id == id else { return }
+            xiaojuSpots[walk.room] = walk.to
+            xiaojuWalk = nil
+            xiaojuWalkTask = nil
+        }
+    }
+
+    func stopWalk(for catID: CatID) {
+        let now = clock()
+        if catID == .xueqiu {
+            xueqiuWalkTask?.cancel()
+            xueqiuWalkTask = nil
+            if let walk = xueqiuWalk {
+                xueqiuSpot = walk.spot(at: now)
+                xueqiuWalk = nil
+            }
+        } else {
+            xiaojuWalkTask?.cancel()
+            xiaojuWalkTask = nil
+            if let walk = xiaojuWalk {
+                xiaojuSpots[walk.room] = walk.spot(at: now)
+                xiaojuWalk = nil
+            }
         }
     }
 }

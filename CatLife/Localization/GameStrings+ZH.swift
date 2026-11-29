@@ -405,6 +405,8 @@ extension GameStrings {
         "home.tapXueqiuHint": "点一点雪球摸摸它",
         "home.selectCatFormat": "当前互动：%@",
         "home.catOutNotice": "小橘溜出门玩去了，在门口等它或摇零食袋叫回吧",
+        "home.xiaojuSleepingInRoom": "小橘在%@休息",
+        "home.xiaojuHungryInRoom": "小橘饿着肚子在%@等你",
         "home.xueqiuNotHere": "雪球这会儿在别的房间呢，切过去找找它吧",
         "home.hungryRefusePlayCat": "%@肚子饿了，先喂它吃点东西吧",
 

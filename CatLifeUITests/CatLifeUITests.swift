@@ -28,6 +28,19 @@ final class CatLifeUITests: XCTestCase {
         catButton.tap()
         attachScreenshot(named: "01-Home")
 
+        let bedroomTab = app.buttons["roomTab_bedroom"]
+        if bedroomTab.waitForExistence(timeout: 1.0) {
+            bedroomTab.tap()
+            attachScreenshot(named: "01b-Bedroom-Walk")
+            sleep(1)
+            attachScreenshot(named: "01c-Bedroom-Settled")
+            let livingTab = app.buttons["roomTab_livingroom"]
+            if livingTab.exists {
+                livingTab.tap()
+                sleep(1)
+            }
+        }
+
         let diaryButton = app.buttons["homeDiaryButton"]
         if diaryButton.waitForExistence(timeout: 1.5) {
             diaryButton.tap()
