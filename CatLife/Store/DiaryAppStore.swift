@@ -250,7 +250,9 @@ final class DiaryAppStore {
     private(set) var showingAdoptionModal = false
     private(set) var milestoneModal: MilestoneID?
     private(set) var activeAdOffer: AdOffer?
+    #if DEBUG
     private(set) var playingMockAdSlot: AdSlot?
+    #endif
     private(set) var offlineNoteID: String?
     private(set) var showingOfflineNote = false
     private(set) var catBubbleKey: String?
@@ -274,10 +276,18 @@ final class DiaryAppStore {
     private(set) var pendingFurniturePurchases: [PendingFurniturePurchase] = []
 
     #if DEBUG
-    static let defaultMockAdsEnabled = true
+    static let isDebugBuild = true
     #else
-    static let defaultMockAdsEnabled = false
+    static let isDebugBuild = false
     #endif
+
+    static func defaultMockAdsEnabled(isDebugBuild: Bool) -> Bool {
+        isDebugBuild
+    }
+
+    static var defaultMockAdsEnabled: Bool {
+        defaultMockAdsEnabled(isDebugBuild: isDebugBuild)
+    }
 
     // Debug / testing toggles (exposed in Settings only in DEBUG builds)
     var mockAdsEnabled: Bool = DiaryAppStore.defaultMockAdsEnabled {
@@ -291,7 +301,9 @@ final class DiaryAppStore {
 
     let audio = GameAudioController()
     let notices = GameNoticeCenter()
+    #if DEBUG
     let mockAdService: MockRewardedAdService
+    #endif
 
     @ObservationIgnored private let adService: any RewardedAdService
     @ObservationIgnored private let repository: any GameSaveRepository
@@ -349,6 +361,14 @@ final class DiaryAppStore {
         return .saved
     }
 
+    private var isPlayingMockAd: Bool {
+        #if DEBUG
+        playingMockAdSlot != nil
+        #else
+        false
+        #endif
+    }
+
     var canPresentDayMilestone: Bool {
         isLoaded
             && hasEntered
@@ -360,7 +380,7 @@ final class DiaryAppStore {
             && !showingAdoptionModal
             && arrivalModal == nil
             && currentStoryModal == nil
-            && playingMockAdSlot == nil
+            && !isPlayingMockAd
     }
 
     // AdOfferOverlayView is hidden behind cover, overlay reveal delay, sheets, decorate mode, or higher-priority modals in DiaryRootView.
@@ -377,7 +397,7 @@ final class DiaryAppStore {
             && arrivalModal == nil
             && !showingAdoptionModal
             && milestoneModal == nil
-            && playingMockAdSlot == nil
+            && !isPlayingMockAd
     }
 
     var reservedBoardCells: Set<Int> { Set(pendingOrderDeliveries.flatMap(\.reservedCells)) }
@@ -665,9 +685,13 @@ final class DiaryAppStore {
         }
         self.repository = resolvedRepo
 
+        #if DEBUG
         let mock = (adService as? MockRewardedAdService) ?? MockRewardedAdService()
         self.mockAdService = mock
         self.adService = adService ?? mock
+        #else
+        self.adService = adService ?? DisabledRewardedAdService()
+        #endif
 
         let initial = DiaryGameState.fresh(now: DayClock.epochMs(clock()), calendar: calendar)
         self.state = initial
@@ -675,9 +699,11 @@ final class DiaryAppStore {
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
 
+        #if DEBUG
         self.mockAdService.onRequestPlayback = { [weak self] slot in
             self?.playingMockAdSlot = slot
         }
+        #endif
     }
 
     // MARK: - Lifecycle
@@ -1487,7 +1513,9 @@ final class DiaryAppStore {
             guard let self else { return }
             let result = await self.adService.play(slot: offer.slot)
             guard self.stateGeneration == generation else { return }
+            #if DEBUG
             self.playingMockAdSlot = nil
+            #endif
             self.audio.setAdPaused(false)
             self.checkDayMilestoneIfNeeded()
             if result == .ended {
@@ -1507,9 +1535,11 @@ final class DiaryAppStore {
         }
     }
 
+    #if DEBUG
     func finishMockAdPlayback(with result: AdPlayResult) {
         mockAdService.complete(with: result)
     }
+    #endif
 
     // MARK: - Settings & Debug Helpers
 

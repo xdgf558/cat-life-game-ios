@@ -220,7 +220,7 @@ extension GameStrings {
         "audio.nightQuietDetail": "Softens volume and uses night tracks from 22:00 to 07:00",
         "audio.haptics": "Haptic Feedback",
         "audio.hapticsDetail": "Light taps for merges and triple-pulse purring",
-        "audio.systemHint": "Respects the system mute switch and pauses automatically during ads.",
+        "audio.systemHint": "Respects the system mute switch and pauses automatically in the background.",
 
         "release.70.title": "2.0.0 Native Redesign (M1)",
         "release.70.body": "Brand-new native merge workshop, customer orders, cozy home interactions, 36 diary photos, and rewarded ad flow.",

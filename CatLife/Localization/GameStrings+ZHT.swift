@@ -220,7 +220,7 @@ extension GameStrings {
         "audio.nightQuietDetail": "22:00～07:00 自動調柔並切夜間曲目",
         "audio.haptics": "觸感震動",
         "audio.hapticsDetail": "連續合成與撫摸呼嚕時的輕震回饋",
-        "audio.systemHint": "尊重系統靜音開關，看廣告時自動靜音並在結束後恢復。",
+        "audio.systemHint": "尊重系統靜音開關，切換至背景時自動暫停並在返回後恢復。",
 
         "release.70.title": "2.0.0 全新改版（M1）",
         "release.70.body": "全新原生合成工作台、顧客訂單、小橘居家互動、36 張日記照片與激勵廣告骨架上線。",

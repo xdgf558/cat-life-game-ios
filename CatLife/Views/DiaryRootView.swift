@@ -158,6 +158,7 @@ struct DiaryRootView: View {
                 .zIndex(25)
             }
 
+            #if DEBUG
             if store.hasEntered, let slot = store.playingMockAdSlot {
                 MockAdPlaybackOverlayView(slot: slot) { result in
                     store.finishMockAdPlayback(with: result)
@@ -165,6 +166,7 @@ struct DiaryRootView: View {
                 .transition(.opacity)
                 .zIndex(30)
             }
+            #endif
         }
         .animation(.easeOut(duration: 0.22), value: store.activeScreen)
         .animation(.easeOut(duration: 0.3), value: store.overlaysReady)
@@ -172,7 +174,9 @@ struct DiaryRootView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: store.notices.toast)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: store.currentPhotoModalID)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: store.activeAdOffer != nil)
+        #if DEBUG
         .animation(.easeOut(duration: 0.2), value: store.playingMockAdSlot != nil)
+        #endif
         .sheet(item: $store.activeSheet) { sheet in
             switch sheet {
             case .shop:

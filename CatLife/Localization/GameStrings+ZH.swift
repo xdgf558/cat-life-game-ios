@@ -233,7 +233,7 @@ extension GameStrings {
         "audio.nightQuietDetail": "22:00～07:00 自动调柔并切夜间曲目",
         "audio.haptics": "触感震动",
         "audio.hapticsDetail": "连续合成与抚摸呼噜时的轻震反馈",
-        "audio.systemHint": "尊重系统静音开关，看广告时自动静音并在结束后恢复。",
+        "audio.systemHint": "尊重系统静音开关，切换至后台时自动暂停并在返回后恢复。",
 
         // Release note build 70
         "release.70.title": "2.0.0 全新改版（M1）",

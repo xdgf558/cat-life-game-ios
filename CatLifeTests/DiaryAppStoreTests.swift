@@ -3246,6 +3246,15 @@ final class DiaryAppStoreTests: XCTestCase {
     }
 
     func testZeroAdReleaseModeSuppressesOffersAndPrivacyCopyMatchesAdFreeLaunch() async throws {
+        // Verify Release build default turns mock ads off (while Debug keeps them on for local tests).
+        XCTAssertFalse(DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: false))
+        XCTAssertTrue(DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: true))
+        let releaseAdService = DisabledRewardedAdService()
+        XCTAssertFalse(releaseAdService.isReady(slot: .material))
+        XCTAssertFalse(releaseAdService.isReady(slot: .wage))
+        let releasePlayResult = await releaseAdService.play(slot: .material)
+        XCTAssertEqual(releasePlayResult, .failed)
+
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
         let noon = Date(timeIntervalSince1970: 1_760_011_200)
@@ -3263,10 +3272,10 @@ final class DiaryAppStoreTests: XCTestCase {
 
         let store = DiaryAppStore(
             repository: FlakySaveRepository(initialState: initial),
-            adService: MockRewardedAdService(),
+            adService: releaseAdService,
             clock: { noon },
             calendar: utcCal,
-            mockAdsEnabled: false
+            mockAdsEnabled: DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: false)
         )
         try await bootstrapReady(store)
         XCTAssertFalse(store.mockAdsEnabled)
@@ -3284,7 +3293,7 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertNil(store.activeAdOffer)
         XCTAssertNil(store.state.ads.lastOfferAt)
 
-        // Official launch privacy copy across all three languages must not describe beta/simulated ads.
+        // Official launch privacy & sound copy across all three languages must not describe beta/simulated ads or playing ads.
         for table in [GameStrings.chinese, GameStrings.traditionalChinese, GameStrings.english] {
             let p2 = try XCTUnwrap(table["privacy.p2"]).lowercased()
             XCTAssertFalse(p2.contains("测试版"))
@@ -3293,6 +3302,11 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTAssertFalse(p2.contains("模拟"))
             XCTAssertFalse(p2.contains("模擬"))
             XCTAssertFalse(p2.contains("simulation"))
+
+            let soundHint = try XCTUnwrap(table["audio.systemHint"]).lowercased()
+            XCTAssertFalse(soundHint.contains("广告"))
+            XCTAssertFalse(soundHint.contains("廣告"))
+            XCTAssertFalse(soundHint.contains("ads"))
         }
     }
 
