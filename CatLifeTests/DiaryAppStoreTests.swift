@@ -3767,6 +3767,62 @@ final class DiaryAppStoreTests: XCTestCase {
         )
         XCTAssertEqual(unchanged.nextDraft, "焦糖")
         XCTAssertTrue(unchanged.shouldDismiss)
+
+        // Case 4 (P2): A dismissed/disappeared sheet instance must never trigger dismiss on a reopened sheet.
+        let disappeared = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "焦糖",
+            currentDraft: "焦糖",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true,
+            isViewActive: false
+        )
+        XCTAssertFalse(disappeared.shouldDismiss)
+
+        // Case 5 (P3 #1): Duplicate concurrent submissions of the exact same nickname must BOTH resolve true.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let dup1 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        let dup2 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
+        await Task.yield()
+        await flakyRepo.setPaused(false)
+        let dupRes1 = await dup1.value
+        let dupRes2 = await dup2.value
+        XCTAssertTrue(dupRes1, "First caller submitting the same nickname must not falsely fail")
+        XCTAssertTrue(dupRes2, "Second caller joining the same in-flight nickname must also succeed")
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+
+        // Case 6 (P3 #2): After a failed rename from default (nil -> "花生" fails on disk),
+        // reverting back to default (nil) while disk is still failing must succeed immediately because disk already holds nil.
+        let freshDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: freshDir) }
+        let freshDisk = DiarySaveRepository(directory: freshDir)
+        try await freshDisk.save(initial, now: baseDate)
+        let freshGated = GatedDiskSaveRepository(backing: freshDisk)
+        let revertStore = DiaryAppStore(
+            repository: freshGated,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(revertStore)
+        await freshGated.setFailuresRemaining(5)
+        revertStore.notices.dismiss()
+        let failedFirst = await revertStore.saveCatRename(.xiaoju, to: "花生")
+        XCTAssertFalse(failedFirst)
+        XCTAssertTrue(revertStore.hasUnpersistedCatName(for: .xiaoju))
+
+        // Storage is still failing (4 failures left), yet reverting back to default (nil) matches disk -> succeeds!
+        let reverted = await revertStore.saveCatRename(.xiaoju, to: nil)
+        XCTAssertTrue(reverted, "Reverting an unpersisted failed rename back to disk's name must succeed")
+        XCTAssertNil(revertStore.state.primaryCat.customName)
+        XCTAssertFalse(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertEqual(revertStore.notices.toast, GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(.xiaoju)))
     }
 
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {

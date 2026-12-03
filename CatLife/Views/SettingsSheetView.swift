@@ -489,11 +489,12 @@ enum CatRenameDraftResolution {
         targetCat: CatID,
         persistedName: String?,
         saved: Bool,
-        dismissOnSave: Bool
+        dismissOnSave: Bool,
+        isViewActive: Bool = true
     ) -> Outcome {
         let draftUnchanged = (selectedCat == targetCat && currentDraft == submitted)
-        let nextDraft = draftUnchanged ? (persistedName ?? "") : currentDraft
-        return Outcome(nextDraft: nextDraft, shouldDismiss: saved && dismissOnSave && draftUnchanged)
+        let nextDraft = (isViewActive && draftUnchanged) ? (persistedName ?? "") : currentDraft
+        return Outcome(nextDraft: nextDraft, shouldDismiss: isViewActive && saved && dismissOnSave && draftUnchanged)
     }
 }
 
@@ -506,6 +507,8 @@ struct CatNamesEditorContent: View {
     @State private var selectedCat: CatID
     @State private var draftName: String = ""
     @State private var isSavingName = false
+    @State private var isViewActive = true
+    @State private var activeSaveTask: Task<Void, Never>?
     @State private var inlineNotice: String?
     @State private var inlineNoticeTask: Task<Void, Never>?
 
@@ -693,10 +696,16 @@ struct CatNamesEditorContent: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: inlineNotice)
+        .onAppear {
+            isViewActive = true
+        }
         .onChange(of: selectedCat) { _, next in
             draftName = store.state.cats[next]?.customName ?? ""
         }
         .onDisappear {
+            isViewActive = false
+            activeSaveTask?.cancel()
+            activeSaveTask = nil
             inlineNoticeTask?.cancel()
             inlineNoticeTask = nil
         }
@@ -732,8 +741,11 @@ struct CatNamesEditorContent: View {
         let submitted = draftName
         let normalizedTarget = DiaryCatState.normalizeCustomName(submitted)
         isSavingName = true
-        Task {
+        activeSaveTask?.cancel()
+        activeSaveTask = Task {
             let saved = await store.saveCatRename(targetCat, to: submitted)
+            guard !Task.isCancelled, isViewActive else { return }
+            activeSaveTask = nil
             isSavingName = false
             let outcome = CatRenameDraftResolution.resolveAfterSave(
                 submitted: submitted,
@@ -742,7 +754,8 @@ struct CatNamesEditorContent: View {
                 targetCat: targetCat,
                 persistedName: store.state.cats[targetCat]?.customName,
                 saved: saved,
-                dismissOnSave: dismissOnSave
+                dismissOnSave: dismissOnSave,
+                isViewActive: isViewActive
             )
             draftName = outcome.nextDraft
             if outcome.shouldDismiss {
@@ -763,8 +776,11 @@ struct CatNamesEditorContent: View {
         draftName = ""
         let submitted = ""
         isSavingName = true
-        Task {
+        activeSaveTask?.cancel()
+        activeSaveTask = Task {
             let saved = await store.saveCatRename(targetCat, to: nil)
+            guard !Task.isCancelled, isViewActive else { return }
+            activeSaveTask = nil
             isSavingName = false
             let outcome = CatRenameDraftResolution.resolveAfterSave(
                 submitted: submitted,
@@ -773,7 +789,8 @@ struct CatNamesEditorContent: View {
                 targetCat: targetCat,
                 persistedName: store.state.cats[targetCat]?.customName,
                 saved: saved,
-                dismissOnSave: dismissOnSave
+                dismissOnSave: dismissOnSave,
+                isViewActive: isViewActive
             )
             draftName = outcome.nextDraft
             if outcome.shouldDismiss {
