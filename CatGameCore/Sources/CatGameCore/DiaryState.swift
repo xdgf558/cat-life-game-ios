@@ -424,6 +424,10 @@ public struct HomeState: Codable, Equatable, Sendable {
         }
     }
 
+    /// Upper sanity bound for outing / treasure counters (~1.3M years at 2 outings/day).
+    /// Prevents astronomical corrupt counts (e.g. `Int.max`) from passing `isValid` and breaking future saves.
+    public static let maxValidOutingCount = 1_000_000_000
+
     /// Verifiable lower bound on all-time outings derived from carried (non-festival) treasures,
     /// today's recall / active outing, and `outingsToday`. Returns `nil` if treasure counts overflow `Int`.
     func inferredOutingsLowerBound() -> Int? {
@@ -749,19 +753,21 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         }
         if let arrival = home.pendingArrival {
             guard DayClock.isValidTimestamp(arrival.returnedAt),
-                  arrival.count >= 1,
+                  (1...HomeState.maxValidOutingCount).contains(arrival.count),
                   arrival.bonusCoins >= 0,
                   arrival.bonusMood.isFinite, arrival.bonusMood >= 0 else {
                 return false
             }
         }
         for record in home.treasures.values {
-            guard record.count >= 1, DayClock.isValidTimestamp(record.firstAt) else { return false }
+            guard (1...HomeState.maxValidOutingCount).contains(record.count),
+                  DayClock.isValidTimestamp(record.firstAt) else { return false }
             if let lastAt = record.lastAt, !DayClock.isValidTimestamp(lastAt) { return false }
         }
-        guard home.outingsToday >= 0,
-              home.outingsTotal >= 0,
-              home.inferredOutingsLowerBound() != nil,
+        guard (0...HomeState.maxValidOutingCount).contains(home.outingsToday),
+              (0...HomeState.maxValidOutingCount).contains(home.outingsTotal),
+              let lowerBound = home.inferredOutingsLowerBound(),
+              lowerBound <= HomeState.maxValidOutingCount,
               (home.outingsDay == 0 || DayClock.isValidDayKey(home.outingsDay)) else {
             return false
         }

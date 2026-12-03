@@ -903,15 +903,39 @@ final class DiaryM2SystemsTests: XCTestCase {
         XCTAssertEqual(v3Neg.home.outingsTotal, -1)
         XCTAssertFalse(v3Neg.isValid)
 
-        // 4. Departing when outingsTotal is already Int.max must saturate instead of trapping.
-        var maxOutingState = DiaryGameState.fresh(now: t0, calendar: utcCal)
-        maxOutingState.tutorialActive = false
-        maxOutingState.primaryCat.level = 7
-        maxOutingState.primaryCat.satiety = 90
-        maxOutingState.home.outingsTotal = Int.max
+        // 4. Old v2 save whose inferred outingsTotal lands right at Int.max:
+        //    - JSON decoding does NOT trap; isValid rejects the abnormal count so DiarySaveRepository recovers backup;
+        //    - Even if settleAway() is invoked directly on the migrated Int.max state, saturating increment does NOT trap!
+        var v2SingleMax = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        v2SingleMax.tutorialActive = false
+        v2SingleMax.primaryCat.level = 7
+        v2SingleMax.primaryCat.satiety = 90
+        v2SingleMax.home.treasures[.ginkgo] = TreasureRecord(count: Int.max, firstAt: t0, lastAt: t0)
+        let rawSingleMax = try JSONEncoder().encode(v2SingleMax)
+        var singleMaxObj = try XCTUnwrap(JSONSerialization.jsonObject(with: rawSingleMax) as? [String: Any])
+        singleMaxObj["schemaVersion"] = 2
+        var singleMaxHome = try XCTUnwrap(singleMaxObj["home"] as? [String: Any])
+        singleMaxHome.removeValue(forKey: "outingsTotal")
+        singleMaxHome.removeValue(forKey: "storedPlacements")
+        singleMaxObj["home"] = singleMaxHome
+        singleMaxObj.removeValue(forKey: "festival")
+        singleMaxObj.removeValue(forKey: "festivalCards")
+        let singleMaxData = try JSONSerialization.data(withJSONObject: singleMaxObj)
+        let decodedSingleMax = try JSONDecoder().decode(DiaryGameState.self, from: singleMaxData)
+        XCTAssertEqual(decodedSingleMax.home.outingsTotal, Int.max)
+        XCTAssertFalse(decodedSingleMax.isValid, "Abnormal Int.max outing/treasure count must fail validation")
+
+        // Writing this corrupt v2 Int.max save as primary must recover the healthy backup cleanly via repository.
+        try singleMaxData.write(to: repo.saveURL, options: .atomic)
+        let recoveredSingleMax = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0 + 30 * DayClock.minuteMs), calendar: utcCal)
+        let singleMaxDisp = await repo.lastLoadDisposition
+        XCTAssertEqual(singleMaxDisp, .recoveredBackup)
+        XCTAssertEqual(recoveredSingleMax.coins, 777)
+
+        // Defense-in-depth: departing directly from the migrated Int.max state must saturate without trapping.
         var departedAtMax = false
         for offset in 0..<200 {
-            var candidate = maxOutingState
+            var candidate = decodedSingleMax
             candidate.home.lastVisitAt = t0 - 120 * DayClock.minuteMs - Int64(offset) * 1_000
             let settle = DiaryOuting.settleAway(&candidate, now: t0, calendar: utcCal)
             if settle.departed != nil {
@@ -920,7 +944,29 @@ final class DiaryM2SystemsTests: XCTestCase {
                 break
             }
         }
-        XCTAssertTrue(departedAtMax, "Expected departure at Int.max outingsTotal without trapping")
+        XCTAssertTrue(departedAtMax, "Expected departure after Int.max migration without trapping")
+
+        // 5. Post-migration departure on a normal v3->v4 lifted save (2 treasures + 1 recall -> 3) advances to 4 and saves cleanly!
+        var migratedNormal = v3Lifted
+        migratedNormal.primaryCat.level = 7
+        migratedNormal.primaryCat.satiety = 90
+        var departedAfterV3 = false
+        for offset in 0..<200 {
+            var candidate = migratedNormal
+            candidate.home.lastVisitAt = t0 - 120 * DayClock.minuteMs - Int64(offset) * 1_000
+            let settle = DiaryOuting.settleAway(&candidate, now: t0, calendar: utcCal)
+            if settle.departed != nil && settle.arrived == nil {
+                XCTAssertEqual(candidate.home.outingsTotal, 4)
+                XCTAssertTrue(candidate.isValid)
+                try await repo.save(candidate, now: DayClock.date(fromEpochMs: t0 + 40 * DayClock.minuteMs))
+                let reloaded = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0 + 40 * DayClock.minuteMs), calendar: utcCal)
+                XCTAssertEqual(reloaded.home.outingsTotal, 4)
+                XCTAssertTrue(DiaryCompanionReport.build(reloaded, days: 30).stats.contains(.outings(4)))
+                departedAfterV3 = true
+                break
+            }
+        }
+        XCTAssertTrue(departedAfterV3, "Expected post-migration departure from lifted v3 save")
     }
 
     func testChristmasFestivalWindowStationsCollisionRepeatYearAndDailyOrder() async throws {
