@@ -241,13 +241,14 @@ public enum MilestoneID: String, Codable, CaseIterable, Identifiable, Sendable {
     case maxLevel
     case day7
     case day30
+    case day60
     case day100
 
     public var id: String { rawValue }
 
     public var isDayMilestone: Bool {
         switch self {
-        case .day7, .day30, .day100: true
+        case .day7, .day30, .day60, .day100: true
         default: false
         }
     }
@@ -256,9 +257,24 @@ public enum MilestoneID: String, Codable, CaseIterable, Identifiable, Sendable {
         self == .growJunior || self == .growAdult
     }
 
+    /// Day milestones that include a companion monthly report (30, 60, 100 days).
+    public var hasCompanionReport: Bool {
+        self == .day30 || self == .day60 || self == .day100
+    }
+
+    /// Day 60 goes directly to the companion report without a separate keepsake card.
+    public var isReportOnly: Bool {
+        self == .day60
+    }
+
+    public var milestoneDays: Int? {
+        Self.dayMilestones.first(where: { $0.id == self })?.days
+    }
+
     public static let dayMilestones: [(id: MilestoneID, days: Int)] = [
         (.day7, 7),
         (.day30, 30),
+        (.day60, 60),
         (.day100, 100),
     ]
 }
@@ -289,6 +305,24 @@ public enum DiaryMilestones {
         return result
     }
 
+    /// Backfills newly added intermediate day milestones (e.g. `day60`) as seen when a higher one (e.g. `day100`) was already seen.
+    public static func backfillSeenDays(
+        _ state: DiaryGameState,
+        now: Int64,
+        seen: [MilestoneID],
+        calendar: Calendar = .current,
+        balance: DiaryBalance = .default
+    ) -> [MilestoneID] {
+        let order = MilestoneID.dayMilestones.map(\.id)
+        let highestSeen = seen.compactMap { order.firstIndex(of: $0) }.max() ?? -1
+        let reachedDays = Set(reached(state, now: now, calendar: calendar, balance: balance).filter(\.isDayMilestone))
+        let lower = order.enumerated().compactMap { idx, id in
+            idx < highestSeen && reachedDays.contains(id) ? id : nil
+        }
+        let mergedSet = Set(seen).union(lower)
+        return order.filter { mergedSet.contains($0) }
+    }
+
     public static func nextDayMilestone(
         _ state: DiaryGameState,
         now: Int64,
@@ -296,9 +330,89 @@ public enum DiaryMilestones {
         calendar: Calendar = .current,
         balance: DiaryBalance = .default
     ) -> (show: MilestoneID?, seen: [MilestoneID]) {
+        let order = MilestoneID.dayMilestones.map(\.id)
+        let highestSeen = seen.compactMap { order.firstIndex(of: $0) }.max() ?? -1
         let reachedDays = reached(state, now: now, calendar: calendar, balance: balance).filter(\.isDayMilestone)
-        let fresh = reachedDays.filter { !seen.contains($0) }
-        let kept = MilestoneID.dayMilestones.map(\.id).filter { seen.contains($0) || reachedDays.contains($0) }
+        let fresh = reachedDays.filter { id in
+            !seen.contains(id) && (order.firstIndex(of: id) ?? -1) > highestSeen
+        }
+        let kept = order.filter { seen.contains($0) || reachedDays.contains($0) }
         return (fresh.last, kept)
+    }
+}
+
+// MARK: - Companion Monthly Report (30 / 60 / 100 Days, zero extra save fields)
+
+public enum ReportClosingKind: String, Equatable, Sendable {
+    case pets
+    case decor
+    case plain
+}
+
+public enum ReportStatKind: Equatable, Sendable {
+    case orders(Int)
+    case feeds(Int)
+    case outings(Int)
+    case pets(Int)
+    case topTreasure(TreasureID, count: Int)
+    case photos(Int)
+}
+
+public struct CompanionReport: Equatable, Sendable {
+    public let days: Int
+    public let isDuo: Bool
+    public let stats: [ReportStatKind]
+    public let closing: ReportClosingKind
+
+    public init(days: Int, isDuo: Bool, stats: [ReportStatKind], closing: ReportClosingKind) {
+        self.days = days
+        self.isDuo = isDuo
+        self.stats = stats
+        self.closing = closing
+    }
+}
+
+public enum DiaryCompanionReport {
+    public static let decorManyThreshold = 10
+
+    public static func build(_ state: DiaryGameState, days: Int) -> CompanionReport {
+        let cats = CatID.allCases.compactMap { state.cats[$0] }
+        let feeds = cats.reduce(0) { $0 + max(0, $1.feedCount) }
+        let pets = cats.reduce(0) { $0 + max(0, $1.petCount) }
+        let treasureOutings = DiaryCatalog.allTreasures.reduce(0) { $0 + DiaryOuting.treasureTimes(state, id: $1.id) }
+        let outings = max(state.home.outingsTotal, treasureOutings)
+
+        var bestTreasure: (id: TreasureID, count: Int, at: Int64)?
+        for def in DiaryCatalog.allTreasures {
+            let count = DiaryOuting.treasureTimes(state, id: def.id)
+            guard count > 0, let rec = state.home.treasures[def.id] else { continue }
+            let at = rec.lastAt ?? rec.firstAt
+            if bestTreasure == nil || count > bestTreasure!.count || (count == bestTreasure!.count && at > bestTreasure!.at) {
+                bestTreasure = (def.id, count, at)
+            }
+        }
+
+        let stats: [ReportStatKind] = [
+            .orders(max(0, state.orders.completedTotal)),
+            .feeds(feeds),
+            outings > 0 ? .outings(outings) : .pets(pets),
+            bestTreasure.map { .topTreasure($0.id, count: $0.count) } ?? .photos(DiaryHome.photoProgress(state).got),
+        ]
+
+        let closing: ReportClosingKind
+        if pets > 0 && pets > feeds {
+            closing = .pets
+        } else if state.home.furnitureOwned.count >= decorManyThreshold {
+            closing = .decor
+        } else {
+            closing = .plain
+        }
+
+        return CompanionReport(
+            days: days,
+            isDuo: state.cats[.xueqiu] != nil,
+            stats: stats,
+            closing: closing
+        )
     }
 }

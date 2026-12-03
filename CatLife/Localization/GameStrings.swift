@@ -99,6 +99,44 @@ enum GameStrings {
         text("outing.spot.\(spot.rawValue)")
     }
 
+    static func seasonName(_ season: Season) -> String {
+        text("season.\(season.rawValue).name")
+    }
+
+    static func seasonMonths(_ season: Season) -> String {
+        text("season.\(season.rawValue).months")
+    }
+
+    static func reportTitle(isDuo: Bool) -> String {
+        text(isDuo ? "report.titleDuo" : "report.titleSolo")
+    }
+
+    static func reportStatLabel(_ stat: ReportStatKind) -> String {
+        switch stat {
+        case .orders: text("report.stat.orders")
+        case .feeds: text("report.stat.feeds")
+        case .outings: text("report.stat.outings")
+        case .pets: text("report.stat.pets")
+        case .topTreasure: text("report.stat.topTreasure")
+        case .photos: text("report.stat.photos")
+        }
+    }
+
+    static func reportStatValue(_ stat: ReportStatKind) -> String {
+        switch stat {
+        case .orders(let n): format("report.value.orders", n)
+        case .feeds(let n): format("report.value.feeds", n)
+        case .outings(let n): format("report.value.outings", n)
+        case .pets(let n): format("report.value.pets", n)
+        case .topTreasure(let id, let count): "\(treasureName(id)) ×\(count)"
+        case .photos(let n): format("report.value.photos", n)
+        }
+    }
+
+    static func reportClosing(_ closing: ReportClosingKind) -> String {
+        text("report.closing.\(closing.rawValue)")
+    }
+
     static func customerStoryText(customer: CustomerID, index: Int) -> String {
         text(String(format: "story.%@.%02d", customer.rawValue, index + 1))
     }

@@ -530,11 +530,25 @@ final class DiaryAppStore {
     var unlockedRooms: [RoomID] {
         RoomID.allCases.filter { DiaryProgression.roomUnlocked(state, room: $0, balance: engine.balance) }
     }
-    var storedFurnitureIDs: [FurnitureID] { DiaryLayout.storedFurniture(in: state) }
+    var storedFurnitureIDs: [FurnitureID] { DiaryLayout.storedByNewest(in: state) }
+    func storedFurnitureIDs(group: FurnitureTheme?) -> [FurnitureID] {
+        DiaryLayout.storedByNewest(in: state, group: group)
+    }
+    var ownedFurnitureGroups: [FurnitureTheme] {
+        let groups = Set(state.home.furnitureOwned.map { DiaryLayout.furnitureGroup($0) })
+        return FurnitureTheme.allCases.filter { groups.contains($0) }
+    }
     var extraPhotoProgress: (got: Int, total: Int) { DiaryHome.extraPhotoProgress(state) }
     var albumProgress: (got: Int, total: Int) { DiaryAlbum.progress(state) }
     var isAlbumOpen: Bool { DiaryAlbum.isOpen(state) }
     var treasureCount: Int { DiaryOuting.treasureCount(state) }
+    var seasonTreasureCount: Int { DiaryOuting.seasonTreasureCount(state) }
+    var allTreasureCount: Int { DiaryOuting.allTreasureCount(state) }
+    var currentSeason: Season { Season.of(epochMs: nowMs, calendar: calendar) }
+    var seasonalShopTheme: FurnitureTheme? { DiaryThemes.seasonalTheme(at: nowMs, calendar: calendar) }
+    func companionReport(for days: Int) -> CompanionReport {
+        DiaryCompanionReport.build(state, days: days)
+    }
     var reachedMilestones: [MilestoneID] {
         DiaryMilestones.reached(state, now: nowMs, calendar: calendar, balance: engine.balance)
     }
@@ -1306,6 +1320,34 @@ final class DiaryAppStore {
         notices.show(GameStrings.text("decorate.resetDone"))
     }
 
+    @discardableResult
+    func placeThemeSet(_ theme: FurnitureTheme) -> Int {
+        let out = engine.placeThemeSet(theme: theme, now: nowMs)
+        let count = out.value
+        if count > 0 {
+            syncStateAndApply(events: out.events, save: true)
+            audio.play(.place, userInitiated: true)
+            notices.show(GameStrings.format("decorate.placeSetDone", count))
+        } else {
+            notices.show(GameStrings.text("decorate.placeSetNone"))
+        }
+        return count
+    }
+
+    @discardableResult
+    func storeThemeSet(_ theme: FurnitureTheme) -> Int {
+        let out = engine.storeThemeSet(theme: theme, now: nowMs)
+        let count = out.value
+        if count > 0 {
+            syncStateAndApply(events: out.events, save: true)
+            audio.play(.tap, userInitiated: true)
+            notices.show(GameStrings.format("decorate.storeSetDone", count))
+        } else {
+            notices.show(GameStrings.text("decorate.storeSetNone"))
+        }
+        return count
+    }
+
     func buyFurniture(_ id: FurnitureID, quoted: Int? = nil) {
         if isFurniturePurchasePending(id) {
             if !isSaving {
@@ -1626,10 +1668,20 @@ final class DiaryAppStore {
         let key = seenDayMilestonesStorageKey(for: state.createdAt)
         let savedRaw = userDefaults.stringArray(forKey: key) ?? []
         let saved = savedRaw.compactMap(MilestoneID.init(rawValue:))
-        let res = DiaryMilestones.nextDayMilestone(
+        let backfilled = DiaryMilestones.backfillSeenDays(
             state,
             now: nowMs,
             seen: saved,
+            calendar: calendar,
+            balance: engine.balance
+        )
+        if backfilled != saved {
+            userDefaults.set(backfilled.map(\.rawValue), forKey: key)
+        }
+        let res = DiaryMilestones.nextDayMilestone(
+            state,
+            now: nowMs,
+            seen: backfilled,
             calendar: calendar,
             balance: engine.balance
         )

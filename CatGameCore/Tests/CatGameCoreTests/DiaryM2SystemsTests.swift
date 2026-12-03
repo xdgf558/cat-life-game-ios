@@ -64,7 +64,7 @@ final class DiaryM2SystemsTests: XCTestCase {
         let loaded = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0), calendar: utcCal)
         XCTAssertTrue(loaded.isValid)
         XCTAssertEqual(loaded.schemaVersion, DiaryGameState.currentSchemaVersion)
-        XCTAssertEqual(loaded.schemaVersion, 2, "M2 must persist an independent schemaVersion so 2.0.0 refuses to overwrite it")
+        XCTAssertEqual(loaded.schemaVersion, DiaryGameState.currentSchemaVersion, "Current release must persist an independent schemaVersion so older builds refuse to overwrite it")
         XCTAssertEqual(loaded.home.activeSkin, .defaultSkin)
         XCTAssertEqual(loaded.home.skinsOwned, [.defaultSkin])
         XCTAssertEqual(loaded.orders.storiesSeen, ["ajian:10", "ajian:20", "ajian:35"])
@@ -88,9 +88,9 @@ final class DiaryM2SystemsTests: XCTestCase {
 
         let savedRaw = try Data(contentsOf: repo.saveURL)
         let savedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: savedRaw) as? [String: Any])
-        XCTAssertEqual(savedJSON["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(savedJSON["schemaVersion"] as? Int, DiaryGameState.currentSchemaVersion)
 
-        // A 2.0.0 build only supports schemaVersion == 1, so `2 > 1` triggers unsupportedSchemaVersion without overwriting.
+        // An older build only supports lower schemaVersion, so a newer schemaVersion triggers unsupportedSchemaVersion without overwriting.
         let reloadedM2 = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0 + 700_000), calendar: utcCal)
         XCTAssertEqual(reloadedM2.coins, 650)
         XCTAssertEqual(reloadedM2.orders.storyBackpay, 0)
@@ -571,5 +571,238 @@ final class DiaryM2SystemsTests: XCTestCase {
         // Replaying Week 1 a second time must be rejected.
         let replay = engine.deliverWeekendOrder(expectedID: week1Order.id, fallbackOrder: week1Order, now: week2Sat)
         XCTAssertEqual(replay.value, .notFound)
+    }
+
+    func testGardenChainUnlocksAtLevel8AndRoutesOutingToGardenWithoutConsumingRNG() {
+        let t0 = makeUTCDate(year: 2026, month: 4, day: 10, hour: 12)
+        var state = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        state.tutorialActive = false
+        state.primaryCat.level = 7
+
+        var rng = SequenceRNG([0.0])
+        XCTAssertEqual(DiaryBoard.tapGenerator(&state, chain: .garden, now: t0, rng: &rng), .locked)
+
+        state.primaryCat.level = 8
+        guard case .generated(let item, let cell) = DiaryBoard.tapGenerator(&state, chain: .garden, now: t0, rng: &rng) else {
+            return XCTFail("Expected garden generator to produce at level 8")
+        }
+        XCTAssertEqual(item.chain, .garden)
+        XCTAssertEqual(state.board.cells[cell]?.chain, .garden)
+
+        // Level 3+ garden items can be brought home as toys and packed in the basket to force `.garden` spot.
+        let bouquet = MergeItem(chain: .garden, level: 3)
+        XCTAssertTrue(bouquet.isUsableAtHome)
+        XCTAssertFalse(bouquet.isFood)
+        state.board.cells[0] = bouquet
+        guard case .brought(let brought) = DiaryHome.bringHome(&state, cellIndex: 0) else {
+            return XCTFail("Expected Lv.3 garden item to be bringable home")
+        }
+        XCTAssertEqual(brought, bouquet)
+        XCTAssertEqual(state.home.toys.last?.item, bouquet)
+
+        var checkRng = SequenceRNG([0.99, 0.42])
+        XCTAssertEqual(DiaryOuting.spotFor(item: bouquet, rng: &checkRng), .garden)
+        // Must not have consumed `checkRng`.
+        XCTAssertEqual(checkRng.nextUnit(), 0.99, accuracy: 0.0001)
+    }
+
+    func testSeasonalTreasuresDropBySeasonAndKeepRegular18CountSeparate() {
+        XCTAssertEqual(DiaryCatalog.treasures.count, 18)
+        XCTAssertEqual(DiaryCatalog.seasonTreasures.count, 12)
+        XCTAssertEqual(DiaryCatalog.allTreasures.count, 30)
+
+        let springMs = makeUTCDate(year: 2026, month: 4, day: 15, hour: 12)
+        let summerMs = makeUTCDate(year: 2026, month: 7, day: 15, hour: 12)
+        let autumnMs = makeUTCDate(year: 2026, month: 10, day: 15, hour: 12)
+        let winterMs = makeUTCDate(year: 2026, month: 12, day: 20, hour: 12)
+        XCTAssertEqual(Season.of(epochMs: springMs, calendar: utcCal), .spring)
+        XCTAssertEqual(Season.of(epochMs: summerMs, calendar: utcCal), .summer)
+        XCTAssertEqual(Season.of(epochMs: autumnMs, calendar: utcCal), .autumn)
+        XCTAssertEqual(Season.of(epochMs: winterMs, calendar: utcCal), .winter)
+
+        // Scan deterministic return timestamps to verify seasonal picks match the season and garden raises hit rate.
+        var gardenHits = 0
+        var plainHits = 0
+        let springIDs = Set(DiaryCatalog.seasonTreasures(for: .spring).map(\.id))
+        for i in 0..<80 {
+            let returnAt = springMs + Int64(i) * 3_000
+            var state = DiaryGameState.fresh(now: returnAt, calendar: utcCal)
+            state.home.lastVisitAt = returnAt - 10_000
+            let plainOuting = OutingState(departAt: returnAt - 5_000, returnAt: returnAt, packedItem: nil, spot: .garden)
+            let gardenOuting = OutingState(departAt: returnAt - 5_000, returnAt: returnAt, packedItem: MergeItem(chain: .garden, level: 3), spot: .garden)
+            if let hit = DiaryOuting.pickSeasonTreasure(state, outing: plainOuting, calendar: utcCal) {
+                XCTAssertTrue(springIDs.contains(hit))
+                plainHits += 1
+            }
+            if let hit = DiaryOuting.pickSeasonTreasure(state, outing: gardenOuting, calendar: utcCal) {
+                XCTAssertTrue(springIDs.contains(hit))
+                gardenHits += 1
+            }
+        }
+        XCTAssertGreaterThan(plainHits, 0)
+        XCTAssertGreaterThan(gardenHits, plainHits)
+
+        var countState = DiaryGameState.fresh(now: winterMs, calendar: utcCal)
+        countState.home.treasures[.ginkgo] = TreasureRecord(count: 1, firstAt: winterMs)
+        countState.home.treasures[.wiBell] = TreasureRecord(count: 2, firstAt: winterMs)
+        XCTAssertEqual(DiaryOuting.treasureCount(countState), 1)
+        XCTAssertEqual(DiaryOuting.seasonTreasureCount(countState), 1)
+        XCTAssertEqual(DiaryOuting.seasonTreasureCount(countState, season: .winter), 1)
+        XCTAssertEqual(DiaryOuting.seasonTreasureCount(countState, season: .spring), 0)
+        XCTAssertEqual(DiaryOuting.allTreasureCount(countState), 2)
+    }
+
+    func testDay60MilestoneBackfillAndCompanionMonthlyReport() {
+        let day1 = makeUTCDate(year: 2026, month: 1, day: 1, hour: 10)
+        let day100 = day1 + 99 * DayClock.dayMs
+        var state = DiaryGameState.fresh(now: day1, calendar: utcCal)
+        state.tutorialActive = false
+
+        // Veteran player who already saw day100 must NOT get day60 popped retroactively; backfill marks day60 seen.
+        let backfilled = DiaryMilestones.backfillSeenDays(state, now: day100, seen: [.day7, .day30, .day100], calendar: utcCal)
+        XCTAssertEqual(backfilled, [.day7, .day30, .day60, .day100])
+        let next = DiaryMilestones.nextDayMilestone(state, now: day100, seen: [.day7, .day30, .day100], calendar: utcCal)
+        XCTAssertNil(next.show)
+
+        // Fresh 60-day player gets day60 (report-only).
+        let day60 = day1 + 59 * DayClock.dayMs
+        let next60 = DiaryMilestones.nextDayMilestone(state, now: day60, seen: [.day7, .day30], calendar: utcCal)
+        XCTAssertEqual(next60.show, .day60)
+        XCTAssertTrue(MilestoneID.day60.isReportOnly)
+        XCTAssertTrue(MilestoneID.day60.hasCompanionReport)
+
+        // Companion report stats & closing precedence (pets > feeds -> .pets; >= 10 furniture -> .decor; else .plain).
+        state.orders.completedTotal = 42
+        state.primaryCat.feedCount = 12
+        state.primaryCat.petCount = 20
+        state.home.treasures[.ginkgo] = TreasureRecord(count: 3, firstAt: day1 + 1000, lastAt: day1 + 2000)
+        state.home.treasures[.wiBell] = TreasureRecord(count: 3, firstAt: day1 + 1000, lastAt: day1 + 5000)
+        let r1 = DiaryCompanionReport.build(state, days: 60)
+        XCTAssertEqual(r1.closing, .pets)
+        XCTAssertEqual(r1.stats, [.orders(42), .feeds(12), .outings(6), .topTreasure(.wiBell, count: 3)])
+
+        // Equal pets and feeds falls through to decor threshold (>= 10 furniture).
+        state.primaryCat.petCount = 12
+        state.home.furnitureOwned = Array(DiaryCatalog.shopFurniture.prefix(10).map(\.id))
+        let r2 = DiaryCompanionReport.build(state, days: 30)
+        XCTAssertEqual(r2.closing, .decor)
+
+        state.home.furnitureOwned = []
+        state.home.treasures = [:]
+        state.addPhoto("photo_toy_01", now: day1)
+        let r3 = DiaryCompanionReport.build(state, days: 30)
+        XCTAssertEqual(r3.closing, .plain)
+        XCTAssertEqual(r3.stats, [.orders(42), .feeds(12), .pets(12), .photos(1)])
+    }
+
+    func testFurnitureDrawerGroupingThemeBatchSetAndSeasonalBadge() {
+        let winterMs = makeUTCDate(year: 2026, month: 12, day: 10, hour: 12)
+        let springMs = makeUTCDate(year: 2026, month: 4, day: 10, hour: 12)
+        let autumnMs = makeUTCDate(year: 2026, month: 10, day: 10, hour: 12)
+        XCTAssertEqual(DiaryThemes.seasonalTheme(at: winterMs, calendar: utcCal), .winter)
+        XCTAssertEqual(DiaryThemes.seasonalTheme(at: springMs, calendar: utcCal), .spring)
+        XCTAssertNil(DiaryThemes.seasonalTheme(at: autumnMs, calendar: utcCal))
+
+        var state = DiaryGameState.fresh(now: winterMs, calendar: utcCal)
+        state.primaryCat.level = 6 // Living room + bedroom unlocked, balcony STILL locked!
+        state.home.furnitureOwned = [.windowCushion, .winterKotatsu, .winterLamp, .winterFairyLights, .springSakuraPot]
+        // Place winterKotatsu at a custom coordinate; leave winterLamp & winterFairyLights stored.
+        _ = DiaryLayout.placeFurniture(&state, id: .winterKotatsu, room: .livingroom, x: 0.25, bottom: 0.72)
+
+        XCTAssertEqual(DiaryLayout.storedByNewest(in: state, group: .winter), [.winterFairyLights, .winterLamp])
+        XCTAssertEqual(DiaryLayout.storedByNewest(in: state, group: .basic), [.windowCushion])
+
+        // placeThemeSet(.winter) places winterLamp (bedroom unlocked), skips winterFairyLights (balcony locked), keeps winterKotatsu custom coords!
+        let placed = DiaryLayout.placeThemeSet(&state, theme: .winter)
+        XCTAssertEqual(placed, 1)
+        XCTAssertEqual(DiaryLayout.placement(of: .winterKotatsu, in: state)?.x, 0.25)
+        XCTAssertNotNil(DiaryLayout.placement(of: .winterLamp, in: state))
+        XCTAssertNil(DiaryLayout.placement(of: .winterFairyLights, in: state))
+
+        // storeThemeSet(.winter) removes only winter pieces while preserving custom placements across rooms,
+        // and placeThemeSet(.winter) restores every custom room, coordinate, and flip losslessly!
+        _ = DiaryLayout.placeFurniture(&state, id: .windowCushion, room: .livingroom, x: 0.2, bottom: 0.65)
+        // Move winterKotatsu to custom coords + flip in livingroom, and move winterLamp into livingroom as well.
+        _ = DiaryLayout.placeFurniture(&state, id: .winterKotatsu, room: .livingroom, x: 0.25, bottom: 0.72, flip: true)
+        _ = DiaryLayout.placeFurniture(&state, id: .winterLamp, room: .livingroom, x: 0.82, bottom: 0.68, flip: true)
+        let stored = DiaryLayout.storeThemeSet(&state, theme: .winter)
+        XCTAssertEqual(stored, 2)
+        XCTAssertNil(DiaryLayout.placement(of: .winterKotatsu, in: state))
+        XCTAssertNil(DiaryLayout.placement(of: .winterLamp, in: state))
+        XCTAssertNotNil(DiaryLayout.placement(of: .windowCushion, in: state))
+        XCTAssertEqual(state.home.storedPlacements.count, 2)
+
+        let restored = DiaryLayout.placeThemeSet(&state, theme: .winter)
+        XCTAssertEqual(restored, 2)
+        let restoredKotatsu = DiaryLayout.placement(of: .winterKotatsu, in: state)
+        XCTAssertEqual(restoredKotatsu?.room, .livingroom)
+        XCTAssertEqual(restoredKotatsu?.x ?? -1, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(restoredKotatsu?.bottom ?? -1, 0.72, accuracy: 0.0001)
+        XCTAssertEqual(restoredKotatsu?.flip, true)
+        let restoredLamp = DiaryLayout.placement(of: .winterLamp, in: state)
+        XCTAssertEqual(restoredLamp?.room, .livingroom)
+        XCTAssertEqual(restoredLamp?.x ?? -1, 0.82, accuracy: 0.0001)
+        XCTAssertEqual(restoredLamp?.flip, true)
+        XCTAssertTrue(state.home.storedPlacements.isEmpty)
+    }
+
+    func testSchemaV3ProtectsNewerSavesFromV2DowngradeAndRecalledOutingCountsInReport() async throws {
+        let t0 = makeUTCDate(year: 2026, month: 4, day: 10, hour: 12)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+
+        // 1. Existing 1.0.0 (schemaVersion == 2) save without v3 fields migrates losslessly to schemaVersion == 3.
+        var base = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        base.tutorialActive = false
+        base.primaryCat.level = 8
+        base.home.treasures[.ginkgo] = TreasureRecord(count: 2, firstAt: t0 - 1_000, lastAt: t0 - 500)
+        let rawBase = try JSONEncoder().encode(base)
+        var v2JSON = try XCTUnwrap(JSONSerialization.jsonObject(with: rawBase) as? [String: Any])
+        v2JSON["schemaVersion"] = 2
+        var v2Home = try XCTUnwrap(v2JSON["home"] as? [String: Any])
+        v2Home.removeValue(forKey: "outingsTotal")
+        v2Home.removeValue(forKey: "storedPlacements")
+        v2JSON["home"] = v2Home
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: v2JSON).write(to: repo.saveURL, options: .atomic)
+
+        var migrated = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0), calendar: utcCal)
+        XCTAssertEqual(migrated.schemaVersion, 3)
+        XCTAssertEqual(migrated.home.outingsTotal, 2, "v2 migration must seed outingsTotal from carried treasures")
+        XCTAssertTrue(migrated.home.storedPlacements.isEmpty)
+
+        // 2. Saving a v3 state with garden items & seasonal treasures persists schemaVersion == 3 (> 2 so 1.0.0 rejects instead of overwriting with backup).
+        migrated.board.cells[0] = MergeItem(chain: .garden, level: 3)
+        migrated.home.treasures[.spPetal] = TreasureRecord(count: 1, firstAt: t0, lastAt: t0)
+        try await repo.save(migrated, now: DayClock.date(fromEpochMs: t0 + 10_000))
+        let diskRaw = try Data(contentsOf: repo.saveURL)
+        let diskJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: diskRaw) as? [String: Any])
+        XCTAssertEqual(diskJSON["schemaVersion"] as? Int, 3)
+
+        // 3. Recalled outing (no treasure returned) must still be counted in DiaryCompanionReport outings!
+        var outingState = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        outingState.tutorialActive = false
+        outingState.primaryCat.level = 6
+        outingState.primaryCat.satiety = 95
+        // Pick a lastVisitAt whose outingRNG roll < baseChance so settleAway departs.
+        var departed = false
+        for offset in 0..<20 {
+            let visitAt = t0 - 120 * DayClock.minuteMs - Int64(offset) * 1_000
+            var candidate = outingState
+            candidate.home.lastVisitAt = visitAt
+            let settle = DiaryOuting.settleAway(&candidate, now: t0, calendar: utcCal)
+            if let out = settle.departed, settle.arrived == nil {
+                XCTAssertEqual(candidate.home.outingsTotal, 1)
+                let recalled = DiaryOuting.recallCat(&candidate, now: out.departAt + 60_000)
+                XCTAssertEqual(recalled, .recalled)
+                XCTAssertTrue(candidate.home.treasures.isEmpty)
+                let report = DiaryCompanionReport.build(candidate, days: 30)
+                XCTAssertTrue(report.stats.contains(.outings(1)), "Recalled outing must count in companion report")
+                departed = true
+                break
+            }
+        }
+        XCTAssertTrue(departed, "Expected to find a deterministic departure seed")
     }
 }

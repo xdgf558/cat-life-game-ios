@@ -45,13 +45,16 @@ public struct RoomSkinDef: Equatable, Identifiable, Sendable {
 public struct TreasureDef: Equatable, Identifiable, Sendable {
     public let id: TreasureID
     public let rarity: TreasureRarity
-    /// Preferred outing spot (`nil` for legend-tier items unlocked by packing Lv.4–5 items).
+    /// Preferred outing spot (`nil` for legend-tier or seasonal treasures).
     public let spot: OutingSpot?
+    /// Non-nil for seasonal treasures that only drop during their matching season.
+    public let season: Season?
 
-    public init(id: TreasureID, rarity: TreasureRarity, spot: OutingSpot?) {
+    public init(id: TreasureID, rarity: TreasureRarity, spot: OutingSpot?, season: Season? = nil) {
         self.id = id
         self.rarity = rarity
         self.spot = spot
+        self.season = season
     }
 }
 
@@ -297,6 +300,7 @@ public enum DiaryCatalog {
         furniture.filter { $0.price == nil }.map(\.id)
     }
 
+    /// Permanent 18 outing treasures (counts toward the regular "X / 18" treasure box progress).
     public static let treasures: [TreasureDef] = [
         .init(id: .ginkgo, rarity: .common, spot: .garden),
         .init(id: .clover, rarity: .rare, spot: .garden),
@@ -318,8 +322,30 @@ public enum DiaryCatalog {
         .init(id: .seashell, rarity: .legend, spot: nil),
     ]
 
+    /// Seasonal 12 outing treasures (3 per season, ordered spring → summer → autumn → winter).
+    public static let seasonTreasures: [TreasureDef] = [
+        .init(id: .spPetal, rarity: .common, spot: nil, season: .spring),
+        .init(id: .spSprout, rarity: .common, spot: nil, season: .spring),
+        .init(id: .spKite, rarity: .common, spot: nil, season: .spring),
+        .init(id: .suCicada, rarity: .common, spot: nil, season: .summer),
+        .init(id: .suCap, rarity: .common, spot: nil, season: .summer),
+        .init(id: .suShell, rarity: .common, spot: nil, season: .summer),
+        .init(id: .auMaple, rarity: .common, spot: nil, season: .autumn),
+        .init(id: .auAcorn, rarity: .common, spot: nil, season: .autumn),
+        .init(id: .auChestnut, rarity: .common, spot: nil, season: .autumn),
+        .init(id: .wiBell, rarity: .common, spot: nil, season: .winter),
+        .init(id: .wiWool, rarity: .common, spot: nil, season: .winter),
+        .init(id: .wiCitrus, rarity: .common, spot: nil, season: .winter),
+    ]
+
+    public static let allTreasures: [TreasureDef] = treasures + seasonTreasures
+
+    public static func seasonTreasures(for season: Season) -> [TreasureDef] {
+        seasonTreasures.filter { $0.season == season }
+    }
+
     private static let treasureMap: [TreasureID: TreasureDef] = Dictionary(
-        uniqueKeysWithValues: treasures.map { ($0.id, $0) }
+        uniqueKeysWithValues: allTreasures.map { ($0.id, $0) }
     )
 
     public static func treasureDef(_ id: TreasureID) -> TreasureDef {

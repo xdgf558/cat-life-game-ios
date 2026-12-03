@@ -124,6 +124,43 @@ public struct DiaryBalance: Equatable, Sendable {
         public let repeatMoodBonus: Double
         public let coinTreasureBonus: Int
         public let neighborNoteChance: Double
+        public let seasonChance: Double
+        public let seasonChanceGarden: Double
+        public let seasonNewWeight: Int
+
+        public init(
+            minLevel: Int,
+            minAwayMs: Int64,
+            maxPerDay: Int,
+            baseChance: Double,
+            basketChance: Double,
+            minDurationMs: Int64,
+            maxDurationMs: Int64,
+            bonusPhotoChance: Double,
+            bonusPhotoChanceHigh: Double,
+            repeatMoodBonus: Double,
+            coinTreasureBonus: Int,
+            neighborNoteChance: Double,
+            seasonChance: Double = 0.25,
+            seasonChanceGarden: Double = 0.50,
+            seasonNewWeight: Int = 3
+        ) {
+            self.minLevel = minLevel
+            self.minAwayMs = minAwayMs
+            self.maxPerDay = maxPerDay
+            self.baseChance = baseChance
+            self.basketChance = basketChance
+            self.minDurationMs = minDurationMs
+            self.maxDurationMs = maxDurationMs
+            self.bonusPhotoChance = bonusPhotoChance
+            self.bonusPhotoChanceHigh = bonusPhotoChanceHigh
+            self.repeatMoodBonus = repeatMoodBonus
+            self.coinTreasureBonus = coinTreasureBonus
+            self.neighborNoteChance = neighborNoteChance
+            self.seasonChance = seasonChance
+            self.seasonChanceGarden = seasonChanceGarden
+            self.seasonNewWeight = seasonNewWeight
+        }
     }
 
     public let board: Board
@@ -156,6 +193,7 @@ public struct DiaryBalance: Equatable, Sendable {
             .init(level: 4, kind: .chain(.wood)),
             .init(level: 6, kind: .room(.entrance)),
             .init(level: 8, kind: .room(.balcony)),
+            .init(level: 8, kind: .chain(.garden)),
         ],
         orders: .init(
             activeCount: 3,
