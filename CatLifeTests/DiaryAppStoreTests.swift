@@ -3517,6 +3517,233 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertTrue(AdMobRewardedAdService.shouldRetryConsentOnProbe(lastAttemptAt: noon, now: noon.addingTimeInterval(10)))
     }
 
+    func testSlowPrePlayAdSavePreservesConcurrentPlayerActionsAcrossMultipleWrites() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+        let clock = MutableTestClock(noon)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskRepo = DiarySaveRepository(directory: dir)
+
+        let wand = MergeItem(chain: .cloth, level: 4)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.coins = 0
+        initial.energy.current = 0
+        initial.energy.updatedAt = nowMs
+        initial.orders.completedTotal = 4
+        initial.orders.active = [CustomerOrder(id: "slow_ord", customer: .ajian, items: [wand], wage: 40)]
+        // Keep cloth cells 0 & 1 so gap is 2 (<= 4); place unrelated wood items in cells 2 & 3 to sell mid-save!
+        initial.board.cells[0] = MergeItem(chain: .cloth, level: 3)
+        initial.board.cells[1] = MergeItem(chain: .cloth, level: 2)
+        let sellItem1 = MergeItem(chain: .wood, level: 2)
+        let sellItem2 = MergeItem(chain: .wood, level: 3)
+        initial.board.cells[2] = sellItem1
+        initial.board.cells[3] = sellItem2
+        let expectedCoins1 = DiaryBoard.sellPrice(of: sellItem1)
+        let expectedCoins2 = DiaryBoard.sellPrice(of: sellItem2)
+        try await diskRepo.save(initial, now: noon)
+
+        let gateRepo = GatedDiskSaveRepository(backing: diskRepo)
+        let mockAd = MockRewardedAdService()
+        let store = DiaryAppStore(
+            repository: gateRepo,
+            adService: mockAd,
+            clock: { clock.now },
+            calendar: utcCal,
+            adsEnabled: true
+        )
+        try await bootstrapReady(store)
+        store.switchScreen(to: .workshop)
+        try await waitUntil { !store.isSaving }
+
+        // Open material ad offer and let its offerShown save finish first.
+        store.tapGenerator(.cloth)
+        try await waitUntil { !store.isSaving && store.activeAdOffer != nil }
+
+        // Pause write #1 of watchActiveAd(): player sells sellItem1 while write #1 is in flight!
+        let baselineStarts = await gateRepo.totalSaveStarts
+        await gateRepo.setPaused(true)
+        store.watchActiveAd()
+        try await waitUntil {
+            let starts = await gateRepo.totalSaveStarts
+            let inflight = await gateRepo.inFlightSaves
+            return starts == baselineStarts + 1 && inflight == 1
+        }
+        store.sellItem(at: 2)
+        XCTAssertEqual(store.state.coins, expectedCoins1)
+        XCTAssertNil(store.state.board.cells[2])
+
+        // Release write #1 while keeping gate paused so write #2 pauses mid-flight with coins == expectedCoins1!
+        await gateRepo.releaseWaitingAndStayPaused()
+        try await waitUntil {
+            let starts = await gateRepo.totalSaveStarts
+            let inflight = await gateRepo.inFlightSaves
+            return starts == baselineStarts + 2 && inflight == 1
+        }
+
+        // NOW during write #2 (exact P2 repro!), player sells sellItem2!
+        store.sellItem(at: 3)
+        XCTAssertEqual(store.state.coins, expectedCoins1 + expectedCoins2)
+        XCTAssertNil(store.state.board.cells[3])
+
+        // Unpause all remaining writes -> write #3 must persist BOTH sales + pending claim WITHOUT reverting sellItem2!
+        await gateRepo.setPaused(false)
+        try await waitUntil { store.playingMockAdSlot == .material && store.isPlayingAd && !store.isSaving }
+        let finalStarts = await gateRepo.totalSaveStarts
+        XCTAssertGreaterThanOrEqual(finalStarts, baselineStarts + 3, "Expected third write to persist second concurrent sale")
+
+        XCTAssertEqual(store.state.coins, expectedCoins1 + expectedCoins2, "Neither concurrent sale may be reverted by slow pre-play save")
+        XCTAssertNil(store.state.board.cells[2])
+        XCTAssertNil(store.state.board.cells[3])
+        XCTAssertEqual(store.state.ads.ledger.count, 1)
+        XCTAssertEqual(store.state.ads.ledger.first?.status, .pending)
+
+        let onDisk = try await diskRepo.loadOrCreate(now: clock.now, calendar: utcCal)
+        XCTAssertEqual(onDisk.coins, expectedCoins1 + expectedCoins2, "Disk must persist latest player actions, never overwritten stale state")
+        XCTAssertNil(onDisk.board.cells[2])
+        XCTAssertNil(onDisk.board.cells[3])
+        // `loadOrCreate` cancels `.pending` claims on startup; verify raw JSON had the pending claim + latest coins.
+        let rawData = try Data(contentsOf: diskRepo.saveURL)
+        let rawDecoded = try JSONDecoder().decode(DiaryGameState.self, from: rawData)
+        XCTAssertEqual(rawDecoded.coins, expectedCoins1 + expectedCoins2)
+        XCTAssertEqual(rawDecoded.ads.ledger.first?.status, .pending)
+    }
+
+    func testFailedPrePlaySaveRestoresRetryableOfferAndBackgroundingCancelsPlayback() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+        let clock = MutableTestClock(noon)
+
+        // 1. P3 #1 (Path A: Retry Save on Workshop immediately re-offers the same material ad for player choice).
+        let wand = MergeItem(chain: .cloth, level: 4)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.energy.current = 0
+        initial.energy.updatedAt = nowMs
+        initial.orders.completedTotal = 4
+        initial.orders.active = [CustomerOrder(id: "retry_ord", customer: .ajian, items: [wand], wage: 40)]
+        initial.board.cells[0] = MergeItem(chain: .cloth, level: 3)
+        initial.board.cells[1] = MergeItem(chain: .cloth, level: 2)
+
+        let flakyRepo = FlakySaveRepository(initialState: initial)
+        let mockAd = MockRewardedAdService()
+        let store = DiaryAppStore(
+            repository: flakyRepo,
+            adService: mockAd,
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)],
+            adsEnabled: true
+        )
+        try await bootstrapReady(store)
+        store.switchScreen(to: .workshop)
+        try await waitUntil { !store.isSaving }
+
+        store.tapGenerator(.cloth)
+        try await waitUntil { !store.isSaving && store.activeAdOffer != nil }
+        await flakyRepo.setFailuresRemaining(10)
+        store.watchActiveAd()
+        try await waitUntil { !store.isSaving && store.saveError != nil }
+        XCTAssertNil(store.activeAdOffer)
+        XCTAssertNil(store.playingMockAdSlot)
+
+        // Disk recovers -> retrySaveNow() re-presents the same order's offer so player decides Watch vs Refuse!
+        await flakyRepo.setFailuresRemaining(0)
+        store.retrySaveNow()
+        try await waitUntil { store.saveError == nil && !store.isSaving && store.activeAdOffer != nil }
+        if case .material(let reoffered) = store.activeAdOffer {
+            XCTAssertEqual(reoffered.orderID, "retry_ord")
+        } else {
+            XCTFail("Expected retryable material offer to be restored after save recovery")
+        }
+
+        // 2. P3 #1 (Path B: Reviewer repro — switch away before save recovery, wait past cooldown, return & tap generator).
+        await flakyRepo.setFailuresRemaining(10)
+        store.watchActiveAd()
+        try await waitUntil { !store.isSaving && store.saveError != nil }
+        store.switchScreen(to: .home)
+        await flakyRepo.setFailuresRemaining(0)
+        store.retrySaveNow()
+        try await waitUntil { store.saveError == nil && !store.isSaving }
+        XCTAssertNil(store.activeAdOffer, "Workshop material offer must not pop while player is on Home")
+
+        // Advance past cooldown (keep energy at 0 by advancing clock + resetting energy? Wait: use fresh state or check cooldown!)
+        // Wait: 95s < 1 energy regen (180s), so energy stays 0 while minOfferIntervalMs (90s) elapses!
+        clock.now = clock.now.addingTimeInterval(95)
+        store.switchScreen(to: .workshop)
+        store.tapGenerator(.cloth)
+        try await waitUntil { !store.isSaving && store.activeAdOffer != nil }
+        if case .material(let retriedAfterCooldown) = store.activeAdOffer {
+            XCTAssertEqual(retriedAfterCooldown.orderID, "retry_ord", "Same order must remain eligible after save failure + cooldown")
+        } else {
+            XCTFail("Expected same material order offer after save recovery and cooldown")
+        }
+
+        // 3. P3 #2: Going to background or leaving Workshop while pre-play save is in flight MUST NOT launch ad playback
+        //    and MUST leave no orphaned pending claim while still allowing retry later.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskRepo = DiarySaveRepository(directory: dir)
+        try await diskRepo.save(initial, now: noon)
+        let gateRepo = GatedDiskSaveRepository(backing: diskRepo)
+        let bgClock = MutableTestClock(noon)
+        let bgAd = MockRewardedAdService()
+        let bgStore = DiaryAppStore(
+            repository: gateRepo,
+            adService: bgAd,
+            clock: { bgClock.now },
+            calendar: utcCal,
+            adsEnabled: true
+        )
+        try await bootstrapReady(bgStore)
+        bgStore.switchScreen(to: .workshop)
+        try await waitUntil { !bgStore.isSaving }
+
+        bgStore.tapGenerator(.cloth)
+        try await waitUntil { !bgStore.isSaving && bgStore.activeAdOffer != nil }
+
+        await gateRepo.setPaused(true)
+        bgStore.watchActiveAd()
+        try await waitUntil { await gateRepo.inFlightSaves == 1 }
+        // Player backgrounds the app while the pre-play save is still running!
+        bgStore.setForeground(false)
+        await gateRepo.setPaused(false)
+        try await waitUntil { !bgStore.isSaving }
+
+        XCTAssertNil(bgStore.playingMockAdSlot, "Ad playback must NEVER start after app moved to background")
+        XCTAssertFalse(bgStore.isPlayingAd)
+        XCTAssertTrue(bgStore.state.ads.ledger.isEmpty)
+        let rawAfterBg = try JSONDecoder().decode(DiaryGameState.self, from: try Data(contentsOf: diskRepo.saveURL))
+        XCTAssertTrue(rawAfterBg.ads.ledger.isEmpty, "Disk must not retain an orphaned pending claim after background abort")
+
+        // Returning to foreground after cooldown still lets the player re-trigger the aborted material offer,
+        // and switching from Workshop to Home mid-save must ALSO cancel playback cleanly.
+        bgClock.now = bgClock.now.addingTimeInterval(95)
+        bgStore.setForeground(true)
+        try await waitUntil { !bgStore.isSaving }
+        bgStore.tapGenerator(.cloth)
+        try await waitUntil { !bgStore.isSaving && bgStore.activeAdOffer != nil }
+
+        await gateRepo.setPaused(true)
+        bgStore.watchActiveAd()
+        try await waitUntil { await gateRepo.inFlightSaves == 1 }
+        bgStore.switchScreen(to: .home)
+        await gateRepo.setPaused(false)
+        try await waitUntil { !bgStore.isSaving }
+
+        XCTAssertNil(bgStore.playingMockAdSlot, "Material ad playback must NEVER start after leaving Workshop")
+        XCTAssertFalse(bgStore.isPlayingAd)
+        XCTAssertTrue(bgStore.state.ads.ledger.isEmpty)
+        let rawAfterLeave = try JSONDecoder().decode(DiaryGameState.self, from: try Data(contentsOf: diskRepo.saveURL))
+        XCTAssertTrue(rawAfterLeave.ads.ledger.isEmpty, "Disk must not retain an orphaned pending claim after leaving Workshop")
+    }
+
     func testGardenSeasonsMonthlyReportAndDecorateDrawerStoreFlow() async throws {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
@@ -3942,6 +4169,7 @@ private actor GatedDiskSaveRepository: GameSaveRepository {
     private var pauseOnSaveIndex: Int?
     private var failuresRemaining = 0
     private var saveCount = 0
+    private(set) var totalSaveStarts = 0
     private(set) var inFlightSaves = 0
     private var continuations: [CheckedContinuation<Void, Never>] = []
     private var advanceBySaveIndex: [Int: TimeInterval] = [:]
@@ -3973,6 +4201,14 @@ private actor GatedDiskSaveRepository: GameSaveRepository {
         }
     }
 
+    func releaseWaitingAndStayPaused() {
+        paused = true
+        pauseOnSaveIndex = nil
+        let waiting = continuations
+        continuations.removeAll()
+        for c in waiting { c.resume() }
+    }
+
     func pauseOnSaveNumber(_ index: Int) {
         saveCount = 0
         paused = false
@@ -3991,6 +4227,7 @@ private actor GatedDiskSaveRepository: GameSaveRepository {
 
     func save(_ state: DiaryGameState, now: Date) async throws {
         saveCount += 1
+        totalSaveStarts += 1
         let currentIndex = saveCount
         inFlightSaves += 1
         defer { inFlightSaves -= 1 }

@@ -429,6 +429,7 @@ final class DiaryAppStore {
 
     private(set) var isAdPrivacyOptionsRequired: Bool = false
     private(set) var isPlayingAd: Bool = false
+    private var isPreparingAdStart: Bool = false
 
     #if DEBUG
     var debugFestivalPreview: Bool = false {
@@ -460,6 +461,7 @@ final class DiaryAppStore {
     private var pendingAdStart: PendingAdStart?
     @ObservationIgnored private var pendingAdCompletions: [PendingAdCompletion] = []
     @ObservationIgnored private var deferredAdRewardOffer: AdOffer?
+    @ObservationIgnored private var retryableFailedAdOffer: AdOffer?
     @ObservationIgnored private var pendingSeenDayMilestones: (createdAt: Int64, milestone: MilestoneID, seen: [MilestoneID])?
     @ObservationIgnored private var pendingFestivalCard: FestivalID?
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
@@ -511,7 +513,7 @@ final class DiaryAppStore {
     }
 
     private var isAdPlaybackActive: Bool {
-        if isPlayingAd || pendingAdStart != nil { return true }
+        if isPlayingAd || isPreparingAdStart || pendingAdStart != nil { return true }
         #if DEBUG
         return playingMockAdSlot != nil
         #else
@@ -1825,7 +1827,37 @@ final class DiaryAppStore {
         presentAdOffer(.material(offer))
     }
 
+    private func canStartPersistedAdPlayback(for offer: AdOffer) -> Bool {
+        guard isLoaded,
+              hasEntered,
+              overlaysReady,
+              isForeground,
+              adsEnabled,
+              !isDecorating,
+              activeSheet == nil,
+              currentPhotoModalID == nil,
+              currentLevelUpModal == nil,
+              currentStoryModal == nil,
+              arrivalModal == nil,
+              !showingAdoptionModal,
+              milestoneModal == nil,
+              festivalCardModal == nil else {
+            return false
+        }
+        if case .material(let material) = offer {
+            if activeScreen != .workshop {
+                return false
+            }
+            if let orderID = material.orderID,
+               pendingOrderDeliveries.contains(where: { $0.orderID == orderID }) {
+                return false
+            }
+        }
+        return true
+    }
+
     private func presentAdOffer(_ offer: AdOffer) {
+        retryableFailedAdOffer = nil
         let out = engine.offerShown(offer, now: nowMs)
         syncStateAndApply(events: out.events, save: true)
         activeAdOffer = offer
@@ -1834,6 +1866,7 @@ final class DiaryAppStore {
     func refuseActiveAd() {
         guard let offer = activeAdOffer else { return }
         activeAdOffer = nil
+        retryableFailedAdOffer = nil
         let out = engine.refuseAd(slot: offer.slot, now: nowMs)
         syncStateAndApply(events: out.events, save: true)
     }
@@ -1845,17 +1878,57 @@ final class DiaryAppStore {
               !isPlayingAd else { return }
         if saveError != nil {
             activeAdOffer = nil
+            releaseFailedOfferForRetry(offer)
             notices.show(GameStrings.text("ad.saveFailedGuard"))
             return
         }
         if let invalidReason = engine.wageOfferInvalidReason(offer, now: nowMs) {
             activeAdOffer = nil
+            retryableFailedAdOffer = nil
             notices.show(GameStrings.text(invalidReason == .affordable ? "ad.wageAffordable" : "ad.wagePriceUp"))
             return
         }
         activeAdOffer = nil
+        retryableFailedAdOffer = nil
         pendingAdStart = PendingAdStart(offer: offer, generation: stateGeneration)
         scheduleSave(force: true, resetBackoff: true)
+    }
+
+    private func releaseFailedOfferForRetry(_ offer: AdOffer, stashForImmediatePrompt: Bool = true) {
+        let out = engine.releaseFailedOffer(offer, now: nowMs)
+        syncStateAndApply(events: out.events, save: false)
+        if stashForImmediatePrompt {
+            retryableFailedAdOffer = offer
+        }
+    }
+
+    private func restoreRetryableAdOfferIfEligible() {
+        guard let failedOffer = retryableFailedAdOffer else { return }
+        retryableFailedAdOffer = nil
+        guard adsEnabled,
+              canPresentAdOfferOverlay,
+              activeAdOffer == nil,
+              pendingAdStart == nil,
+              pendingAdCompletions.isEmpty,
+              adService.isReady(slot: failedOffer.slot) else {
+            return
+        }
+        if case .material = failedOffer, activeScreen != .workshop {
+            return
+        }
+        let pendingOrderIDs = Set(pendingOrderDeliveries.map(\.orderID))
+        let out = engine.validateRetryableAdOffer(
+            failedOffer,
+            now: nowMs,
+            reservedCells: reservedBoardCells,
+            excludedOrderIDs: pendingOrderIDs
+        )
+        guard let refreshed = out.value else {
+            syncStateAndApply(events: out.events, save: false)
+            return
+        }
+        syncStateAndApply(events: out.events, save: false)
+        presentAdOffer(refreshed)
     }
 
     private func beginPersistedAdPlayback(claimID: String, offer: AdOffer, generation: Int) {
@@ -1967,6 +2040,7 @@ final class DiaryAppStore {
         pendingAdStart = nil
         pendingAdCompletions.removeAll()
         deferredAdRewardOffer = nil
+        retryableFailedAdOffer = nil
         expiredWishGuardGoal = nil
         let out = engine.resetProgress(now: nowMs)
         photoQueue.removeAll()
@@ -2202,7 +2276,7 @@ final class DiaryAppStore {
                 let generation = self.stateGeneration
                 let now = self.clock()
                 let saveNowMs = DayClock.epochMs(now)
-                var attemptingAdStart = false
+                var failedAdStartOffer: AdOffer? = nil
                 do {
                     if let completion = self.pendingAdCompletions.first {
                         self.saveNeedsWrite = false
@@ -2233,11 +2307,13 @@ final class DiaryAppStore {
                             try await self.persist(self.state, now: now, generation: generation)
                         }
                     } else if let adStart = self.pendingAdStart {
-                        let hadPendingWrite = self.saveNeedsWrite
+                        var hadPendingWrite = self.saveNeedsWrite
                         self.pendingAdStart = nil
                         self.saveNeedsWrite = false
-                        guard adStart.generation == generation,
-                              self.adsEnabled else {
+                        self.isPreparingAdStart = true
+                        defer { self.isPreparingAdStart = false }
+
+                        guard adStart.generation == generation else {
                             if hadPendingWrite {
                                 try await self.persist(self.state, now: now, generation: generation)
                             }
@@ -2245,75 +2321,95 @@ final class DiaryAppStore {
                             self.saveError = nil
                             continue
                         }
-                        if let invalidReason = self.engine.wageOfferInvalidReason(adStart.offer, now: saveNowMs) {
-                            self.notices.show(GameStrings.text(invalidReason == .affordable ? "ad.wageAffordable" : "ad.wagePriceUp"))
-                            if hadPendingWrite {
-                                try await self.persist(self.state, now: now, generation: generation)
+
+                        failedAdStartOffer = adStart.offer
+                        var persistedClaimID: String?
+                        var shouldReleaseOfferForRetry = false
+                        var wrotePendingClaimToDisk = false
+
+                        while self.stateGeneration == generation {
+                            let attemptNow = self.clock()
+                            let attemptNowMs = DayClock.epochMs(attemptNow)
+
+                            guard self.canStartPersistedAdPlayback(for: adStart.offer) else {
+                                shouldReleaseOfferForRetry = true
+                                break
                             }
-                            self.saveRetry.succeeded()
-                            self.saveError = nil
-                            continue
-                        }
-                        guard self.adService.isReady(slot: adStart.offer.slot) else {
-                            self.notices.show(GameStrings.text("ad.unavailable"))
-                            if hadPendingWrite {
-                                try await self.persist(self.state, now: now, generation: generation)
+                            if let invalidReason = self.engine.wageOfferInvalidReason(adStart.offer, now: attemptNowMs) {
+                                self.notices.show(GameStrings.text(invalidReason == .affordable ? "ad.wageAffordable" : "ad.wagePriceUp"))
+                                break
                             }
-                            self.saveRetry.succeeded()
-                            self.saveError = nil
-                            continue
-                        }
-                        attemptingAdStart = true
-                        let baseState = self.state
-                        let candidateEngine = self.engine.cloned()
-                        let startOut = candidateEngine.startAd(offer: adStart.offer, now: saveNowMs)
-                        guard let claimID = startOut.value else {
-                            self.notices.show(GameStrings.text("ad.unavailable"))
-                            if hadPendingWrite {
-                                try await self.persist(self.state, now: now, generation: generation)
-                            }
-                            self.saveRetry.succeeded()
-                            self.saveError = nil
-                            continue
-                        }
-                        try await self.persist(candidateEngine.state, now: now, generation: generation)
-                        guard self.stateGeneration == generation else { continue }
-                        let persistedClaimID: String
-                        if self.state == baseState {
-                            let currentAdConfig = self.engine.adConfig
-                            let currentOverride = self.engine.festivalOverride
-                            self.engine = candidateEngine
-                            self.engine.adConfig = currentAdConfig
-                            self.engine.festivalOverride = currentOverride
-                            self.syncStateAndApply(events: startOut.events, save: false)
-                            persistedClaimID = claimID
-                        } else {
-                            let liveNow = self.clock()
-                            let liveCandidate = self.engine.cloned()
-                            let liveOut = liveCandidate.startAd(offer: adStart.offer, now: DayClock.epochMs(liveNow))
-                            guard let liveClaimID = liveOut.value else {
+                            guard self.adService.isReady(slot: adStart.offer.slot) else {
+                                shouldReleaseOfferForRetry = true
                                 self.notices.show(GameStrings.text("ad.unavailable"))
-                                self.saveRetry.succeeded()
-                                self.saveError = nil
-                                continue
+                                break
                             }
-                            try await self.persist(liveCandidate.state, now: liveNow, generation: generation)
-                            guard self.stateGeneration == generation else { continue }
-                            let currentAdConfig = self.engine.adConfig
-                            let currentOverride = self.engine.festivalOverride
-                            self.engine = liveCandidate
-                            self.engine.adConfig = currentAdConfig
-                            self.engine.festivalOverride = currentOverride
-                            self.syncStateAndApply(events: liveOut.events, save: false)
-                            persistedClaimID = liveClaimID
+
+                            let baseState = self.state
+                            let candidateEngine = self.engine.cloned()
+                            let startOut = candidateEngine.startAd(offer: adStart.offer, now: attemptNowMs)
+                            guard let claimID = startOut.value else {
+                                self.notices.show(GameStrings.text("ad.unavailable"))
+                                break
+                            }
+
+                            try await self.persist(candidateEngine.state, now: attemptNow, generation: generation)
+                            wrotePendingClaimToDisk = true
+                            guard self.stateGeneration == generation else { break }
+
+                            if self.state == baseState {
+                                guard self.canStartPersistedAdPlayback(for: adStart.offer) else {
+                                    shouldReleaseOfferForRetry = true
+                                    break
+                                }
+                                if let postInvalid = self.engine.wageOfferInvalidReason(adStart.offer, now: self.nowMs) {
+                                    self.notices.show(GameStrings.text(postInvalid == .affordable ? "ad.wageAffordable" : "ad.wagePriceUp"))
+                                    break
+                                }
+                                guard self.adService.isReady(slot: adStart.offer.slot) else {
+                                    shouldReleaseOfferForRetry = true
+                                    self.notices.show(GameStrings.text("ad.unavailable"))
+                                    break
+                                }
+                                let currentAdConfig = self.engine.adConfig
+                                let currentOverride = self.engine.festivalOverride
+                                self.engine = candidateEngine
+                                self.engine.adConfig = currentAdConfig
+                                self.engine.festivalOverride = currentOverride
+                                self.syncStateAndApply(events: startOut.events, save: false)
+                                persistedClaimID = claimID
+                                break
+                            }
+                            // Player or lifecycle mutated state during the async write:
+                            // never overwrite `self.state`; loop and re-apply `startAd` onto the latest state.
+                            hadPendingWrite = true
                         }
-                        self.saveRetry.succeeded()
-                        self.saveError = nil
-                        self.beginPersistedAdPlayback(
-                            claimID: persistedClaimID,
-                            offer: adStart.offer,
-                            generation: generation
-                        )
+
+                        guard self.stateGeneration == generation else { continue }
+                        if let persistedClaimID {
+                            failedAdStartOffer = nil
+                            self.saveRetry.succeeded()
+                            self.saveError = nil
+                            self.beginPersistedAdPlayback(
+                                claimID: persistedClaimID,
+                                offer: adStart.offer,
+                                generation: generation
+                            )
+                        } else {
+                            failedAdStartOffer = nil
+                            if shouldReleaseOfferForRetry {
+                                self.releaseFailedOfferForRetry(adStart.offer, stashForImmediatePrompt: false)
+                            }
+                            if hadPendingWrite || wrotePendingClaimToDisk || shouldReleaseOfferForRetry {
+                                let rollbackSnapshot = self.state
+                                try await self.persist(rollbackSnapshot, now: self.clock(), generation: generation)
+                                if self.state != rollbackSnapshot {
+                                    self.saveNeedsWrite = true
+                                }
+                            }
+                            self.saveRetry.succeeded()
+                            self.saveError = nil
+                        }
                         continue
                     } else if let delivery = self.pendingOrderDeliveries.first {
                         self.saveNeedsWrite = false
@@ -2531,7 +2627,8 @@ final class DiaryAppStore {
                     } else {
                         self.saveError = GameStrings.text("save.writeFailedManual")
                     }
-                    if attemptingAdStart {
+                    if let failedOffer = failedAdStartOffer {
+                        self.releaseFailedOfferForRetry(failedOffer, stashForImmediatePrompt: true)
                         self.notices.show(GameStrings.text("ad.saveFailedGuard"))
                     }
                     break
@@ -2539,6 +2636,9 @@ final class DiaryAppStore {
             }
             self.saveTask = nil
             self.isSaving = false
+            if self.saveError == nil, self.retryableFailedAdOffer != nil {
+                self.restoreRetryableAdOfferIfEligible()
+            }
         }
     }
 

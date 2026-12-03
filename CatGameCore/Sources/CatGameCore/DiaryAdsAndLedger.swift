@@ -329,6 +329,78 @@ public enum DiaryAds {
         markOfferShown(&state, now: now)
     }
 
+    /// Releases per-target/per-order shown markers when a material ad failed to start (e.g. pre-play save failure),
+    /// allowing the same order opportunity to be re-offered once persistence recovers.
+    public static func clearMaterialOfferShown(_ state: inout DiaryGameState, offer: MaterialOffer) {
+        state.ads.offeredTargetIDs.removeAll { $0 == offer.targetID }
+        if let orderID = offer.orderID {
+            let key = materialOrderKey(orderID: orderID, chain: offer.target.chain)
+            state.ads.offeredMaterialKeys.removeAll { $0 == key }
+        }
+    }
+
+    /// Re-validates a previously offered ad after a pre-play save failure recovers, bypassing only the
+    /// `lastOfferAt` cooldown from the interrupted attempt while still enforcing caps, refusals, and live game state.
+    public static func retryableOffer(
+        _ state: DiaryGameState,
+        offer: AdOffer,
+        config: AdRemoteConfig,
+        now: Int64,
+        calendar: Calendar = .current,
+        balance: DiaryBalance = .default,
+        reservedCells: Set<Int> = [],
+        excludedOrderIDs: Set<String> = []
+    ) -> AdOffer? {
+        guard DiaryLedger.pendingClaims(state).isEmpty else { return nil }
+        guard !DiaryLedger.isClaimed(state, key: offer.key) else { return nil }
+        if let block = quotaBlock(state, slot: offer.slot, config: config, now: now), block != .interval {
+            return nil
+        }
+
+        switch offer {
+        case .material(let material):
+            guard !state.tutorialActive else { return nil }
+            let chain = material.target.chain
+            guard DiaryProgression.chainUnlocked(state, chain: chain, balance: balance) else { return nil }
+            let liveOrder: CustomerOrder?
+            if let orderID = material.orderID {
+                guard !excludedOrderIDs.contains(orderID) else { return nil }
+                guard let found = state.orders.active.first(where: { $0.id == orderID })
+                    ?? (state.orders.weekendOrder?.id == orderID ? state.orders.weekendOrder : nil)
+                    ?? (state.festival?.order?.id == orderID ? state.festival?.order : nil) else {
+                    return nil
+                }
+                liveOrder = found
+            } else {
+                liveOrder = nil
+            }
+            let gap = materialGap(state, target: material.target, order: liveOrder, reservedCells: reservedCells)
+            guard gap > 0 && gap <= config.materialMaxCount else { return nil }
+            var energyCopy = state
+            let energy = DiaryEnergy.settle(&energyCopy, now: now, balance: balance)
+            guard energy < gap else { return nil }
+            let totalUnits = material.target.energyValue
+            return .material(MaterialOffer(
+                targetID: material.targetID,
+                target: material.target,
+                orderID: material.orderID,
+                item: MergeItem(chain: chain, level: 1),
+                count: gap,
+                completedUnits: max(0, totalUnits - gap),
+                totalUnits: totalUnits,
+                catIsHungry: chain == .food && DiaryHome.isHungry(state.primaryCat, balance: balance)
+            ))
+
+        case .wage(let wage):
+            guard !DiaryFestival.isFestivalOrderID(wage.orderID),
+                  !state.orders.materialAdOrderIDs.contains(wage.orderID),
+                  wageOfferStillValid(state, offer: wage, config: config, now: now, calendar: calendar, balance: balance) else {
+                return nil
+            }
+            return .wage(wage)
+        }
+    }
+
     public enum WageOfferInvalidReason: String, Equatable, Sendable {
         case affordable
         case priceUp
