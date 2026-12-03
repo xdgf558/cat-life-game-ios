@@ -3857,6 +3857,53 @@ final class DiaryAppStoreTests: XCTestCase {
         let diskAfterPostReset = try await DiarySaveRepository(directory: freshDir).loadOrCreate(now: clock.now)
         XCTAssertEqual(diskAfterPostReset.createdAt, postResetCreatedAt)
         XCTAssertEqual(diskAfterPostReset.primaryCat.customName, "焦糖")
+
+        // Case 8 (Round-5 P2): Newly adopted Xueqiu whose adoption save failed on disk MUST NOT treat
+        // reverting to default (nil) as already persisted on disk (because disk doesn't have Xueqiu yet!).
+        let adoptDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: adoptDir) }
+        var preAdopt = DiaryGameState.fresh(now: DayClock.epochMs(clock.now), calendar: utcCal)
+        preAdopt.tutorialActive = false
+        preAdopt.primaryCat.level = 7
+        preAdopt.primaryCat.satiety = 90
+        preAdopt.home.stray = StrayState(
+            trust: DiaryBalance.default.adoption.trustToAdopt - 1,
+            lastSeenAt: DayClock.epochMs(clock.now),
+            present: true,
+            ate: MergeItem(chain: .food, level: 4)
+        )
+        let adoptDisk = DiarySaveRepository(directory: adoptDir)
+        try await adoptDisk.save(preAdopt, now: clock.now)
+        let adoptGated = GatedDiskSaveRepository(backing: adoptDisk)
+        let adoptStore = DiaryAppStore(
+            repository: adoptGated,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(adoptStore)
+        adoptStore.selectRoom(.entrance)
+        await adoptGated.setFailuresRemaining(5)
+        adoptStore.meetStray() // adopts Xueqiu in memory, but adoption save fails on disk!
+        try await waitUntil { !adoptStore.isSaving }
+        XCTAssertTrue(adoptStore.hasXueqiu)
+        XCTAssertTrue(adoptStore.hasUnpersistedCatName(for: .xueqiu), "Unpersisted adopted Xueqiu must not be treated as persisted")
+
+        adoptStore.notices.dismiss()
+        let xqRenameFailed = await adoptStore.saveCatRename(.xueqiu, to: "糯米")
+        XCTAssertFalse(xqRenameFailed)
+        let xqResetWhileUnpersisted = await adoptStore.saveCatRename(.xueqiu, to: nil)
+        XCTAssertFalse(xqResetWhileUnpersisted, "Resetting unpersisted Xueqiu to default must fail while disk still lacks Xueqiu")
+        XCTAssertNil(adoptStore.notices.toast)
+
+        // Once storage recovers, saving default name persists adopted Xueqiu cleanly to disk.
+        await adoptGated.setFailuresRemaining(0)
+        let xqPersisted = await adoptStore.saveCatRename(.xueqiu, to: nil)
+        XCTAssertTrue(xqPersisted)
+        XCTAssertFalse(adoptStore.hasUnpersistedCatName(for: .xueqiu))
+        let diskWithXueqiu = try await DiarySaveRepository(directory: adoptDir).loadOrCreate(now: clock.now)
+        XCTAssertNotNil(diskWithXueqiu.cats[.xueqiu], "Adopted Xueqiu must exist on disk after saveCatRename returns true")
     }
 
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {

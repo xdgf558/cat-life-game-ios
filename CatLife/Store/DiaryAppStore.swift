@@ -476,6 +476,7 @@ final class DiaryAppStore {
 
     @ObservationIgnored private var pendingFestivalCard: FestivalID?
     @ObservationIgnored private var pendingCatRenames: [PendingCatRename] = []
+    private var lastPersistedCatIDs: Set<CatID> = [.xiaoju]
     private var lastPersistedCatNames: [CatID: String] = [:]
     private var lastPersistedGeneration = 0
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
@@ -922,6 +923,7 @@ final class DiaryAppStore {
         self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: adsEnabled), calendar: calendar)
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
+        self.lastPersistedCatIDs = Set(initial.cats.keys)
         self.lastPersistedCatNames = Self.customCatNames(in: initial)
         self.lastPersistedGeneration = self.stateGeneration
         applyCatNamesPreference()
@@ -953,6 +955,7 @@ final class DiaryAppStore {
             )
             state = loaded
             lastPersistedAt = persistedAt
+            lastPersistedCatIDs = Set(loaded.cats.keys)
             lastPersistedCatNames = Self.customCatNames(in: loaded)
             lastPersistedGeneration = stateGeneration
             applyLanguagePreference()
@@ -2073,7 +2076,9 @@ final class DiaryAppStore {
     }
 
     private func isCatNamePersisted(for catID: CatID, expected: String?) -> Bool {
-        lastPersistedGeneration == stateGeneration && lastPersistedCatNames[catID] == expected
+        lastPersistedGeneration == stateGeneration
+            && lastPersistedCatIDs.contains(catID)
+            && lastPersistedCatNames[catID] == expected
     }
 
     func hasUnpersistedCatName(for catID: CatID) -> Bool {
@@ -2381,6 +2386,7 @@ final class DiaryAppStore {
         let savedAt = await repository.lastSavedAt ?? now
         if stateGeneration == generation {
             lastPersistedAt = savedAt
+            lastPersistedCatIDs = Set(snapshot.cats.keys)
             lastPersistedCatNames = Self.customCatNames(in: snapshot)
             lastPersistedGeneration = generation
             fulfillPersistedCatRenames(in: snapshot, generation: generation)
