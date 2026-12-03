@@ -85,6 +85,42 @@ public enum DiaryLayout {
         return state.home.furnitureOwned.filter { !placedIDs.contains($0) }
     }
 
+    public static func furnitureGroup(_ id: FurnitureID) -> FurnitureTheme {
+        DiaryCatalog.furnitureDef(id)?.theme ?? .basic
+    }
+
+    public static func storedByNewest(in state: DiaryGameState, group: FurnitureTheme? = nil) -> [FurnitureID] {
+        storedFurniture(in: state).reversed().filter { group == nil || furnitureGroup($0) == group }
+    }
+
+    /// Places all stored furniture of a seasonal theme back into their default rooms/positions
+    /// (skipping locked rooms; leaving already-placed pieces untouched). Returns count placed.
+    @discardableResult
+    public static func placeThemeSet(
+        _ state: inout DiaryGameState,
+        theme: FurnitureTheme,
+        balance: DiaryBalance = .default
+    ) -> Int {
+        guard theme != .basic else { return 0 }
+        var placedCount = 0
+        for id in storedFurniture(in: state) where furnitureGroup(id) == theme {
+            guard let def = defaultPlacement(for: id) else { continue }
+            if case .placed = placeFurniture(&state, id: id, room: def.room, x: def.x, bottom: def.bottom, balance: balance) {
+                placedCount += 1
+            }
+        }
+        return placedCount
+    }
+
+    /// Stores all currently placed furniture belonging to a seasonal theme. Returns count stored.
+    @discardableResult
+    public static func storeThemeSet(_ state: inout DiaryGameState, theme: FurnitureTheme) -> Int {
+        guard theme != .basic else { return 0 }
+        let before = state.home.layout.count
+        state.home.layout.removeAll { furnitureGroup($0.id) == theme }
+        return before - state.home.layout.count
+    }
+
     public static func placeNewFurniture(_ state: inout DiaryGameState, id: FurnitureID) {
         guard placement(of: id, in: state) == nil, let def = defaultPlacement(for: id) else { return }
         state.home.layout.append(def)
@@ -301,5 +337,14 @@ public enum DiaryThemes {
         guard state.home.skinsOwned.contains(id) else { return .notOwned }
         state.home.activeSkin = id
         return .applied(skin: id, price: 0)
+    }
+
+    /// Highlights the matching theme in the shop (winter in Dec–Feb, spring in Mar–May; nil in summer/autumn).
+    public static func seasonalTheme(at now: Int64, calendar: Calendar = .current) -> FurnitureTheme? {
+        switch Season.of(epochMs: now, calendar: calendar) {
+        case .winter: return .winter
+        case .spring: return .spring
+        case .summer, .autumn: return nil
+        }
     }
 }

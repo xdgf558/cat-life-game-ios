@@ -50,8 +50,15 @@ struct ShopSheetView: View {
                             }
                         }
                     case .themes:
-                        themeSection(title: GameStrings.text("shop.theme.winter"), items: DiaryCatalog.themeShopFurniture.filter { $0.theme == .winter })
-                        themeSection(title: GameStrings.text("shop.theme.spring"), items: DiaryCatalog.themeShopFurniture.filter { $0.theme == .spring })
+                        let inSeason = store.seasonalShopTheme
+                        let orderedThemes: [FurnitureTheme] = inSeason == .spring ? [.spring, .winter] : [.winter, .spring]
+                        ForEach(orderedThemes, id: \.self) { theme in
+                            themeSection(
+                                title: GameStrings.text(theme == .winter ? "shop.theme.winter" : "shop.theme.spring"),
+                                isInSeason: inSeason == theme,
+                                items: DiaryCatalog.themeShopFurniture.filter { $0.theme == theme }
+                            )
+                        }
                     case .skins:
                         LazyVGrid(columns: skinColumns, spacing: 12) {
                             ForEach(DiaryCatalog.roomSkins) { def in
@@ -86,12 +93,23 @@ struct ShopSheetView: View {
         }
     }
 
-    private func themeSection(title: String, items: [FurnitureDef]) -> some View {
+    private func themeSection(title: String, isInSeason: Bool, items: [FurnitureDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 15.5, weight: .heavy, design: .rounded))
-                .foregroundStyle(RoomTheme.ink)
-                .padding(.horizontal, 4)
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                    .foregroundStyle(RoomTheme.ink)
+                if isInSeason {
+                    Text(GameStrings.text("shop.inSeasonBadge"))
+                        .font(.system(size: 10.5, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(RoomTheme.coral, in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
 
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(items, id: \.id) { def in

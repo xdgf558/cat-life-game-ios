@@ -687,13 +687,14 @@ struct WorkshopView: View {
         sellArmedCell = nil
     }
 
-    // MARK: - Bottom Crafted Shelf (Diary + 3 Generators + Home), five equal slots
+    // MARK: - Bottom Crafted Shelf (Diary + 4 Generators + Home), six equal slots
 
     private func shelfSlot<Icon: View>(
         label: String,
         labelFill: Color,
         ringColor: Color,
         ringWidth: CGFloat = 1.4,
+        diameter: CGFloat = 50,
         @ViewBuilder icon: () -> Icon
     ) -> some View {
         VStack(spacing: 2) {
@@ -704,13 +705,13 @@ struct WorkshopView: View {
                     .shadow(color: RoomTheme.ink.opacity(0.16), radius: 4, y: 2.5)
                 icon()
             }
-            .frame(width: 52, height: 52)
+            .frame(width: diameter, height: diameter)
             Text(label)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .font(.system(size: 9.5, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 6)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 5)
                 .padding(.vertical, 1)
                 .background(labelFill, in: Capsule())
         }
@@ -718,14 +719,17 @@ struct WorkshopView: View {
     }
 
     private func bottomCraftShelf(width: CGFloat) -> some View {
-        HStack(spacing: 4) {
+        let slotDiameter: CGFloat = width < 380 ? 44 : 50
+        let iconSide: CGFloat = slotDiameter - 6
+        let navSide: CGFloat = slotDiameter * 0.62
+        return HStack(spacing: 3) {
             if !isTutorial {
                 Button {
                     noteTouch()
                     store.activeSheet = .diary
                 } label: {
-                    shelfSlot(label: GameStrings.text("home.diary"), labelFill: RoomTheme.ink.opacity(0.55), ringColor: RoomTheme.wood) {
-                        AssetOrSymbol(asset: "ui_diary", symbol: "book.closed.fill", size: 32, tint: RoomTheme.ink)
+                    shelfSlot(label: GameStrings.text("home.diary"), labelFill: RoomTheme.ink.opacity(0.55), ringColor: RoomTheme.wood, diameter: slotDiameter) {
+                        AssetOrSymbol(asset: "ui_diary", symbol: "book.closed.fill", size: navSide, tint: RoomTheme.ink)
                     }
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
@@ -745,19 +749,20 @@ struct WorkshopView: View {
                         label: unlocked ? GameStrings.generatorName(chain) : GameStrings.format("common.lvFormat", unlockLv),
                         labelFill: RoomTheme.ink.opacity(unlocked ? 0.55 : 0.38),
                         ringColor: tutorialFocus ? RoomTheme.gold : RoomTheme.wood.opacity(0.85),
-                        ringWidth: tutorialFocus ? 2.5 : 1.4
+                        ringWidth: tutorialFocus ? 2.5 : 1.4,
+                        diameter: slotDiameter
                     ) {
                         ZStack {
                             Image(chain.generatorAssetName)
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 46, height: 46)
+                                .frame(width: iconSide, height: iconSide)
                                 .opacity(unlocked ? 1.0 : 0.36)
                             if !unlocked {
                                 Image(systemName: "lock.fill")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(RoomTheme.ink)
-                                    .padding(5)
+                                    .padding(4.5)
                                     .background(RoomTheme.paper.opacity(0.9), in: Circle())
                             }
                         }
@@ -772,8 +777,8 @@ struct WorkshopView: View {
                 noteTouch()
                 store.switchScreen(to: .home)
             } label: {
-                shelfSlot(label: GameStrings.text("workshop.home"), labelFill: RoomTheme.coral, ringColor: RoomTheme.coral, ringWidth: 2) {
-                    AssetOrSymbol(asset: "ui_home", symbol: "house.fill", size: 32, tint: RoomTheme.coralDeep)
+                shelfSlot(label: GameStrings.text("workshop.home"), labelFill: RoomTheme.coral, ringColor: RoomTheme.coral, ringWidth: 2, diameter: slotDiameter) {
+                    AssetOrSymbol(asset: "ui_home", symbol: "house.fill", size: navSide, tint: RoomTheme.coralDeep)
                 }
             }
             .buttonStyle(CraftIconBadgeButtonStyle())

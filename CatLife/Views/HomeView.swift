@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var dragStartPos: (x: Double, bottom: Double)?
     @State private var dragPreviewPos: (x: Double, bottom: Double)?
     @State private var resetArmedRoom: RoomID?
+    @State private var decorateGroup: FurnitureTheme?
 
     private var activeCatState: DiaryCatState {
         store.state.cats[store.effectiveSelectedCatID] ?? store.state.primaryCat
@@ -79,7 +80,8 @@ struct HomeView: View {
                             .allowsHitTesting(false)
                     }
 
-                    // Subtle atmospheric vignette in night/rain
+                    // Subtle atmospheric vignette in night/rain + seasonal window/balcony particles
+                    let particleKind = SeasonParticleKind.resolve(season: store.currentSeason, light: store.sceneLight)
                     if store.sceneLight == .night {
                         RadialGradient(
                             colors: [.clear, Color.black.opacity(0.24)],
@@ -88,8 +90,13 @@ struct HomeView: View {
                             endRadius: frame.height * 0.62
                         )
                         .allowsHitTesting(false)
-                    } else if store.sceneLight == .rain && !reduceMotion {
+                    } else if store.sceneLight == .rain && particleKind != .snow && !reduceMotion {
                         RainShimmerOverlay()
+                            .allowsHitTesting(false)
+                    }
+
+                    if !reduceMotion, let particleKind, SeasonParticlesOverlay.supports(room: store.activeRoom) {
+                        SeasonParticlesOverlay(room: store.activeRoom, frame: frame, kind: particleKind)
                             .allowsHitTesting(false)
                     }
 
@@ -861,74 +868,145 @@ struct HomeView: View {
     }
 
     private var decorateStorageDock: some View {
-        let stored = store.storedFurnitureIDs
+        let ownedGroups = store.ownedFurnitureGroups
+        let activeGroup: FurnitureTheme? = if let g = decorateGroup, ownedGroups.contains(g) { g } else { nil }
+        let stored = store.storedFurnitureIDs(group: activeGroup)
         let armed = resetArmedRoom == store.activeRoom
-        return HStack(spacing: 10) {
-            Button {
-                if armed {
-                    store.resetRoomLayout(store.activeRoom)
-                    selectedFurnitureID = nil
-                    resetArmedRoom = nil
-                } else {
-                    resetArmedRoom = store.activeRoom
-                    let targetRoom = store.activeRoom
-                    Task {
-                        try? await Task.sleep(for: .seconds(3))
-                        if resetArmedRoom == targetRoom { resetArmedRoom = nil }
-                    }
-                }
-            } label: {
-                Text(armed ? GameStrings.text("decorate.resetConfirm") : GameStrings.text("decorate.reset"))
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                    .foregroundStyle(armed ? .white : RoomTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .frame(width: 66, height: 58)
-                    .background(armed ? RoomTheme.coral : RoomTheme.cream, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if stored.isEmpty {
-                        Text(GameStrings.text("decorate.storageEmpty"))
-                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(RoomTheme.secondary)
-                            .padding(.horizontal, 12)
-                    } else {
-                        ForEach(stored, id: \.self) { id in
-                            Button {
-                                let layer = DiaryCatalog.furnitureDef(id)?.layer ?? .floor
-                                let b = DiaryLayout.bounds(for: store.activeRoom, layer: layer)
-                                if store.placeFurniture(id, room: store.activeRoom, x: (b.minX + b.maxX) / 2, bottom: (b.minY + b.maxY) / 2) {
-                                    selectedFurnitureID = id
-                                }
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Image(id.assetName)
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 38, height: 38)
-                                    Text(GameStrings.furnitureName(id))
-                                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                                        .foregroundStyle(RoomTheme.ink)
-                                        .lineLimit(1)
-                                }
-                                .frame(width: 58, height: 58)
-                                .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.wood.opacity(0.7), lineWidth: 1))
+        return VStack(spacing: 8) {
+            if ownedGroups.count > 1 {
+                HStack(spacing: 6) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            decorateGroupChip(title: GameStrings.text("decorate.group.all"), active: activeGroup == nil) {
+                                decorateGroup = nil
                             }
-                            .buttonStyle(CraftIconBadgeButtonStyle())
+                            ForEach(ownedGroups, id: \.self) { group in
+                                decorateGroupChip(title: decorateGroupTitle(group), active: activeGroup == group) {
+                                    decorateGroup = group
+                                }
+                            }
                         }
                     }
+
+                    if let theme = activeGroup, theme != .basic {
+                        Button(GameStrings.text("decorate.placeSet")) {
+                            store.placeThemeSet(theme)
+                        }
+                        .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(RoomTheme.coral, in: Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("decoratePlaceSetButton")
+
+                        Button(GameStrings.text("decorate.storeSet")) {
+                            if let sel = selectedFurnitureID, DiaryLayout.furnitureGroup(sel) == theme {
+                                selectedFurnitureID = nil
+                            }
+                            store.storeThemeSet(theme)
+                        }
+                        .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(RoomTheme.cream, in: Capsule())
+                        .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("decorateStoreSetButton")
+                    }
                 }
-                .padding(.horizontal, 4)
             }
-            .frame(maxWidth: .infinity, minHeight: 62)
+
+            HStack(spacing: 10) {
+                Button {
+                    if armed {
+                        store.resetRoomLayout(store.activeRoom)
+                        selectedFurnitureID = nil
+                        resetArmedRoom = nil
+                    } else {
+                        resetArmedRoom = store.activeRoom
+                        let targetRoom = store.activeRoom
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            if resetArmedRoom == targetRoom { resetArmedRoom = nil }
+                        }
+                    }
+                } label: {
+                    Text(armed ? GameStrings.text("decorate.resetConfirm") : GameStrings.text("decorate.reset"))
+                        .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(armed ? .white : RoomTheme.ink)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 66, height: 58)
+                        .background(armed ? RoomTheme.coral : RoomTheme.cream, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if stored.isEmpty {
+                            Text(GameStrings.text("decorate.storageEmpty"))
+                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .padding(.horizontal, 12)
+                        } else {
+                            ForEach(stored, id: \.self) { id in
+                                Button {
+                                    let layer = DiaryCatalog.furnitureDef(id)?.layer ?? .floor
+                                    let b = DiaryLayout.bounds(for: store.activeRoom, layer: layer)
+                                    if store.placeFurniture(id, room: store.activeRoom, x: (b.minX + b.maxX) / 2, bottom: (b.minY + b.maxY) / 2) {
+                                        selectedFurnitureID = id
+                                    }
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        Image(id.assetName)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(width: 38, height: 38)
+                                        Text(GameStrings.furnitureName(id))
+                                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                                            .foregroundStyle(RoomTheme.ink)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(width: 58, height: 58)
+                                    .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.wood.opacity(0.7), lineWidth: 1))
+                                }
+                                .buttonStyle(CraftIconBadgeButtonStyle())
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .frame(maxWidth: .infinity, minHeight: 62)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .background(WarmGlassBackground(cornerRadius: 24, tintOpacity: 0.94))
+    }
+
+    private func decorateGroupTitle(_ group: FurnitureTheme) -> String {
+        switch group {
+        case .basic: GameStrings.text("decorate.group.basic")
+        case .winter: GameStrings.text("decorate.group.winter")
+        case .spring: GameStrings.text("decorate.group.spring")
+        }
+    }
+
+    private func decorateGroupChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(active ? .white : RoomTheme.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(active ? RoomTheme.gold : RoomTheme.paper, in: Capsule())
+                .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.6), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func clampedGaugeValue(_ value: Double) -> Int {
@@ -1303,6 +1381,131 @@ private struct RainShimmerOverlay: View {
                     p.move(to: CGPoint(x: x, y: y))
                     p.addLine(to: CGPoint(x: x - 5, y: y + 18))
                     ctx.stroke(p, with: .color(.white.opacity(0.22)), lineWidth: 1.1)
+                }
+            }
+        }
+    }
+}
+
+enum SeasonParticleKind: Equatable {
+    case petal
+    case firefly
+    case leaf
+    case snow
+
+    static func resolve(season: Season, light: SceneLight) -> SeasonParticleKind? {
+        switch (season, light) {
+        case (.spring, .day): .petal
+        case (.summer, .night): .firefly
+        case (.autumn, .day): .leaf
+        case (.winter, .rain): .snow
+        default: nil
+        }
+    }
+
+    var periodSeconds: Double {
+        switch self {
+        case .petal: 9.0
+        case .firefly: 6.0
+        case .leaf: 8.0
+        case .snow: 7.0
+        }
+    }
+}
+
+private struct SeasonParticlesOverlay: View {
+    let room: RoomID
+    let frame: CGRect
+    let kind: SeasonParticleKind
+
+    static func supports(room: RoomID) -> Bool {
+        room == .livingroom || room == .balcony
+    }
+
+    private var areaRect: CGRect {
+        switch room {
+        case .livingroom:
+            return CGRect(
+                x: frame.minX,
+                y: frame.minY + frame.height * 0.21,
+                width: frame.width * 0.255,
+                height: frame.height * 0.25
+            )
+        case .balcony:
+            return CGRect(
+                x: frame.minX + frame.width * 0.74,
+                y: frame.minY + frame.height * 0.24,
+                width: frame.width * 0.25,
+                height: frame.height * 0.145
+            )
+        default:
+            return .zero
+        }
+    }
+
+    private static func hash(_ i: Int, salt: Int) -> Double {
+        let v = sin(Double(i) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+        return v - floor(v)
+    }
+
+    var body: some View {
+        let area = areaRect
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            let now = context.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, _ in
+                ctx.clip(to: Path(area))
+                for i in 0..<6 {
+                    let period = kind.periodSeconds * (0.8 + 0.4 * Self.hash(i, salt: 1))
+                    let t = ((now / period) + Self.hash(i, salt: 2)).truncatingRemainder(dividingBy: 1.0)
+                    let phase = Self.hash(i, salt: 3) * Double.pi * 2.0
+
+                    if kind == .firefly {
+                        let cx = area.minX + area.width * (0.15 + 0.7 * Self.hash(i, salt: 4))
+                        let cy = area.minY + area.height * (0.25 + 0.6 * Self.hash(i, salt: 5))
+                        let x = cx + sin(t * .pi * 2 + phase) * area.width * 0.08
+                        let y = cy + cos(t * .pi * 4 + phase) * area.height * 0.05
+                        let s = max(2.2, frame.width * 0.0055)
+                        let alpha = 0.25 + 0.75 * max(0, sin(t * .pi * 3 + phase))
+                        let glow = CGRect(x: x - s * 1.8, y: y - s * 1.8, width: s * 3.6, height: s * 3.6)
+                        ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 1.0, green: 0.93, blue: 0.56).opacity(alpha * 0.35)))
+                        let core = CGRect(x: x - s, y: y - s, width: s * 2, height: s * 2)
+                        ctx.fill(Path(ellipseIn: core), with: .color(Color(red: 1.0, green: 0.96, blue: 0.72).opacity(alpha)))
+                    } else {
+                        let snowy = kind == .snow
+                        let drift = snowy ? 0.04 : 0.18
+                        let sway = snowy ? 0.03 : 0.05
+                        let x0 = area.minX + area.width * (0.1 + 0.9 * Self.hash(i, salt: 4))
+                        let fade = min(1.0, min(t / 0.12, (1.0 - t) / 0.12))
+                        let base = snowy ? (0.004 + 0.003 * Self.hash(i, salt: 6)) : (kind == .leaf ? 0.013 : 0.011)
+                        let s = max(2.0, frame.width * base)
+                        let x = x0 - area.width * drift * t + sin(t * .pi * 3 + phase) * area.width * sway
+                        let y = area.minY - area.height * 0.05 + area.height * 1.1 * t
+                        let angle = phase + t * .pi * 2.0 * (kind == .leaf ? 1.2 : 0.8)
+                        let alpha = max(0, fade) * (snowy ? 0.9 : 0.82)
+
+                        var layer = ctx
+                        layer.translateBy(x: x, y: y)
+                        layer.rotate(by: .radians(angle))
+                        switch kind {
+                        case .snow:
+                            let rect = CGRect(x: -s, y: -s, width: s * 2, height: s * 2)
+                            layer.fill(Path(ellipseIn: rect), with: .color(.white.opacity(alpha)))
+                        case .petal:
+                            var p = Path()
+                            p.move(to: CGPoint(x: 0, y: -s))
+                            p.addCurve(to: CGPoint(x: 0, y: s), control1: CGPoint(x: s * 0.9, y: -s * 0.6), control2: CGPoint(x: s * 0.7, y: s * 0.7))
+                            p.addCurve(to: CGPoint(x: 0, y: -s), control1: CGPoint(x: -s * 0.7, y: s * 0.7), control2: CGPoint(x: -s * 0.9, y: -s * 0.6))
+                            layer.fill(p, with: .color(Color(red: 0.969, green: 0.765, blue: 0.812).opacity(alpha)))
+                        case .leaf:
+                            var p = Path()
+                            p.move(to: CGPoint(x: 0, y: -s))
+                            p.addQuadCurve(to: CGPoint(x: 0, y: s), control: CGPoint(x: s * 0.95, y: 0))
+                            p.addQuadCurve(to: CGPoint(x: 0, y: -s), control: CGPoint(x: -s * 0.95, y: 0))
+                            layer.fill(p, with: .color(Color(red: 0.918, green: 0.663, blue: 0.251).opacity(alpha)))
+                        case .firefly:
+                            break
+                        }
+                    }
                 }
             }
         }

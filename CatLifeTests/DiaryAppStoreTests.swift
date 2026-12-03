@@ -3310,6 +3310,94 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
+    func testGardenSeasonsMonthlyReportAndDecorateDrawerStoreFlow() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        // 2026-12-20 12:00 UTC (Winter)
+        var comps = DateComponents(year: 2026, month: 12, day: 20, hour: 12)
+        comps.calendar = utcCal
+        let winterNoon = try XCTUnwrap(comps.date)
+        let nowMs = DayClock.epochMs(winterNoon)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.createdAt = nowMs - 99 * DayClock.dayMs
+        initial.tutorialActive = false
+        initial.primaryCat.level = 8
+        initial.home.furnitureOwned = [.windowCushion, .winterKotatsu, .winterLamp, .springSakuraPot]
+        initial.home.treasures[.ginkgo] = TreasureRecord(count: 1, firstAt: nowMs - 1_000)
+        initial.home.treasures[.wiBell] = TreasureRecord(count: 2, firstAt: nowMs - 500)
+
+        let defaults = UserDefaults(suiteName: "CatLife.PR9Tests.\(UUID().uuidString)") ?? .standard
+        // Pre-mark day100 as seen so day60 must be backfilled without popping retroactively!
+        defaults.set([MilestoneID.day7.rawValue, MilestoneID.day30.rawValue, MilestoneID.day100.rawValue],
+                     forKey: "CatLife.seenDayMilestones.\(initial.createdAt)")
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: DisabledRewardedAdService(),
+            clock: { winterNoon },
+            calendar: utcCal,
+            userDefaults: defaults,
+            mockAdsEnabled: false
+        )
+        await store.bootstrap()
+        try await waitUntil { !store.isSaving }
+
+        XCTAssertNil(store.milestoneModal, "Veteran day100 player must not receive retroactive day60 popup")
+        XCTAssertTrue(store.reachedMilestones.contains(.day60))
+        XCTAssertEqual(store.currentSeason, .winter)
+        XCTAssertEqual(store.seasonalShopTheme, .winter)
+        XCTAssertEqual(store.treasureCount, 1)
+        XCTAssertEqual(store.seasonTreasureCount, 1)
+        XCTAssertEqual(store.allTreasureCount, 2)
+
+        // Newest-first storage & theme set batch place/store.
+        XCTAssertEqual(store.storedFurnitureIDs(group: .winter), [.winterLamp, .winterKotatsu])
+        XCTAssertEqual(store.placeThemeSet(.winter), 2)
+        XCTAssertTrue(store.storedFurnitureIDs(group: .winter).isEmpty)
+        XCTAssertEqual(store.storeThemeSet(.winter), 2)
+        XCTAssertEqual(store.storedFurnitureIDs(group: .winter).count, 2)
+
+        // Garden generator unlocked at level 8 produces a garden item.
+        store.switchScreen(to: .workshop)
+        store.tapGenerator(.garden)
+        XCTAssertTrue(store.state.board.cells.contains { $0?.chain == .garden })
+
+        // Seasonal particle resolution across all 4 seasons.
+        XCTAssertEqual(SeasonParticleKind.resolve(season: .spring, light: .day), .petal)
+        XCTAssertEqual(SeasonParticleKind.resolve(season: .summer, light: .night), .firefly)
+        XCTAssertEqual(SeasonParticleKind.resolve(season: .autumn, light: .day), .leaf)
+        XCTAssertEqual(SeasonParticleKind.resolve(season: .winter, light: .rain), .snow)
+        XCTAssertNil(SeasonParticleKind.resolve(season: .winter, light: .day))
+
+        // Trilingual localization completeness for all new PR #9 keys.
+        let requiredKeys: [String] = [
+            "chain.garden", "gen.garden",
+            "item.garden_1", "item.garden_2", "item.garden_3", "item.garden_4", "item.garden_5",
+            "diary.treasureRegularSection", "diary.treasureSeasonSection", "diary.treasureSeasonProgress", "diary.treasureSeasonHint",
+            "decorate.group.all", "decorate.group.basic", "decorate.group.winter", "decorate.group.spring",
+            "decorate.placeSet", "decorate.storeSet", "decorate.placeSetDone", "decorate.placeSetNone",
+            "decorate.storeSetDone", "decorate.storeSetNone",
+            "shop.inSeasonBadge",
+            "milestone.day60.title", "milestone.day60.body",
+            "report.openButton", "report.backButton", "report.titleSolo", "report.titleDuo", "report.subtitle",
+            "report.stat.orders", "report.stat.feeds", "report.stat.outings", "report.stat.pets", "report.stat.topTreasure", "report.stat.photos",
+            "report.value.orders", "report.value.feeds", "report.value.outings", "report.value.pets", "report.value.photos",
+            "report.closing.pets", "report.closing.decor", "report.closing.plain", "report.share",
+        ] + Season.allCases.flatMap { ["season.\($0.rawValue).name", "season.\($0.rawValue).months"] }
+          + DiaryCatalog.seasonTreasures.flatMap {
+              ["treasure.\($0.id.rawValue).name", "treasure.\($0.id.rawValue).first", "treasure.\($0.id.rawValue).repeat"]
+          }
+
+        for table in [GameStrings.chinese, GameStrings.traditionalChinese, GameStrings.english] {
+            for key in requiredKeys {
+                let value = table[key]
+                XCTAssertNotNil(value, "Missing localization key: \(key)")
+                XCTAssertFalse(value?.isEmpty ?? true, "Empty localization key: \(key)")
+            }
+        }
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {

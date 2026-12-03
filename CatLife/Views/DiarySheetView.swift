@@ -163,7 +163,7 @@ struct DiarySheetView: View {
             tabPill(.core, title: GameStrings.text("diary.tab.core"), badge: "\(store.photoProgress.got)/\(store.photoProgress.total)")
             tabPill(.xueqiu, title: GameStrings.text("diary.tab.xueqiu"), badge: "\(store.extraPhotoProgress.got)/\(store.extraPhotoProgress.total)")
             tabPill(.album, title: GameStrings.text("diary.tab.album"), badge: store.isAlbumOpen ? "\(store.albumProgress.got)/\(store.albumProgress.total)" : "🔒")
-            tabPill(.treasures, title: GameStrings.text("diary.tab.treasures"), badge: "\(store.treasureCount)/\(DiaryCatalog.treasures.count)")
+            tabPill(.treasures, title: GameStrings.text("diary.tab.treasures"), badge: "\(store.allTreasureCount)/\(DiaryCatalog.allTreasures.count)")
         }
         .padding(4)
         .background(RoomTheme.chipBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -338,63 +338,109 @@ struct DiarySheetView: View {
     }
 
     private var treasuresSection: some View {
-        VStack(spacing: 12) {
-            Text(DiaryOuting.outingUnlocked(store.state)
-                ? GameStrings.format("diary.treasureProgress", store.treasureCount, DiaryCatalog.treasures.count)
-                : GameStrings.text("diary.treasureLocked"))
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(RoomTheme.secondary)
-
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 10)], spacing: 10) {
-                ForEach(DiaryCatalog.treasures) { treasure in
-                    let count = DiaryOuting.treasureTimes(store.state, id: treasure.id)
-                    let found = count > 0
-                    Button {
-                        if found { inspectingTreasure = treasure }
-                    } label: {
-                        VStack(spacing: 6) {
-                            ZStack(alignment: .topTrailing) {
-                                if found {
-                                    Image(treasure.id.assetName)
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 58, height: 58)
-                                } else {
-                                    Circle()
-                                        .fill(RoomTheme.track.opacity(0.8))
-                                        .frame(width: 56, height: 56)
-                                        .overlay {
-                                            Text("?")
-                                                .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                                .foregroundStyle(RoomTheme.secondary.opacity(0.5))
-                                        }
-                                }
-                                if found {
-                                    Text(GameStrings.format("diary.treasureCount", count))
-                                        .font(.system(size: 9.5, weight: .black, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 2)
-                                        .background(treasure.rarity == .legend ? RoomTheme.gold : RoomTheme.coral, in: Capsule())
-                                }
-                            }
-                            Text(found ? GameStrings.treasureName(treasure.id) : "？？？")
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .foregroundStyle(found ? RoomTheme.ink : RoomTheme.secondary.opacity(0.65))
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 6)
-                        .background(found ? RoomTheme.paper : RoomTheme.paper.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(found && treasure.rarity != .common ? RoomTheme.gold.opacity(0.7) : RoomTheme.wood.opacity(0.5), lineWidth: 1.1)
-                        )
-                    }
-                    .buttonStyle(CraftIconBadgeButtonStyle())
-                    .disabled(!found)
+        let currentSeason = store.currentSeason
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 10) {
+                HStack {
+                    Text(GameStrings.text("diary.treasureRegularSection"))
+                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+                    Spacer()
+                    Text(DiaryOuting.outingUnlocked(store.state)
+                        ? GameStrings.format("diary.treasureProgress", store.treasureCount, DiaryCatalog.treasures.count)
+                        : GameStrings.text("diary.treasureLocked"))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary)
                 }
+
+                treasureGrid(DiaryCatalog.treasures)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(GameStrings.text("diary.treasureSeasonSection"))
+                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+                    Spacer()
+                    Text(GameStrings.format("diary.treasureSeasonProgress", store.seasonTreasureCount, DiaryCatalog.seasonTreasures.count))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                }
+
+                ForEach(Season.allCases) { season in
+                    let isCurrent = season == currentSeason
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(GameStrings.format("diary.treasureSeasonHint", GameStrings.seasonName(season), GameStrings.seasonMonths(season)))
+                                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                                .foregroundStyle(isCurrent ? RoomTheme.coralDeep : RoomTheme.secondary)
+                            if isCurrent {
+                                Text(GameStrings.text("shop.inSeasonBadge"))
+                                    .font(.system(size: 9.5, weight: .black, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(RoomTheme.coral, in: Capsule())
+                            }
+                            Spacer()
+                        }
+                        treasureGrid(DiaryCatalog.seasonTreasures(for: season))
+                    }
+                }
+            }
+        }
+    }
+
+    private func treasureGrid(_ list: [TreasureDef]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 10)], spacing: 10) {
+            ForEach(list) { treasure in
+                let count = DiaryOuting.treasureTimes(store.state, id: treasure.id)
+                let found = count > 0
+                Button {
+                    if found { inspectingTreasure = treasure }
+                } label: {
+                    VStack(spacing: 6) {
+                        ZStack(alignment: .topTrailing) {
+                            if found {
+                                Image(treasure.id.assetName)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 58, height: 58)
+                            } else {
+                                Circle()
+                                    .fill(RoomTheme.track.opacity(0.8))
+                                    .frame(width: 56, height: 56)
+                                    .overlay {
+                                        Text("?")
+                                            .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(RoomTheme.secondary.opacity(0.5))
+                                    }
+                            }
+                            if found {
+                                Text(GameStrings.format("diary.treasureCount", count))
+                                    .font(.system(size: 9.5, weight: .black, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(treasure.rarity == .legend ? RoomTheme.gold : RoomTheme.coral, in: Capsule())
+                            }
+                        }
+                        Text(found ? GameStrings.treasureName(treasure.id) : "？？？")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(found ? RoomTheme.ink : RoomTheme.secondary.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 6)
+                    .background(found ? RoomTheme.paper : RoomTheme.paper.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(found && (treasure.rarity != .common || treasure.season != nil) ? RoomTheme.gold.opacity(0.7) : RoomTheme.wood.opacity(0.5), lineWidth: 1.1)
+                    )
+                }
+                .buttonStyle(CraftIconBadgeButtonStyle())
+                .disabled(!found)
             }
         }
     }
@@ -508,12 +554,22 @@ private struct TreasureDetailSheet: View {
                     .font(.system(size: 21, weight: .heavy, design: .rounded))
                     .foregroundStyle(RoomTheme.ink)
 
-                Text(GameStrings.format("outing.arrivalRepeat", count))
-                    .font(.system(size: 12, weight: .black, design: .rounded))
-                    .foregroundStyle(RoomTheme.coralDeep)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(RoomTheme.paleCoral, in: Capsule())
+                HStack(spacing: 6) {
+                    if let season = treasure.season {
+                        Text(GameStrings.format("diary.treasureSeasonHint", GameStrings.seasonName(season), GameStrings.seasonMonths(season)))
+                            .font(.system(size: 12, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(RoomTheme.gold, in: Capsule())
+                    }
+                    Text(GameStrings.format("outing.arrivalRepeat", count))
+                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoomTheme.paleCoral, in: Capsule())
+                }
 
                 Text(GameStrings.treasureFirst(treasure.id))
                     .font(.system(size: 14.5, weight: .medium, design: .rounded))

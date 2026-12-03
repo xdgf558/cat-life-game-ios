@@ -4,12 +4,14 @@ public enum MergeChain: String, Codable, CaseIterable, Hashable, Sendable {
     case cloth
     case food
     case wood
+    case garden
 
     public var generatorAssetName: String {
         switch self {
         case .cloth: "gen_toybox"
         case .food: "gen_foodbasket"
         case .wood: "gen_toolbox"
+        case .garden: "gen_garden"
         }
     }
 }
@@ -186,6 +188,26 @@ public enum RoomSkinID: String, Codable, CaseIterable, Hashable, Sendable {
     }
 }
 
+public enum Season: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
+    case spring
+    case summer
+    case autumn
+    case winter
+
+    public var id: String { rawValue }
+
+    /// Matches Treasure Album seasonal months: 3–5 spring, 6–8 summer, 9–11 autumn, 12–2 winter.
+    public static func of(epochMs: Int64, calendar: Calendar = .current) -> Season {
+        let month = DayClock.gregorianComponents(for: epochMs, calendar: calendar).month
+        switch month {
+        case 3...5: return .spring
+        case 6...8: return .summer
+        case 9...11: return .autumn
+        default: return .winter
+        }
+    }
+}
+
 public enum TreasureID: String, Codable, CaseIterable, Hashable, Sendable {
     case ginkgo = "tr_ginkgo"
     case clover = "tr_clover"
@@ -205,6 +227,19 @@ public enum TreasureID: String, Codable, CaseIterable, Hashable, Sendable {
     case bellribbon = "tr_bellribbon"
     case ticket = "tr_ticket"
     case seashell = "tr_seashell"
+    // Seasonal treasures (12, 3 per season)
+    case spPetal = "tr_sp_petal"
+    case spSprout = "tr_sp_sprout"
+    case spKite = "tr_sp_kite"
+    case suCicada = "tr_su_cicada"
+    case suCap = "tr_su_cap"
+    case suShell = "tr_su_shell"
+    case auMaple = "tr_au_maple"
+    case auAcorn = "tr_au_acorn"
+    case auChestnut = "tr_au_chestnut"
+    case wiBell = "tr_wi_bell"
+    case wiWool = "tr_wi_wool"
+    case wiCitrus = "tr_wi_citrus"
 
     public var assetName: String { rawValue }
 }

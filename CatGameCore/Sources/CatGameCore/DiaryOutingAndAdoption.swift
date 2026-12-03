@@ -72,6 +72,8 @@ public enum DiaryOuting {
         return SeededRNG(seed: lastSec ^ trips ^ saltTerm)
     }
 
+    public static let seasonSalt: Int64 = 23
+
     public static func spotFor<R: RandomSource>(item: MergeItem?, rng: inout R) -> OutingSpot {
         guard let item else {
             return rng.pick(from: OutingSpot.allCases) ?? .alley
@@ -81,9 +83,37 @@ public enum DiaryOuting {
             return rng.pick(from: [.shopGrandma, .petshopWindow, .alley]) ?? .shopGrandma
         case .cloth:
             return rng.pick(from: [.garden, .garden, .alley]) ?? .garden
+        case .garden:
+            return .garden
         case .wood:
             return rng.pick(from: [.workshopAjian, .workshopAjian, .alley]) ?? .workshopAjian
         }
+    }
+
+    public static func pickSeasonTreasure(
+        _ state: DiaryGameState,
+        outing: OutingState,
+        calendar: Calendar = .current,
+        balance: DiaryBalance = .default
+    ) -> TreasureID? {
+        let cfg = balance.outing
+        var rng = outingRNG(for: state, salt: seasonSalt + (outing.returnAt / 1_000))
+        let isGarden = outing.packedItem?.chain == .garden
+        guard rng.nextUnit() < (isGarden ? cfg.seasonChanceGarden : cfg.seasonChance) else {
+            return nil
+        }
+        let season = Season.of(epochMs: outing.returnAt, calendar: calendar)
+        let pool = DiaryCatalog.seasonTreasures(for: season).map { def in
+            (id: def.id, weight: treasureTimes(state, id: def.id) > 0 ? 1 : cfg.seasonNewWeight)
+        }
+        let total = pool.reduce(0) { $0 + $1.weight }
+        guard total > 0 else { return nil }
+        var u = rng.nextUnit() * Double(total)
+        for entry in pool {
+            u -= Double(entry.weight)
+            if u < 0 { return entry.id }
+        }
+        return pool.last?.id
     }
 
     public static func pickTreasure<R: RandomSource>(
@@ -139,7 +169,9 @@ public enum DiaryOuting {
     ) -> OutingArrival {
         let cfg = balance.outing
         var rng = outingRNG(for: state, salt: 7 + (outing.returnAt / 1_000))
-        let treasure = pickTreasure(spot: outing.spot, packed: outing.packedItem, rng: &rng)
+        // Roll permanent treasure first so bonusPhoto RNG sequence stays unchanged, then override on seasonal hit.
+        let regular = pickTreasure(spot: outing.spot, packed: outing.packedItem, rng: &rng)
+        let treasure = pickSeasonTreasure(state, outing: outing, calendar: calendar, balance: balance) ?? regular
         let existing = state.home.treasures[treasure]
         let isNew = existing == nil
         let count = treasureTimes(state, id: treasure) + 1
@@ -307,7 +339,17 @@ public enum DiaryOuting {
     }
 
     public static func treasureCount(_ state: DiaryGameState) -> Int {
-        TreasureID.allCases.filter { treasureTimes(state, id: $0) > 0 }.count
+        DiaryCatalog.treasures.filter { treasureTimes(state, id: $0.id) > 0 }.count
+    }
+
+    public static func seasonTreasureCount(_ state: DiaryGameState, season: Season? = nil) -> Int {
+        DiaryCatalog.seasonTreasures.filter { def in
+            (season == nil || def.season == season) && treasureTimes(state, id: def.id) > 0
+        }.count
+    }
+
+    public static func allTreasureCount(_ state: DiaryGameState) -> Int {
+        DiaryCatalog.allTreasures.filter { treasureTimes(state, id: $0.id) > 0 }.count
     }
 }
 

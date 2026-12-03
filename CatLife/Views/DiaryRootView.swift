@@ -125,9 +125,14 @@ struct DiaryRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(22)
             } else if let milestone = store.milestoneModal {
-                MilestoneOverlayView(milestone: milestone, daysTogether: store.daysTogether) {
+                MilestoneOverlayView(
+                    milestone: milestone,
+                    daysTogether: store.daysTogether,
+                    report: milestone.hasCompanionReport ? store.companionReport(for: milestone.milestoneDays ?? store.daysTogether) : nil
+                ) {
                     store.dismissMilestoneModal()
                 }
+                .id(milestone)
                 .onAppear {
                     store.markMilestonePresented(milestone)
                 }

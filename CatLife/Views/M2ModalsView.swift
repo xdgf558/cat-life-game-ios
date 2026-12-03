@@ -152,94 +152,126 @@ struct OutingArrivalOverlayView: View {
     let arrival: OutingArrival
     let onKeep: () -> Void
 
+    private var treasureSeason: Season? {
+        DiaryCatalog.treasureDef(arrival.treasure).season
+    }
+
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.52).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 14) {
-                    Text(GameStrings.text("outing.arrivalTitle"))
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
-                        .foregroundStyle(RoomTheme.ink)
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.52).ignoresSafeArea()
+                VStack(spacing: 12) {
+                    // Fixed top header so destination is never obscured by the treasure image
+                    VStack(spacing: 5) {
+                        Text(GameStrings.text("outing.arrivalTitle"))
+                            .font(.system(size: 19.5, weight: .heavy, design: .rounded))
+                            .foregroundStyle(RoomTheme.ink)
+                            .multilineTextAlignment(.center)
 
-                    Text(GameStrings.format("outing.arrivalSpot", GameStrings.outingSpotName(arrival.spot)))
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(RoomTheme.secondary)
+                        HStack(spacing: 6) {
+                            Text(GameStrings.format("outing.arrivalSpot", GameStrings.outingSpotName(arrival.spot)))
+                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
 
-                    ZStack(alignment: .topTrailing) {
-                        Image(arrival.treasure.assetName)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 126, height: 126)
-                            .padding(14)
-                            .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1.2))
-
-                        Text(arrival.isNewTreasure
-                            ? GameStrings.text("outing.arrivalNew")
-                            : GameStrings.format("outing.arrivalRepeat", arrival.count))
-                            .font(.system(size: 11, weight: .black, design: .rounded))
-                            .foregroundStyle(arrival.isNewTreasure ? .white : RoomTheme.ink)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(arrival.isNewTreasure ? RoomTheme.coral : RoomTheme.gold, in: Capsule())
-                            .offset(x: 8, y: -8)
-                    }
-
-                    Text(GameStrings.treasureName(arrival.treasure))
-                        .font(.system(size: 18, weight: .heavy, design: .rounded))
-                        .foregroundStyle(RoomTheme.ink)
-
-                    Text(arrival.isNewTreasure
-                        ? GameStrings.treasureFirst(arrival.treasure)
-                        : GameStrings.treasureRepeat(arrival.treasure))
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(RoomTheme.secondary)
-                        .multilineTextAlignment(.center)
-
-                    let displayedMood = Int(arrival.bonusMood.rounded())
-                    let extras: [String] = [
-                        arrival.packedItem.map { GameStrings.format("outing.arrivalPacked", GameStrings.itemName($0)) },
-                        displayedMood > 0 ? GameStrings.format("outing.arrivalMood", displayedMood) : nil,
-                        arrival.bonusCoins > 0 ? GameStrings.format("outing.arrivalCoins", arrival.bonusCoins) : nil,
-                    ].compactMap { $0 }
-                    if !extras.isEmpty {
-                        Text(extras.joined(separator: " · "))
-                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                            .foregroundStyle(RoomTheme.coralDeep)
-                    }
-
-                    if let note = arrival.neighborNote {
-                        HStack(spacing: 10) {
-                            Image(note.customer.avatarAssetName)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 46, height: 46)
-                                .clipShape(Circle())
-                                .overlay(Circle().stroke(RoomTheme.wood, lineWidth: 1.5))
-                            Text(GameStrings.text(note.localizationKey))
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(RoomTheme.ink)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if let season = treasureSeason {
+                                Text(GameStrings.seasonName(season))
+                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(RoomTheme.gold, in: Capsule())
+                            }
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(RoomTheme.wood, style: StrokeStyle(lineWidth: 1.3, dash: [5, 4]))
-                        )
                     }
 
+                    // Scrollable inner body so neighbor notes remain readable on compact iPhone screens
+                    ScrollView(showsIndicators: true) {
+                        VStack(spacing: 12) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(arrival.treasure.assetName)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 116, height: 116)
+                                    .padding(12)
+                                    .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1.2))
+
+                                Text(arrival.isNewTreasure
+                                    ? GameStrings.text("outing.arrivalNew")
+                                    : GameStrings.format("outing.arrivalRepeat", arrival.count))
+                                    .font(.system(size: 11, weight: .black, design: .rounded))
+                                    .foregroundStyle(arrival.isNewTreasure ? .white : RoomTheme.ink)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(arrival.isNewTreasure ? RoomTheme.coral : RoomTheme.gold, in: Capsule())
+                                    .offset(x: 8, y: -8)
+                            }
+                            .padding(.top, 6)
+
+                            Text(GameStrings.treasureName(arrival.treasure))
+                                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                .foregroundStyle(RoomTheme.ink)
+
+                            Text(arrival.isNewTreasure
+                                ? GameStrings.treasureFirst(arrival.treasure)
+                                : GameStrings.treasureRepeat(arrival.treasure))
+                                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            let displayedMood = Int(arrival.bonusMood.rounded())
+                            let extras: [String] = [
+                                arrival.packedItem.map { GameStrings.format("outing.arrivalPacked", GameStrings.itemName($0)) },
+                                displayedMood > 0 ? GameStrings.format("outing.arrivalMood", displayedMood) : nil,
+                                arrival.bonusCoins > 0 ? GameStrings.format("outing.arrivalCoins", arrival.bonusCoins) : nil,
+                            ].compactMap { $0 }
+                            if !extras.isEmpty {
+                                Text(extras.joined(separator: " · "))
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                    .foregroundStyle(RoomTheme.coralDeep)
+                                    .multilineTextAlignment(.center)
+                            }
+
+                            if let note = arrival.neighborNote {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(note.customer.avatarAssetName)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 44, height: 44)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(RoomTheme.wood, lineWidth: 1.5))
+                                    Text(GameStrings.text(note.localizationKey))
+                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(RoomTheme.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(RoomTheme.wood, style: StrokeStyle(lineWidth: 1.3, dash: [5, 4]))
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: max(220, geo.size.height * 0.56))
+
+                    // Pinned bottom button so CTA is never pushed off-screen
                     Button(GameStrings.text("outing.arrivalKeep"), action: onKeep)
                         .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
-                        .padding(.top, 4)
+                        .padding(.top, 2)
                 }
-                .padding(22)
+                .padding(20)
+                .frame(maxWidth: 420)
                 .background(WatercolorPanelBackground())
                 .padding(.horizontal, 24)
-                .padding(.vertical, 32)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }
@@ -344,7 +376,18 @@ struct CustomerStoryOverlayView: View {
 struct MilestoneOverlayView: View {
     let milestone: MilestoneID
     let daysTogether: Int
+    let report: CompanionReport?
     let onKeep: () -> Void
+
+    @State private var showingReport: Bool
+
+    init(milestone: MilestoneID, daysTogether: Int, report: CompanionReport? = nil, onKeep: @escaping () -> Void) {
+        self.milestone = milestone
+        self.daysTogether = daysTogether
+        self.report = report
+        self.onKeep = onKeep
+        _showingReport = State(initialValue: milestone.isReportOnly && report != nil)
+    }
 
     private var heroAsset: String {
         switch milestone {
@@ -358,34 +401,171 @@ struct MilestoneOverlayView: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
-            VStack(spacing: 15) {
-                Image(heroAsset)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 124, height: 124)
+            if showingReport, let report {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        CompanionReportPosterView(report: report, compact: true)
 
-                Text(GameStrings.milestoneTitle(milestone))
-                    .font(.system(size: 21, weight: .heavy, design: .rounded))
+                        CompanionReportShareButton(report: report)
+
+                        HStack(spacing: 10) {
+                            if !milestone.isReportOnly {
+                                Button(GameStrings.text("report.backButton")) {
+                                    showingReport = false
+                                }
+                                .buttonStyle(SoftPaperButtonStyle())
+                            }
+                            Button(GameStrings.text("milestone.keep"), action: onKeep)
+                                .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 420)
+                    .background(WatercolorPanelBackground())
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 28)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                VStack(spacing: 15) {
+                    Image(heroAsset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 124, height: 124)
+
+                    Text(GameStrings.milestoneTitle(milestone))
+                        .font(.system(size: 21, weight: .heavy, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+
+                    Text(GameStrings.milestoneBody(milestone))
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .multilineTextAlignment(.center)
+
+                    Text(GameStrings.format("diary.daysTogether", daysTogether))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoomTheme.paleCoral, in: Capsule())
+
+                    if report != nil {
+                        Button(GameStrings.text("report.openButton")) {
+                            showingReport = true
+                        }
+                        .buttonStyle(SoftPaperButtonStyle())
+                        .accessibilityIdentifier("milestoneOpenReportButton")
+                    }
+
+                    Button(GameStrings.text("milestone.keep"), action: onKeep)
+                        .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
+                }
+                .padding(24)
+                .frame(maxWidth: 400)
+                .background(WatercolorPanelBackground())
+                .padding(.horizontal, 26)
+            }
+        }
+    }
+}
+
+struct CompanionReportPosterView: View {
+    let report: CompanionReport
+    var compact: Bool = false
+
+    var body: some View {
+        VStack(spacing: compact ? 12 : 16) {
+            VStack(spacing: 4) {
+                Text(GameStrings.reportTitle(isDuo: report.isDuo))
+                    .font(.system(size: compact ? 18 : 20, weight: .heavy, design: .rounded))
                     .foregroundStyle(RoomTheme.ink)
-
-                Text(GameStrings.milestoneBody(milestone))
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(RoomTheme.secondary)
                     .multilineTextAlignment(.center)
-
-                Text(GameStrings.format("diary.daysTogether", daysTogether))
-                    .font(.caption.weight(.bold))
+                Text(GameStrings.format("report.subtitle", report.days))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(RoomTheme.coralDeep)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
                     .background(RoomTheme.paleCoral, in: Capsule())
-
-                Button(GameStrings.text("milestone.keep"), action: onKeep)
-                    .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
             }
-            .padding(24)
-            .background(WatercolorPanelBackground())
-            .padding(.horizontal, 26)
+
+            VStack(spacing: 8) {
+                ForEach(Array(report.stats.enumerated()), id: \.offset) { _, stat in
+                    HStack(spacing: 10) {
+                        if case .topTreasure(let tid, _) = stat {
+                            Image(tid.assetName)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 34, height: 34)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(GameStrings.reportStatLabel(stat))
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(RoomTheme.secondary)
+                            Text(GameStrings.reportStatValue(stat))
+                                .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                                .foregroundStyle(RoomTheme.ink)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
+                }
+            }
+
+            Text(GameStrings.reportClosing(report.closing))
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(RoomTheme.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
+
+            if !compact {
+                HStack {
+                    Spacer()
+                    Text(GameStrings.text("app.title"))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary.opacity(0.75))
+                }
+            }
+        }
+        .padding(compact ? 4 : 24)
+        .background(compact ? Color.clear : RoomTheme.paper)
+        .frame(width: compact ? nil : 360)
+    }
+}
+
+struct CompanionReportShareButton: View {
+    let report: CompanionReport
+    @State private var renderedImage: Image?
+
+    var body: some View {
+        let title = GameStrings.reportTitle(isDuo: report.isDuo)
+        Group {
+            if let renderedImage {
+                ShareLink(
+                    item: renderedImage,
+                    preview: SharePreview(title, image: renderedImage)
+                ) {
+                    Label(GameStrings.text("report.share"), systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(SoftPaperButtonStyle())
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .task(id: "\(report.days)-\(GameLocalization.shared.language.rawValue)") {
+            let poster = CompanionReportPosterView(report: report, compact: false)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.gold.opacity(0.65), lineWidth: 2).padding(8))
+            let renderer = ImageRenderer(content: poster)
+            renderer.scale = 2.0
+            #if canImport(UIKit)
+            if let uiImage = renderer.uiImage {
+                renderedImage = Image(uiImage: uiImage)
+            }
+            #endif
         }
     }
 }

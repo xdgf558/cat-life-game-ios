@@ -493,6 +493,18 @@ public final class DiaryGameEngine {
         }
     }
 
+    public func placeThemeSet(theme: FurnitureTheme, now: Int64) -> EngineCommandOutput<Int> {
+        run(now: now) { _ in
+            DiaryLayout.placeThemeSet(&state, theme: theme, balance: balance)
+        }
+    }
+
+    public func storeThemeSet(theme: FurnitureTheme, now: Int64) -> EngineCommandOutput<Int> {
+        run(now: now) { _ in
+            DiaryLayout.storeThemeSet(&state, theme: theme)
+        }
+    }
+
     public func settleNewFurniture(now: Int64) -> EngineCommandOutput<NewFurnitureReaction> {
         run(now: now) { events in
             let result = DiaryHome.settleNewFurniture(&state, now: now, balance: balance)
