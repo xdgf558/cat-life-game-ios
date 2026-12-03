@@ -581,6 +581,7 @@ struct PolaroidPostcardView: View {
     let calendar: Calendar
 
     private var albumTier: AlbumTier? { DiaryCatalog.albumPhotoDef(photoID)?.tier }
+    private var festivalPhoto: FestivalPhotoDef? { DiaryCatalog.festivalPhotoDef(photoID) }
     private var isRare: Bool { DiaryCatalog.photoDef(photoID)?.isRare == true }
 
     private var dayNumber: Int? {
@@ -603,13 +604,25 @@ struct PolaroidPostcardView: View {
     }
 
     var body: some View {
-        let paperColor = albumTier == .dream ? Color(red: 1.0, green: 0.976, blue: 0.922) : Color(red: 0.992, green: 0.973, blue: 0.937)
+        let xmasPaper = Color(red: 0.992, green: 0.965, blue: 0.925)
+        let xmasPine = Color(red: 0.373, green: 0.541, blue: 0.420)
+        let xmasBerry = Color(red: 0.706, green: 0.325, blue: 0.357)
+        let paperColor = festivalPhoto != nil
+            ? xmasPaper
+            : (albumTier == .dream ? Color(red: 1.0, green: 0.976, blue: 0.922) : Color(red: 0.992, green: 0.973, blue: 0.937))
         let goldAccent = Color(red: 0.788, green: 0.588, blue: 0.184)
 
         ZStack {
             paperColor
 
-            if albumTier == .dream || albumTier == .season {
+            if festivalPhoto != nil {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(xmasPine, lineWidth: 2)
+                    .padding(10)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(xmasBerry, lineWidth: 1.2)
+                    .padding(15)
+            } else if albumTier == .dream || albumTier == .season {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(albumTier == .dream ? goldAccent : goldAccent.opacity(0.55), lineWidth: albumTier == .dream ? 3 : 2)
                     .padding(12)
@@ -625,24 +638,44 @@ struct PolaroidPostcardView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1.5))
 
-                    // Tilted circular postmark stamp
+                    // Tilted circular postmark stamp (festive MERRY XMAS stamp for festival photos)
+                    let stampColor = festivalPhoto != nil ? xmasBerry : RoomTheme.coralDeep
                     ZStack {
                         Circle()
-                            .fill(paperColor.opacity(0.9))
-                            .frame(width: 56, height: 56)
+                            .fill(paperColor.opacity(0.92))
+                            .frame(width: 58, height: 58)
                         Circle()
-                            .stroke(RoomTheme.coralDeep.opacity(0.75), lineWidth: 1.8)
-                            .frame(width: 52, height: 52)
+                            .stroke(stampColor.opacity(0.82), lineWidth: 1.8)
+                            .frame(width: 54, height: 54)
                         Circle()
-                            .stroke(RoomTheme.coralDeep.opacity(0.55), lineWidth: 1)
-                            .frame(width: 44, height: 44)
-                        VStack(spacing: 1) {
-                            Image(systemName: weatherSymbol ?? "pawprint.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
-                            Text(dayNumber.map { GameStrings.format("postcard.dayStamp", $0) } ?? GameStrings.text("postcard.memoryStamp"))
-                                .font(.system(size: 8.5, weight: .black, design: .rounded))
-                                .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
+                            .stroke(stampColor.opacity(0.58), lineWidth: 1)
+                            .frame(width: 46, height: 46)
+                        if festivalPhoto != nil {
+                            VStack(spacing: 1) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "snowflake")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                        .foregroundStyle(xmasPine)
+                                    Image(systemName: "pawprint.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(xmasBerry.opacity(0.88))
+                                    Image(systemName: "snowflake")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                        .foregroundStyle(xmasPine)
+                                }
+                                Text("MERRY XMAS")
+                                    .font(.system(size: 6.2, weight: .black, design: .rounded))
+                                    .foregroundStyle(xmasBerry.opacity(0.9))
+                            }
+                        } else {
+                            VStack(spacing: 1) {
+                                Image(systemName: weatherSymbol ?? "pawprint.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
+                                Text(dayNumber.map { GameStrings.format("postcard.dayStamp", $0) } ?? GameStrings.text("postcard.memoryStamp"))
+                                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                                    .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
+                            }
                         }
                     }
                     .rotationEffect(.degrees(-10))
@@ -654,7 +687,14 @@ struct PolaroidPostcardView: View {
                         Text(title)
                             .font(.system(size: 19, weight: .heavy, design: .rounded))
                             .foregroundStyle(RoomTheme.ink)
-                        if let tier = albumTier {
+                        if let fest = festivalPhoto {
+                            Text(GameStrings.festivalLimitedTag(fest.festival))
+                                .font(.system(size: 10.5, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(xmasBerry, in: Capsule())
+                        } else if let tier = albumTier {
                             Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
                                 .font(.system(size: 10.5, weight: .black, design: .rounded))
                                 .foregroundStyle(.white)
@@ -740,5 +780,375 @@ struct PostcardShareButton: View {
             renderedImage = Image(uiImage: uiImage)
         }
         #endif
+    }
+}
+
+// MARK: - Christmas Festival Stamp Card Sheet
+
+struct FestivalSheetView: View {
+    @Bindable var store: DiaryAppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var lastClaimedStep: Int?
+
+    private let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+    private let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
+    private let xmasPaper = Color(red: 0.992, green: 0.965, blue: 0.925)
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let fp = store.festivalProgress {
+                    let def = fp.festival.def
+                    let progress = fp.progress
+                    let readySet = Set(store.festivalClaimableSteps)
+                    let endingSoon = DiaryFestival.isEndingSoon(fp.festival, dayKey: fp.dayKey)
+                    let allDone = progress.claimed.count >= def.stations.count
+                    let hasCard = allDone && store.state.festivalCards.contains(def.id)
+
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            // Festival Header Banner
+                            VStack(spacing: 6) {
+                                HStack(spacing: 10) {
+                                    Image(def.iconAssetName)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 44, height: 44)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(GameStrings.festivalName(def.id))
+                                            .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(berry)
+                                        Text("\(def.fromMonth).\(def.fromDay)–\(def.toMonth).\(def.toDay) · \(GameStrings.format("festival.\(def.id.rawValue).currencyCount", progress.points))")
+                                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(RoomTheme.coralDeep)
+                                    }
+                                    Spacer()
+                                }
+                                Text(GameStrings.text(endingSoon ? "festival.\(def.id.rawValue).hintEnding" : "festival.\(def.id.rawValue).hintNormal"))
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(RoomTheme.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(14)
+                            .background(xmasPaper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(pine.opacity(0.6), lineWidth: 1.4))
+
+                            // 5 Cumulative Stations
+                            VStack(spacing: 9) {
+                                ForEach(def.stations) { station in
+                                    let isClaimed = progress.claimed.contains(station.step)
+                                    let isReady = readySet.contains(station.step)
+                                    let giftsText = station.rewards
+                                        .map { GameStrings.festivalRewardLabel($0, festival: def.id) }
+                                        .joined(separator: " + ")
+                                    let subtitle: String = if isClaimed {
+                                        giftsText
+                                    } else if isReady {
+                                        GameStrings.format("festival.readyPrefix", giftsText)
+                                    } else {
+                                        "\(GameStrings.festivalProgressLabel(festival: def.id, progress: progress, station: station)) · \(GameStrings.format("festival.rewardPrefix", giftsText))"
+                                    }
+
+                                    HStack(spacing: 11) {
+                                        ZStack {
+                                            if isClaimed {
+                                                Circle()
+                                                    .stroke(RoomTheme.coral, lineWidth: 1.8)
+                                                    .frame(width: 34, height: 34)
+                                                Image(systemName: "pawprint.fill")
+                                                    .font(.system(size: 15, weight: .bold))
+                                                    .foregroundStyle(RoomTheme.coral)
+                                                    .rotationEffect(.degrees(-12))
+                                            } else {
+                                                Circle()
+                                                    .fill(isReady ? RoomTheme.coral : RoomTheme.track)
+                                                    .frame(width: 34, height: 34)
+                                                Text("\(station.step)")
+                                                    .font(.system(size: 14, weight: .black, design: .rounded))
+                                                    .foregroundStyle(isReady ? .white : RoomTheme.secondary)
+                                            }
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(GameStrings.festivalStationTitle(def.id, step: station.step))
+                                                .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                                                .foregroundStyle(RoomTheme.ink)
+                                            Text(subtitle)
+                                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                                .foregroundStyle(isReady ? RoomTheme.coralDeep : RoomTheme.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+
+                                        Spacer(minLength: 4)
+
+                                        if isReady {
+                                            Button(GameStrings.text("festival.claim")) {
+                                                let result = store.claimFestivalStation(station.step)
+                                                if case .claimed(_, _, _, _, let completedAll) = result {
+                                                    lastClaimedStep = station.step
+                                                    if completedAll {
+                                                        dismiss()
+                                                    }
+                                                }
+                                            }
+                                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 13)
+                                            .padding(.vertical, 7)
+                                            .background(RoomTheme.coral, in: Capsule())
+                                            .shadow(color: RoomTheme.coralDeep.opacity(0.45), radius: 2, y: 1.5)
+                                            .buttonStyle(.plain)
+                                            .accessibilityIdentifier("festivalClaimButton_\(station.step)")
+                                        } else if isClaimed {
+                                            Text(GameStrings.text("festival.claimed"))
+                                                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                                .foregroundStyle(pine)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(pine.opacity(0.14), in: Capsule())
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(
+                                        isReady ? RoomTheme.rewardPaper : (isClaimed ? pine.opacity(0.08) : RoomTheme.paper),
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .stroke(isReady ? RoomTheme.coral.opacity(0.8) : RoomTheme.wood.opacity(0.45), lineWidth: isReady ? 1.5 : 1)
+                                    )
+                                }
+                            }
+
+                            // Neighbor / Cat Quote Box
+                            let quoteText: String = {
+                                if let step = lastClaimedStep,
+                                   let station = def.stations.first(where: { $0.step == step }) {
+                                    let prefix: String = switch station.speaker {
+                                    case .cat: ""
+                                    case .customer(let c): "\(GameStrings.customerName(c))："
+                                    }
+                                    return prefix + GameStrings.festivalStationMessage(def.id, step: step)
+                                }
+                                return GameStrings.text(allDone ? "festival.\(def.id.rawValue).allDone" : "festival.\(def.id.rawValue).stampPrompt")
+                            }()
+                            Text(quoteText)
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundStyle(RoomTheme.ink)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(13)
+                                .frame(maxWidth: .infinity)
+                                .background(xmasPaper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
+
+                            if hasCard {
+                                Button(GameStrings.text("festival.\(def.id.rawValue).rewatchCard")) {
+                                    dismiss()
+                                    store.openFestivalCard(def.id)
+                                }
+                                .buttonStyle(WarmButtonStyle(fill: berry, shadowColor: berry.opacity(0.6)))
+                                .accessibilityIdentifier("festivalRewatchCardButton")
+                            }
+                        }
+                        .padding(16)
+                    }
+                } else {
+                    Color.clear.onAppear { dismiss() }
+                }
+            }
+            .background(RoomTheme.cream.ignoresSafeArea())
+            .navigationTitle(GameStrings.festivalName(.christmas))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(GameStrings.text("common.done")) { dismiss() }
+                        .fontWeight(.bold)
+                        .foregroundStyle(RoomTheme.coralDeep)
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+// MARK: - Christmas Letter Card Overlay & Shareable Poster
+
+struct FestivalCardPosterView: View {
+    let festival: FestivalID
+    let daysTogether: Int
+    let isDuo: Bool
+    var compact: Bool = false
+
+    private let xmasPaper = Color(red: 0.992, green: 0.965, blue: 0.925)
+    private let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+    private let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
+
+    var body: some View {
+        let def = DiaryFestival.def(for: festival)
+        ZStack {
+            xmasPaper
+
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(pine, lineWidth: 2)
+                .padding(8)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(berry, lineWidth: 1.2)
+                .padding(13)
+
+            VStack(spacing: compact ? 14 : 18) {
+                HStack(spacing: 6) {
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(pine)
+                    Text(GameStrings.text("festival.card.\(festival.rawValue).header"))
+                        .font(.system(size: compact ? 16 : 18, weight: .heavy, design: .rounded))
+                        .foregroundStyle(berry)
+                        .multilineTextAlignment(.center)
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(pine)
+                }
+
+                ZStack(alignment: .topTrailing) {
+                    VStack(spacing: 6) {
+                        Image(def.cardPhotoID)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: compact ? 228 : 276, height: compact ? 171 : 207)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        HStack {
+                            Spacer()
+                            Image(systemName: "snowflake")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(pine)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color(red: 1, green: 0.992, blue: 0.973), in: RoundedRectangle(cornerRadius: 6))
+                    .shadow(color: RoomTheme.ink.opacity(0.18), radius: 7, y: 4)
+                    .rotationEffect(.degrees(-2.2))
+
+                    ZStack {
+                        Circle()
+                            .fill(xmasPaper.opacity(0.92))
+                            .frame(width: 52, height: 52)
+                        Circle()
+                            .stroke(berry.opacity(0.85), lineWidth: 1.6)
+                            .frame(width: 48, height: 48)
+                        Circle()
+                            .stroke(berry.opacity(0.55), lineWidth: 1)
+                            .frame(width: 40, height: 40)
+                        VStack(spacing: 1) {
+                            Image(systemName: "pawprint.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(berry)
+                            Text("MERRY XMAS")
+                                .font(.system(size: 5.5, weight: .black, design: .rounded))
+                                .foregroundStyle(berry)
+                        }
+                    }
+                    .rotationEffect(.degrees(-10))
+                    .offset(x: 12, y: -10)
+                }
+
+                Text(GameStrings.festivalCardBody(festival, days: daysTogether, isDuo: isDuo))
+                    .font(.system(size: compact ? 14 : 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.420, green: 0.337, blue: 0.286))
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(GameStrings.text("festival.card.\(festival.rawValue).signature"))
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.420, green: 0.337, blue: 0.286))
+                        .multilineTextAlignment(.trailing)
+                    Text(GameStrings.text("app.title"))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary.opacity(0.8))
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 6)
+            }
+            .padding(compact ? 22 : 28)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(width: compact ? nil : 360)
+    }
+}
+
+struct FestivalCardShareButton: View {
+    let festival: FestivalID
+    let daysTogether: Int
+    let isDuo: Bool
+    @State private var renderedImage: Image?
+
+    var body: some View {
+        let title = GameStrings.festivalName(festival)
+        Group {
+            if let renderedImage {
+                ShareLink(
+                    item: renderedImage,
+                    preview: SharePreview(title, image: renderedImage)
+                ) {
+                    Label(GameStrings.text("festival.card.share"), systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(SoftPaperButtonStyle())
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .task(id: "\(festival.rawValue)-\(daysTogether)-\(isDuo)-\(GameLocalization.shared.language.rawValue)") {
+            let poster = FestivalCardPosterView(festival: festival, daysTogether: daysTogether, isDuo: isDuo, compact: false)
+            let renderer = ImageRenderer(content: poster)
+            renderer.scale = 2.0
+            #if canImport(UIKit)
+            if let uiImage = renderer.uiImage {
+                renderedImage = Image(uiImage: uiImage)
+            }
+            #endif
+        }
+    }
+}
+
+struct FestivalCardOverlayView: View {
+    let festival: FestivalID
+    let daysTogether: Int
+    let isDuo: Bool
+    let onClose: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.55).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    ScrollView(showsIndicators: true) {
+                        FestivalCardPosterView(
+                            festival: festival,
+                            daysTogether: daysTogether,
+                            isDuo: isDuo,
+                            compact: true
+                        )
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: max(260, geo.size.height * 0.68))
+
+                    HStack(spacing: 10) {
+                        FestivalCardShareButton(festival: festival, daysTogether: daysTogether, isDuo: isDuo)
+                        Button(GameStrings.text("milestone.keep"), action: onClose)
+                            .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
+                            .accessibilityIdentifier("festivalCardKeepButton")
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 420)
+                .background(WatercolorPanelBackground())
+                .padding(.horizontal, 20)
+            }
+        }
     }
 }

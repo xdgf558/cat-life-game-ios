@@ -47,6 +47,26 @@ struct DiarySheetView: View {
                         photoGrid(
                             items: filteredCorePhotos.map { ($0.id, $0.isRare, nil as AlbumTier?, GameStrings.text("diary.lockedHint")) }
                         )
+                        if selectedCategory == nil,
+                           store.isFestivalActive || DiaryCatalog.festivalPhotos.contains(where: { store.state.diary.photos.contains($0.id) }) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(GameStrings.text("diary.festivalPhotosSection"))
+                                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(RoomTheme.ink)
+                                    Spacer()
+                                    let got = DiaryCatalog.festivalPhotos.filter { store.state.diary.photos.contains($0.id) }.count
+                                    Text("\(got)/\(DiaryCatalog.festivalPhotos.count)")
+                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                                }
+                                photoGrid(
+                                    items: DiaryCatalog.festivalPhotos.map { ($0.id, false, nil as AlbumTier?, GameStrings.festivalLimitedTag($0.festival)) }
+                                )
+                            }
+                            .padding(.top, 6)
+                        }
                     case .xueqiu:
                         photoGrid(
                             items: DiaryCatalog.extraPhotos.map { ($0.id, $0.isRare, nil as AlbumTier?, GameStrings.text("diary.lockedHint")) }
@@ -123,7 +143,7 @@ struct DiarySheetView: View {
             }
             .frame(height: 6)
 
-            if !reached.isEmpty {
+            if !reached.isEmpty || !store.state.festivalCards.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(reached) { m in
@@ -147,6 +167,29 @@ struct DiarySheetView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel(GameStrings.text("milestone.sectionTitle") + " · " + GameStrings.milestoneTitle(m))
                         }
+
+                        ForEach(store.state.festivalCards) { festID in
+                            Button {
+                                dismiss()
+                                store.openFestivalCard(festID)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "snowflake")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                                    Text(GameStrings.festivalBadge(festID))
+                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(RoomTheme.ink)
+                                }
+                                .padding(.horizontal, 9)
+                                .frame(minHeight: 28)
+                                .background(Color(red: 0.992, green: 0.965, blue: 0.925), in: Capsule())
+                                .overlay(Capsule().stroke(Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.65), lineWidth: 1.2))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(GameStrings.festivalName(festID))
+                            .accessibilityIdentifier("diaryFestivalCardBadge_\(festID.rawValue)")
+                        }
                     }
                 }
             }
@@ -163,7 +206,7 @@ struct DiarySheetView: View {
             tabPill(.core, title: GameStrings.text("diary.tab.core"), badge: "\(store.photoProgress.got)/\(store.photoProgress.total)")
             tabPill(.xueqiu, title: GameStrings.text("diary.tab.xueqiu"), badge: "\(store.extraPhotoProgress.got)/\(store.extraPhotoProgress.total)")
             tabPill(.album, title: GameStrings.text("diary.tab.album"), badge: store.isAlbumOpen ? "\(store.albumProgress.got)/\(store.albumProgress.total)" : "🔒")
-            tabPill(.treasures, title: GameStrings.text("diary.tab.treasures"), badge: "\(store.allTreasureCount)/\(DiaryCatalog.allTreasures.count)")
+            tabPill(.treasures, title: GameStrings.text("diary.tab.treasures"), badge: "\(store.allTreasureCount)/\(DiaryCatalog.carriedTreasures.count)")
         }
         .padding(4)
         .background(RoomTheme.chipBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -271,7 +314,15 @@ struct DiarySheetView: View {
     private func polaroidGridCard(id: String, isRare: Bool, tier: AlbumTier?, lockedHint: String, index: Int) -> some View {
         let unlocked = store.state.diary.photos.contains(id)
         let tilt: Double = unlocked ? (index.isMultiple(of: 2) ? -1.1 : 1.1) : 0
-        let highlighted = unlocked && (isRare || tier == .dream || tier == .season)
+        let festivalPhoto = DiaryCatalog.festivalPhotoDef(id)
+        let highlighted = unlocked && (isRare || tier == .dream || tier == .season || festivalPhoto != nil)
+        let strokeColor: Color = if unlocked && festivalPhoto != nil {
+            Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.85)
+        } else if highlighted {
+            RoomTheme.gold.opacity(0.85)
+        } else {
+            RoomTheme.wood.opacity(0.55)
+        }
 
         return Button {
             if unlocked {
@@ -325,10 +376,10 @@ struct DiarySheetView: View {
             .padding(.horizontal, 6)
             .padding(.top, 6)
             .padding(.bottom, 5)
-            .background(unlocked ? Color.white : RoomTheme.paper.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+            .background(unlocked ? (festivalPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white) : RoomTheme.paper.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(highlighted ? RoomTheme.gold.opacity(0.85) : RoomTheme.wood.opacity(0.55), lineWidth: highlighted ? 1.5 : 1)
+                    .stroke(strokeColor, lineWidth: highlighted ? 1.5 : 1)
             )
             .shadow(color: RoomTheme.ink.opacity(unlocked ? 0.13 : 0.04), radius: unlocked ? 5 : 2, y: unlocked ? 3 : 1)
             .rotationEffect(.degrees(tilt))
@@ -386,6 +437,23 @@ struct DiarySheetView: View {
                         }
                         treasureGrid(DiaryCatalog.seasonTreasures(for: season))
                     }
+                }
+            }
+
+            if store.isFestivalActive || DiaryCatalog.festivalTreasures.contains(where: { DiaryOuting.treasureTimes(store.state, id: $0.id) > 0 }) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(GameStrings.text("diary.treasureFestivalSection"))
+                            .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                            .foregroundStyle(RoomTheme.ink)
+                        Spacer()
+                        let got = DiaryCatalog.festivalTreasures.filter { DiaryOuting.treasureTimes(store.state, id: $0.id) > 0 }.count
+                        Text("\(got)/\(DiaryCatalog.festivalTreasures.count)")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                    }
+                    treasureGrid(DiaryCatalog.festivalTreasures)
                 }
             }
         }
@@ -457,6 +525,9 @@ private struct PhotoDetailSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                let festPhoto = DiaryCatalog.festivalPhotoDef(photoID)
+                let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+                let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
                 VStack(spacing: 18) {
                     ZStack(alignment: .top) {
                         VStack(spacing: 14) {
@@ -471,7 +542,14 @@ private struct PhotoDetailSheet: View {
                                     Text(GameStrings.photoTitle(photoID))
                                         .font(.system(size: 21, weight: .heavy, design: .rounded))
                                         .foregroundStyle(RoomTheme.ink)
-                                    if let tier {
+                                    if let fest = festPhoto {
+                                        Text(GameStrings.festivalLimitedTag(fest.festival))
+                                            .font(.system(size: 10.5, weight: .black))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(berry, in: Capsule())
+                                    } else if let tier {
                                         Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
                                             .font(.system(size: 10.5, weight: .black))
                                             .foregroundStyle(.white)
@@ -506,11 +584,20 @@ private struct PhotoDetailSheet: View {
                             .padding(.bottom, 6)
                         }
                         .padding(16)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
+                        .background(festPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay {
+                            if festPhoto != nil {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 14).stroke(pine, lineWidth: 2).padding(4)
+                                    RoundedRectangle(cornerRadius: 11).stroke(berry, lineWidth: 1.2).padding(8)
+                                }
+                            } else {
+                                RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1)
+                            }
+                        }
                         .shadow(color: RoomTheme.ink.opacity(0.18), radius: 14, y: 8)
 
-                        WashiTapeStrip(tint: RoomTheme.coral.opacity(0.48), width: 64)
+                        WashiTapeStrip(tint: (festPhoto != nil ? pine : RoomTheme.coral).opacity(0.48), width: 64)
                             .offset(y: -6)
                     }
 

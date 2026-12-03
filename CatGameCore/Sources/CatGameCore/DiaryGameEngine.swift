@@ -28,6 +28,7 @@ public enum DiaryGameEvent: Equatable, Sendable {
     case levelUp(cat: CatID, level: Int, unlocks: [UnlockRule])
     case wishCompleted(cat: CatID, goal: WishGoal, bonusXP: Int)
     case tutorialFinished
+    case festivalClaimed(festival: FestivalID, step: Int, rewards: [GrantedFestivalReward], completedAll: Bool)
     case adOffered(AdOffer)
     case adRefused(AdSlot)
     case adStarted(slot: AdSlot, claimID: String)
@@ -46,6 +47,7 @@ public final class DiaryGameEngine {
     public private(set) var state: DiaryGameState
     public let balance: DiaryBalance
     public var adConfig: AdRemoteConfig
+    public var festivalOverride: FestivalID?
     public let calendar: Calendar
     private var rng: any RandomSource
     private var atHome: Bool
@@ -54,6 +56,7 @@ public final class DiaryGameEngine {
         state: DiaryGameState,
         balance: DiaryBalance = .default,
         adConfig: AdRemoteConfig = .default,
+        festivalOverride: FestivalID? = nil,
         rng: any RandomSource = SystemRandomSource(),
         calendar: Calendar = .current,
         atHome: Bool = false
@@ -61,6 +64,7 @@ public final class DiaryGameEngine {
         self.state = state
         self.balance = balance
         self.adConfig = adConfig
+        self.festivalOverride = festivalOverride
         self.rng = rng
         self.calendar = calendar
         self.atHome = atHome
@@ -71,6 +75,7 @@ public final class DiaryGameEngine {
             state: state,
             balance: balance,
             adConfig: adConfig,
+            festivalOverride: festivalOverride,
             rng: rng,
             calendar: calendar,
             atHome: atHome
@@ -202,6 +207,58 @@ public final class DiaryGameEngine {
                 if let story { events.append(.storyUnlocked(story)) }
             }
             return result
+        }
+    }
+
+    public func deliverFestivalOrder(
+        expectedID: String? = nil,
+        fallbackOrder: CustomerOrder? = nil,
+        preferredCells: [Int] = [],
+        now: Int64
+    ) -> EngineCommandOutput<DeliverFestivalOrderResult> {
+        run(now: now) { events in
+            let result = DiaryFestival.deliverFestivalOrder(
+                &state,
+                expectedID: expectedID,
+                fallbackOrder: fallbackOrder,
+                preferredCells: preferredCells,
+                balance: balance
+            )
+            if case .delivered(let order, let wage, let gift, let story) = result {
+                events.append(.orderDelivered(order: order, wage: wage, bonusOffer: nil))
+                if let gift { events.append(.giftReceived(customer: order.customer, furniture: gift)) }
+                if let story { events.append(.storyUnlocked(story)) }
+            }
+            return result
+        }
+    }
+
+    public func claimFestivalStation(step: Int, now: Int64) -> EngineCommandOutput<ClaimFestivalResult> {
+        run(now: now) { events in
+            let result = DiaryFestival.claimStation(
+                &state,
+                now: now,
+                step: step,
+                calendar: calendar,
+                balance: balance,
+                override: festivalOverride
+            )
+            if case .claimed(let festival, let claimedStep, _, let rewards, let completedAll) = result {
+                events.append(.festivalClaimed(festival: festival, step: claimedStep, rewards: rewards, completedAll: completedAll))
+                for granted in rewards where granted.isNew {
+                    if case .photo(let photoID) = granted.reward {
+                        events.append(.photoTaken(cat: .primary, photoID: photoID))
+                    }
+                }
+            }
+            return result
+        }
+    }
+
+    @discardableResult
+    public func markFestivalIntroShown(now: Int64) -> EngineCommandOutput<Void> {
+        run(now: now) { _ in
+            state.festival?.introShown = true
         }
     }
 
@@ -345,7 +402,14 @@ public final class DiaryGameEngine {
     public func visitHome(now: Int64) -> EngineCommandOutput<HomeVisitResult> {
         run(now: now) { events in
             atHome = true
-            let visit = DiaryHome.visitHome(&state, now: now, rng: &rng, balance: balance, calendar: calendar)
+            let visit = DiaryHome.visitHome(
+                &state,
+                now: now,
+                rng: &rng,
+                balance: balance,
+                calendar: calendar,
+                festivalOverride: festivalOverride
+            )
             if let departed = visit.outingDeparted {
                 events.append(.catDeparted(spot: departed.spot, packedItem: departed.packedItem))
             }
@@ -489,7 +553,7 @@ public final class DiaryGameEngine {
 
     public func resetRoomLayout(room: RoomID, now: Int64) -> EngineCommandOutput<Void> {
         run(now: now) { _ in
-            DiaryLayout.resetRoomLayout(&state, room: room)
+            DiaryLayout.resetRoomLayout(&state, room: room, balance: balance)
         }
     }
 
@@ -523,6 +587,7 @@ public final class DiaryGameEngine {
             guard state.tutorialActive else { return }
             state.tutorialActive = false
             DiaryWishEngine.ensureDailyWish(&state, balance: balance)
+            DiaryFestival.syncFestival(&state, now: now, calendar: calendar, balance: balance, override: festivalOverride)
             events.append(.tutorialFinished)
         }
     }
@@ -640,6 +705,7 @@ public final class DiaryGameEngine {
             if case .material(let material) = offer, let orderID = material.orderID {
                 let orderExists = state.orders.active.contains(where: { $0.id == orderID })
                     || state.orders.weekendOrder?.id == orderID
+                    || state.festival?.order?.id == orderID
                 guard orderExists else { return nil }
             }
             if let block = DiaryAds.quotaBlock(state, slot: offer.slot, config: adConfig, now: now),
@@ -707,6 +773,7 @@ public final class DiaryGameEngine {
         }
         DiaryWishEngine.ensureDailyWish(&state, balance: balance)
         DiaryOrders.syncWeekendOrder(&state, balance: balance)
+        DiaryFestival.syncFestival(&state, now: now, calendar: calendar, balance: balance, override: festivalOverride)
         DiaryEnergy.settle(&state, now: now, balance: balance)
         if !atHome || (state.home.outing.map { now >= $0.returnAt } ?? false) {
             settleOuting(now: now, into: &events)
@@ -716,6 +783,11 @@ public final class DiaryGameEngine {
         }
         DiaryHome.settleCats(&state, now: now, balance: balance)
         let value = action(&events)
+        for event in events {
+            if let delta = DiaryFestival.delta(for: event, balance: balance) {
+                DiaryFestival.addProgress(&state, now: now, delta: delta, calendar: calendar, override: festivalOverride)
+            }
+        }
         if atHome {
             markPresence(now: now)
         }

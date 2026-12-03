@@ -15,6 +15,8 @@ enum CatHomePose: String, Equatable {
     case pet
     case play
     case eat
+    case eat1 = "eat_1"
+    case eat2 = "eat_2"
 
     func assetName(stage: CatGrowthStage = .kitten, cat: CatID = .primary) -> String {
         if cat == .xueqiu {
@@ -37,6 +39,67 @@ enum CatHomePose: String, Equatable {
         case .junior: return "cat_junior_walk_\(clamped)"
         case .adult: return "cat_adult_walk_\(clamped)"
         }
+    }
+}
+
+enum CatInteractionKind: Equatable, Sendable {
+    case eat
+    case play
+}
+
+enum CatPlayStyle: String, Equatable, Sendable {
+    case ball
+    case teaser
+    case cuddle
+    case scratch
+    case garden
+
+    static func of(_ item: MergeItem) -> CatPlayStyle {
+        switch (item.chain, item.level) {
+        case (.cloth, 4): return .teaser
+        case (.cloth, 5): return .cuddle
+        case (.wood, 4), (.wood, 5): return .scratch
+        case (.garden, 3), (.garden, 4), (.garden, 5): return .garden
+        default: return .ball
+        }
+    }
+}
+
+struct CatInteractionAnim: Equatable, Sendable {
+    static let eatDuration: TimeInterval = 1.6
+    static let playDuration: TimeInterval = 1.5
+
+    let id: UUID
+    let kind: CatInteractionKind
+    let item: MergeItem
+    let startedAt: Date
+    let duration: TimeInterval
+    /// Locked at animation start so a mid-animation level-up never jumps sprite scale or bowl position.
+    let lockedStage: CatGrowthStage
+
+    init(
+        id: UUID = UUID(),
+        kind: CatInteractionKind,
+        item: MergeItem,
+        startedAt: Date,
+        duration: TimeInterval? = nil,
+        lockedStage: CatGrowthStage
+    ) {
+        self.id = id
+        self.kind = kind
+        self.item = item
+        self.startedAt = startedAt
+        self.duration = duration ?? (kind == .eat ? Self.eatDuration : Self.playDuration)
+        self.lockedStage = lockedStage
+    }
+
+    func progress(at date: Date) -> Double {
+        guard duration > 0 else { return 1 }
+        return min(1, max(0, date.timeIntervalSince(startedAt) / duration))
+    }
+
+    func isFinished(at date: Date) -> Bool {
+        date.timeIntervalSince(startedAt) >= duration
     }
 }
 
@@ -153,6 +216,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case settings
     case orderDetail(CustomerOrder)
     case basket
+    case festival
 
     var id: String {
         switch self {
@@ -161,6 +225,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .settings: "settings"
         case .orderDetail(let order): "order-\(order.id)"
         case .basket: "basket"
+        case .festival: "festival"
         }
     }
 }
@@ -172,17 +237,47 @@ enum OrderCardStatus: Equatable {
     case incomplete
 }
 
+enum PendingOrderKind: Equatable {
+    case standard
+    case weekend(CustomerOrder)
+    case festival(CustomerOrder)
+}
+
 struct PendingOrderDelivery: Equatable {
     let orderID: String
     var reservedCells: [Int]
-    let isWeekend: Bool
-    let weekendOrder: CustomerOrder?
+    let kind: PendingOrderKind
 
-    init(orderID: String, reservedCells: [Int], weekendOrder: CustomerOrder? = nil) {
+    var isWeekend: Bool {
+        if case .weekend = kind { return true }
+        return false
+    }
+
+    var isFestival: Bool {
+        if case .festival = kind { return true }
+        return false
+    }
+
+    var weekendOrder: CustomerOrder? {
+        if case .weekend(let order) = kind { return order }
+        return nil
+    }
+
+    var festivalOrder: CustomerOrder? {
+        if case .festival(let order) = kind { return order }
+        return nil
+    }
+
+    init(orderID: String, reservedCells: [Int], kind: PendingOrderKind = .standard) {
         self.orderID = orderID
         self.reservedCells = reservedCells
-        self.isWeekend = weekendOrder != nil
-        self.weekendOrder = weekendOrder
+        self.kind = kind
+    }
+
+    init(orderID: String, reservedCells: [Int], weekendOrder: CustomerOrder?) {
+        self.orderID = orderID
+        self.reservedCells = reservedCells
+        self.kind = weekendOrder.map { .weekend($0) } ?? .standard
     }
 }
 
@@ -249,6 +344,7 @@ final class DiaryAppStore {
     private(set) var arrivalModal: OutingArrival?
     private(set) var showingAdoptionModal = false
     private(set) var milestoneModal: MilestoneID?
+    private(set) var festivalCardModal: FestivalID?
     private(set) var activeAdOffer: AdOffer?
     #if DEBUG
     private(set) var playingMockAdSlot: AdSlot?
@@ -260,6 +356,8 @@ final class DiaryAppStore {
     private(set) var strayBubbleKey: String?
     private(set) var transientCatPose: CatHomePose?
     private(set) var xueqiuTransientPose: CatHomePose?
+    private(set) var xiaojuInteraction: CatInteractionAnim?
+    private(set) var xueqiuInteraction: CatInteractionAnim?
     private(set) var xueqiuHangout: XueqiuHangout = .follow
     private(set) var xiaojuRoom: RoomID?
     private(set) var xiaojuSpots: [RoomID: CatSpot] = Dictionary(uniqueKeysWithValues: RoomID.allCases.map { ($0, $0.defaultXiaojuSpot) })
@@ -299,6 +397,18 @@ final class DiaryAppStore {
         }
     }
 
+    #if DEBUG
+    var debugFestivalPreview: Bool = false {
+        didSet {
+            engine.festivalOverride = debugFestivalPreview ? .christmas : nil
+            if isLoaded && hasEntered {
+                let out = engine.stayHome(now: nowMs)
+                syncStateAndApply(events: out.events, save: false)
+            }
+        }
+    }
+    #endif
+
     let audio = GameAudioController()
     let notices = GameNoticeCenter()
     #if DEBUG
@@ -316,6 +426,7 @@ final class DiaryAppStore {
     private var saveNeedsWrite = false
     @ObservationIgnored private var pendingAdCompletions: [PendingAdCompletion] = []
     @ObservationIgnored private var pendingSeenDayMilestones: (createdAt: Int64, milestone: MilestoneID, seen: [MilestoneID])?
+    @ObservationIgnored private var pendingFestivalCard: FestivalID?
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
     @ObservationIgnored private var stateGeneration = 0
     @ObservationIgnored private var skinSelectionRevision = 0
@@ -323,6 +434,8 @@ final class DiaryAppStore {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var poseTask: Task<Void, Never>?
     @ObservationIgnored private var xueqiuPoseTask: Task<Void, Never>?
+    @ObservationIgnored private var xiaojuInteractionTask: Task<Void, Never>?
+    @ObservationIgnored private var xueqiuInteractionTask: Task<Void, Never>?
     @ObservationIgnored private var xiaojuWalkTask: Task<Void, Never>?
     @ObservationIgnored private var xueqiuWalkTask: Task<Void, Never>?
     @ObservationIgnored private var bubbleTask: Task<Void, Never>?
@@ -380,6 +493,7 @@ final class DiaryAppStore {
             && !showingAdoptionModal
             && arrivalModal == nil
             && currentStoryModal == nil
+            && festivalCardModal == nil
             && !isPlayingMockAd
     }
 
@@ -397,6 +511,7 @@ final class DiaryAppStore {
             && arrivalModal == nil
             && !showingAdoptionModal
             && milestoneModal == nil
+            && festivalCardModal == nil
             && !isPlayingMockAd
     }
 
@@ -406,6 +521,30 @@ final class DiaryAppStore {
     var hasXueqiu: Bool { state.cats[.xueqiu] != nil }
     var isStrayPresentAtEntrance: Bool { state.home.stray?.present == true && !hasXueqiu }
     var hasActiveWalk: Bool { xiaojuWalk != nil || xueqiuWalk != nil }
+    var hasActiveCatAnimation: Bool { hasActiveWalk || xiaojuInteraction != nil || xueqiuInteraction != nil }
+
+    var activeFestivalOverride: FestivalID? {
+        #if DEBUG
+        debugFestivalPreview ? .christmas : nil
+        #else
+        nil
+        #endif
+    }
+
+    var festivalProgress: (festival: ActiveFestival, progress: FestivalProgress, dayKey: Int)? {
+        DiaryFestival.progress(in: state, now: nowMs, calendar: calendar, override: activeFestivalOverride)
+    }
+
+    var isFestivalActive: Bool { festivalProgress != nil }
+
+    var festivalClaimableSteps: [Int] {
+        DiaryFestival.claimableSteps(in: state, now: nowMs, calendar: calendar, override: activeFestivalOverride)
+    }
+
+    var shouldShowFestivalIntro: Bool {
+        guard !state.tutorialActive, let fp = festivalProgress else { return false }
+        return !fp.progress.introShown
+    }
 
     var xiaojuRestingRoom: RoomID? {
         guard !state.tutorialActive, sceneLight == .night else { return nil }
@@ -489,6 +628,8 @@ final class DiaryAppStore {
         if enabled {
             stopWalk(for: .primary, settleAtDestination: true)
             stopWalk(for: .xueqiu, settleAtDestination: true)
+            clearInteraction(for: .primary)
+            clearInteraction(for: .xueqiu)
         }
     }
 
@@ -531,12 +672,12 @@ final class DiaryAppStore {
         RoomID.allCases.filter { DiaryProgression.roomUnlocked(state, room: $0, balance: engine.balance) }
     }
     var storedFurnitureIDs: [FurnitureID] { DiaryLayout.storedByNewest(in: state) }
-    func storedFurnitureIDs(group: FurnitureTheme?) -> [FurnitureID] {
+    func storedFurnitureIDs(group: FurnitureGroup?) -> [FurnitureID] {
         DiaryLayout.storedByNewest(in: state, group: group)
     }
-    var ownedFurnitureGroups: [FurnitureTheme] {
+    var ownedFurnitureGroups: [FurnitureGroup] {
         let groups = Set(state.home.furnitureOwned.map { DiaryLayout.furnitureGroup($0) })
-        return FurnitureTheme.allCases.filter { groups.contains($0) }
+        return FurnitureGroup.allCases.filter { groups.contains($0) }
     }
     var extraPhotoProgress: (got: Int, total: Int) { DiaryHome.extraPhotoProgress(state) }
     var albumProgress: (got: Int, total: Int) { DiaryAlbum.progress(state) }
@@ -583,6 +724,10 @@ final class DiaryAppStore {
         pendingOrderDeliveries.first(where: { $0.isWeekend })?.weekendOrder ?? state.orders.weekendOrder
     }
 
+    var displayedFestivalOrder: CustomerOrder? {
+        pendingOrderDeliveries.first(where: { $0.isFestival })?.festivalOrder ?? festivalProgress?.progress.order
+    }
+
     var reservedPurchaseCoins: Int {
         pendingSkinPurchases.reduce(0) { $0 + $1.quotedPrice }
             + pendingFurniturePurchases.reduce(0) { $0 + $1.quotedPrice }
@@ -621,6 +766,7 @@ final class DiaryAppStore {
     func canDeliverOrder(_ order: CustomerOrder) -> Bool {
         let isActive = state.orders.active.contains(where: { $0.id == order.id })
             || displayedWeekendOrder?.id == order.id
+            || displayedFestivalOrder?.id == order.id
         guard !isOrderDeliveryPending(order.id), isActive else {
             return false
         }
@@ -729,7 +875,12 @@ final class DiaryAppStore {
             let loadNow = clock()
             let loaded = try await repository.loadOrCreate(now: loadNow)
             let persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: loaded.updatedAt)
-            engine = DiaryGameEngine(state: loaded, adConfig: AdRemoteConfig(adEnabled: mockAdsEnabled), calendar: calendar)
+            engine = DiaryGameEngine(
+                state: loaded,
+                adConfig: AdRemoteConfig(adEnabled: mockAdsEnabled),
+                festivalOverride: activeFestivalOverride,
+                calendar: calendar
+            )
             state = loaded
             lastPersistedAt = persistedAt
             applyLanguagePreference()
@@ -819,6 +970,8 @@ final class DiaryAppStore {
         if !foreground, isLoaded, hasEntered {
             stopWalk(for: .primary)
             stopWalk(for: .xueqiu)
+            clearInteraction(for: .primary)
+            clearInteraction(for: .xueqiu)
             if let pending = pendingSeenDayMilestones, milestoneModal == pending.milestone {
                 milestoneModal = nil
                 pendingSeenDayMilestones = nil
@@ -864,6 +1017,8 @@ final class DiaryAppStore {
         if activeScreen == .home {
             stopWalk(for: .primary)
             stopWalk(for: .xueqiu)
+            clearInteraction(for: .primary)
+            clearInteraction(for: .xueqiu)
             let out = engine.leaveHome(now: nowMs)
             syncStateAndApply(events: out.events, save: true)
         }
@@ -1002,6 +1157,7 @@ final class DiaryAppStore {
         if let orderID {
             let exists = state.orders.active.contains(where: { $0.id == orderID })
                 || state.orders.weekendOrder?.id == orderID
+                || displayedFestivalOrder?.id == orderID
             guard exists else {
                 if case .orderDetail(let sheetOrder) = activeSheet, sheetOrder.id == orderID {
                     activeSheet = nil
@@ -1030,11 +1186,15 @@ final class DiaryAppStore {
             deliverWeekendOrder()
             return
         }
+        if let fest = displayedFestivalOrder, fest.id == orderID {
+            deliverFestivalOrder()
+            return
+        }
         guard let order = state.orders.active.first(where: { $0.id == orderID }),
               let cells = selectUnreservedCells(for: order.items, excluding: reservedBoardCells) else {
             return
         }
-        pendingOrderDeliveries.append(PendingOrderDelivery(orderID: orderID, reservedCells: cells, weekendOrder: nil))
+        pendingOrderDeliveries.append(PendingOrderDelivery(orderID: orderID, reservedCells: cells, kind: .standard))
         scheduleSave(force: true, resetBackoff: true)
     }
 
@@ -1052,7 +1212,23 @@ final class DiaryAppStore {
         guard let cells = selectUnreservedCells(for: order.items, excluding: reservedBoardCells) else {
             return
         }
-        pendingOrderDeliveries.append(PendingOrderDelivery(orderID: order.id, reservedCells: cells, weekendOrder: order))
+        pendingOrderDeliveries.append(PendingOrderDelivery(orderID: order.id, reservedCells: cells, kind: .weekend(order)))
+        scheduleSave(force: true, resetBackoff: true)
+    }
+
+    func deliverFestivalOrder() {
+        if pendingOrderDeliveries.contains(where: { $0.isFestival }) {
+            if !isSaving {
+                scheduleSave(force: true, resetBackoff: true)
+            }
+            return
+        }
+        _ = refreshDayIfNeeded()
+        guard let order = festivalProgress?.progress.order else { return }
+        guard let cells = selectUnreservedCells(for: order.items, excluding: reservedBoardCells) else {
+            return
+        }
+        pendingOrderDeliveries.append(PendingOrderDelivery(orderID: order.id, reservedCells: cells, kind: .festival(order)))
         scheduleSave(force: true, resetBackoff: true)
     }
 
@@ -1138,13 +1314,14 @@ final class DiaryAppStore {
         guard state.home.toys.indices.contains(index) else { return }
         let item = state.home.toys[index].item
         if shouldAbortItemUseAfterMidnightWishChange(for: .play(item)) { return }
+        let lockedStage = CatGrowthStage.stage(forLevel: state.primaryCat.level)
         let out = engine.playWithToy(index: index, now: nowMs, catID: target)
         switch out.value {
-        case .played(_, _, let wornOut):
+        case .played(_, let playedItem, let wornOut):
             stopWalk(for: target)
             syncStateAndApply(events: out.events, save: true)
             audio.play(.catHappy, userInitiated: true)
-            showTransientPose(.play, for: target, durationMs: 1400)
+            startInteraction(kind: .play, item: playedItem, lockedStage: lockedStage, for: target)
             if wornOut { notices.show(GameStrings.text("home.toyWornOut")) }
         case .failed(.outing):
             syncStateAndApply(events: out.events, save: false)
@@ -1174,14 +1351,15 @@ final class DiaryAppStore {
         guard state.home.food.indices.contains(index) else { return }
         let item = state.home.food[index]
         if shouldAbortItemUseAfterMidnightWishChange(for: .feed(item)) { return }
+        let lockedStage = CatGrowthStage.stage(forLevel: state.primaryCat.level)
         let out = engine.feed(index: index, now: nowMs, catID: target)
         switch out.value {
-        case .fed:
+        case .fed(_, let fedItem):
             stopWalk(for: target)
             syncStateAndApply(events: out.events, save: true)
             syncCatRooms(allowWalk: false)
             audio.play(.feed, userInitiated: true)
-            showTransientPose(.eat, for: target, durationMs: 1600)
+            startInteraction(kind: .eat, item: fedItem, lockedStage: lockedStage, for: target)
         case .failed(.outing):
             syncStateAndApply(events: out.events, save: false)
             notices.show(GameStrings.text("home.catOutNotice"))
@@ -1279,6 +1457,8 @@ final class DiaryAppStore {
         }
         stopWalk(for: .primary)
         stopWalk(for: .xueqiu)
+        clearInteraction(for: .primary)
+        clearInteraction(for: .xueqiu)
         isDecorating = true
         audio.play(.tap, userInitiated: true)
     }
@@ -1445,6 +1625,80 @@ final class DiaryAppStore {
             syncStateAndApply(events: out.events, save: true)
             notices.show(GameStrings.text("tutorial.completedNotice"))
         }
+        if photoQueue.isEmpty, let cardFestival = pendingFestivalCard {
+            pendingFestivalCard = nil
+            festivalCardModal = cardFestival
+        }
+    }
+
+    // MARK: - Festival Actions
+
+    func openFestivalSheet() {
+        if shouldShowFestivalIntro {
+            dismissFestivalIntro()
+        }
+        activeSheet = .festival
+        audio.play(.tap, userInitiated: true)
+    }
+
+    func dismissFestivalIntro() {
+        guard state.festival?.introShown == false else { return }
+        let out = engine.markFestivalIntroShown(now: nowMs)
+        syncStateAndApply(events: out.events, save: true)
+    }
+
+    @discardableResult
+    func claimFestivalStation(_ step: Int) -> ClaimFestivalResult {
+        let out = engine.claimFestivalStation(step: step, now: nowMs)
+        guard case .claimed(let festival, _, _, let rewards, let completedAll) = out.value else {
+            syncStateAndApply(events: out.events, save: false)
+            return out.value
+        }
+        syncStateAndApply(events: out.events, save: true)
+        audio.play(.place, userInitiated: true)
+        var toastParts: [String] = []
+        var grantedCard = false
+        for granted in rewards {
+            switch granted.reward {
+            case .furniture(let id):
+                if let coins = granted.coins {
+                    toastParts.append(GameStrings.format("festival.toast.furnCoins", GameStrings.furnitureName(id), coins))
+                } else if DiaryLayout.placement(of: id, in: state) == nil {
+                    toastParts.append(GameStrings.format("festival.toast.furnStored", GameStrings.furnitureName(id)))
+                } else {
+                    toastParts.append(GameStrings.format("festival.toast.furnPlaced", GameStrings.furnitureName(id)))
+                }
+            case .treasure(let id):
+                toastParts.append(GameStrings.format("festival.toast.treasure", GameStrings.treasureName(id)))
+            case .photo:
+                break
+            case .card:
+                grantedCard = true
+            }
+        }
+        if let firstToast = toastParts.first {
+            notices.show(firstToast)
+        }
+        if completedAll && grantedCard {
+            if !photoQueue.isEmpty {
+                pendingFestivalCard = festival
+            } else {
+                festivalCardModal = festival
+            }
+        }
+        return out.value
+    }
+
+    func openFestivalCard(_ id: FestivalID) {
+        if hasEntered { overlaysReady = true }
+        pendingFestivalCard = nil
+        festivalCardModal = id
+        audio.play(.tap, userInitiated: true)
+    }
+
+    func dismissFestivalCardModal() {
+        festivalCardModal = nil
+        checkDayMilestoneIfNeeded()
     }
 
     func dismissCurrentLevelUpModal() {
@@ -1619,6 +1873,8 @@ final class DiaryAppStore {
         showingAdoptionModal = false
         pendingSeenDayMilestones = nil
         milestoneModal = nil
+        pendingFestivalCard = nil
+        festivalCardModal = nil
         activeAdOffer = nil
         offlineNoteID = nil
         showingOfflineNote = false
@@ -1626,6 +1882,8 @@ final class DiaryAppStore {
         selectedCatID = .primary
         activeScreen = .home
         activeRoom = .livingroom
+        clearInteraction(for: .primary)
+        clearInteraction(for: .xueqiu)
         xiaojuWalkTask?.cancel()
         xiaojuWalkTask = nil
         xiaojuWalk = nil
@@ -1719,6 +1977,7 @@ final class DiaryAppStore {
         if case .orderDetail(let sheetOrder) = activeSheet {
             let orderStillLive = state.orders.active.contains(where: { $0.id == sheetOrder.id })
                 || displayedWeekendOrder?.id == sheetOrder.id
+                || displayedFestivalOrder?.id == sheetOrder.id
             if !orderStillLive {
                 activeSheet = nil
             }
@@ -1726,6 +1985,7 @@ final class DiaryAppStore {
         if case .material(let material) = activeAdOffer, let orderID = material.orderID {
             let orderStillLive = state.orders.active.contains(where: { $0.id == orderID })
                 || state.orders.weekendOrder?.id == orderID
+                || state.festival?.order?.id == orderID
             if !orderStillLive {
                 activeAdOffer = nil
             }
@@ -1885,6 +2145,31 @@ final class DiaryAppStore {
                                 self.commitSavedWeekendDelivery(
                                     delivery: delivery,
                                     deliveredOrder: deliveredWeekend,
+                                    baseState: baseState,
+                                    candidateEngine: candidateEngine,
+                                    commitEvents: out.events,
+                                    wage: wage,
+                                    gift: gift,
+                                    saveNowMs: saveNowMs
+                                )
+                            } else {
+                                self.pendingOrderDeliveries.removeAll { $0.orderID == delivery.orderID }
+                                try await self.persist(self.state, now: now, generation: generation)
+                            }
+                        } else if delivery.isFestival {
+                            let out = candidateEngine.deliverFestivalOrder(
+                                expectedID: delivery.orderID,
+                                fallbackOrder: delivery.festivalOrder,
+                                preferredCells: delivery.reservedCells,
+                                now: saveNowMs
+                            )
+                            if case .delivered(let deliveredFestival, let wage, let gift, _) = out.value {
+                                try await self.persist(candidateEngine.state, now: now, generation: generation)
+                                guard self.stateGeneration == generation else { continue }
+                                self.pendingOrderDeliveries.removeAll { $0.orderID == delivery.orderID }
+                                self.commitSavedFestivalDelivery(
+                                    delivery: delivery,
+                                    deliveredOrder: deliveredFestival,
                                     baseState: baseState,
                                     candidateEngine: candidateEngine,
                                     commitEvents: out.events,
@@ -2144,6 +2429,63 @@ final class DiaryAppStore {
         }
         self.audio.play(.coins, userInitiated: true)
         self.notices.show(GameStrings.format("weekend.delivered", finalWage))
+        if let finalGift {
+            self.notices.show(GameStrings.format("order.customerGift", GameStrings.furnitureName(finalGift)))
+        }
+    }
+
+    private func commitSavedFestivalDelivery(
+        delivery: PendingOrderDelivery,
+        deliveredOrder: CustomerOrder,
+        baseState: DiaryGameState,
+        candidateEngine: DiaryGameEngine,
+        commitEvents: [DiaryGameEvent],
+        wage: Int,
+        gift: FurnitureID?,
+        saveNowMs: Int64
+    ) {
+        let commitNowMs = max(saveNowMs, max(self.state.updatedAt, self.nowMs))
+        var finalWage = wage
+        var finalGift = gift
+
+        if self.state == baseState {
+            let currentAdConfig = self.engine.adConfig
+            let currentOverride = self.engine.festivalOverride
+            self.engine = candidateEngine
+            self.engine.adConfig = currentAdConfig
+            self.engine.festivalOverride = currentOverride
+            let dayOut = self.engine.refreshDay(now: commitNowMs)
+            if dayOut.didMutate {
+                self.syncStateAndApply(events: commitEvents + dayOut.events, save: false)
+                self.saveNeedsWrite = true
+            } else {
+                self.syncStateAndApply(events: commitEvents, save: false)
+            }
+        } else {
+            let liveOut = self.engine.deliverFestivalOrder(
+                expectedID: delivery.orderID,
+                fallbackOrder: deliveredOrder,
+                preferredCells: delivery.reservedCells,
+                now: commitNowMs
+            )
+            guard case .delivered(_, let liveWage, let liveGift, _) = liveOut.value else { return }
+            finalWage = liveWage
+            finalGift = liveGift
+            self.syncStateAndApply(events: liveOut.events, save: false)
+            self.saveNeedsWrite = true
+        }
+
+        if case .orderDetail(let sheetOrder) = self.activeSheet, sheetOrder.id == delivery.orderID {
+            self.activeSheet = nil
+        }
+        self.audio.play(.coins, userInitiated: true)
+        self.notices.show(
+            GameStrings.format(
+                "festival.christmas.orderDelivered",
+                finalWage,
+                engine.balance.festival.points.festivalOrder
+            )
+        )
         if let finalGift {
             self.notices.show(GameStrings.format("order.customerGift", GameStrings.furnitureName(finalGift)))
         }
@@ -2410,6 +2752,56 @@ final class DiaryAppStore {
         )
     }
 
+    private func startInteraction(
+        kind: CatInteractionKind,
+        item: MergeItem,
+        lockedStage: CatGrowthStage,
+        for catID: CatID
+    ) {
+        if isReduceMotionEnabled {
+            clearInteraction(for: catID)
+            showTransientPose(.happy, for: catID, durationMs: 1100)
+            return
+        }
+        let anim = CatInteractionAnim(kind: kind, item: item, startedAt: clock(), lockedStage: lockedStage)
+        let delay = anim.duration
+        if catID == .xueqiu {
+            xueqiuPoseTask?.cancel()
+            xueqiuTransientPose = nil
+            xueqiuInteractionTask?.cancel()
+            xueqiuInteraction = anim
+            xueqiuInteractionTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled, self.xueqiuInteraction?.id == anim.id else { return }
+                self.xueqiuInteraction = nil
+                self.xueqiuInteractionTask = nil
+            }
+        } else {
+            poseTask?.cancel()
+            transientCatPose = nil
+            xiaojuInteractionTask?.cancel()
+            xiaojuInteraction = anim
+            xiaojuInteractionTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled, self.xiaojuInteraction?.id == anim.id else { return }
+                self.xiaojuInteraction = nil
+                self.xiaojuInteractionTask = nil
+            }
+        }
+    }
+
+    func clearInteraction(for catID: CatID) {
+        if catID == .xueqiu {
+            xueqiuInteractionTask?.cancel()
+            xueqiuInteractionTask = nil
+            xueqiuInteraction = nil
+        } else {
+            xiaojuInteractionTask?.cancel()
+            xiaojuInteractionTask = nil
+            xiaojuInteraction = nil
+        }
+    }
+
     private func showTransientPose(_ pose: CatHomePose, for catID: CatID, durationMs: Int) {
         if catID == .xueqiu {
             xueqiuPoseTask?.cancel()
@@ -2627,10 +3019,11 @@ final class DiaryAppStore {
             poseTask?.cancel()
             poseTask = nil
             transientCatPose = nil
+            clearInteraction(for: .primary)
             bubbleTask?.cancel()
             bubbleTask = nil
             catBubbleKey = nil
-        } else if transientCatPose != nil {
+        } else if transientCatPose != nil || xiaojuInteraction != nil {
             return
         }
 
@@ -2670,10 +3063,11 @@ final class DiaryAppStore {
             xueqiuPoseTask?.cancel()
             xueqiuPoseTask = nil
             xueqiuTransientPose = nil
+            clearInteraction(for: .xueqiu)
             xueqiuBubbleTask?.cancel()
             xueqiuBubbleTask = nil
             xueqiuBubbleKey = nil
-        } else if xueqiuTransientPose != nil {
+        } else if xueqiuTransientPose != nil || xueqiuInteraction != nil {
             return
         }
 

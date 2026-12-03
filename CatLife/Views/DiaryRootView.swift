@@ -146,6 +146,16 @@ struct DiaryRootView: View {
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(20)
+            } else if let festivalCard = store.festivalCardModal {
+                FestivalCardOverlayView(
+                    festival: festivalCard,
+                    daysTogether: store.daysTogether,
+                    isDuo: store.hasXueqiu
+                ) {
+                    store.dismissFestivalCardModal()
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(20)
             } else if let levelUp = store.currentLevelUpModal {
                 LevelUpOverlayView(item: levelUp) {
                     store.dismissCurrentLevelUpModal()
@@ -194,6 +204,8 @@ struct DiaryRootView: View {
                 OrderDetailSheetView(store: store, order: order)
             case .basket:
                 BasketSheetView(store: store)
+            case .festival:
+                FestivalSheetView(store: store)
             }
         }
         .task {

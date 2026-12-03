@@ -85,12 +85,31 @@ public enum DiaryLayout {
         return state.home.furnitureOwned.filter { !placedIDs.contains($0) }
     }
 
-    public static func furnitureGroup(_ id: FurnitureID) -> FurnitureTheme {
-        DiaryCatalog.furnitureDef(id)?.theme ?? .basic
+    public static func furnitureGroup(_ id: FurnitureID) -> FurnitureGroup {
+        guard let def = DiaryCatalog.furnitureDef(id) else { return .basic }
+        if def.festival != nil { return .festival }
+        switch def.theme {
+        case .basic: return .basic
+        case .winter: return .winter
+        case .spring: return .spring
+        }
     }
 
-    public static func storedByNewest(in state: DiaryGameState, group: FurnitureTheme? = nil) -> [FurnitureID] {
+    public static func storedByNewest(in state: DiaryGameState, group: FurnitureGroup? = nil) -> [FurnitureID] {
         storedFurniture(in: state).reversed().filter { group == nil || furnitureGroup($0) == group }
+    }
+
+    /// True if another placed floor piece in the same room already occupies the default spot.
+    /// Festival rewards check this before auto-placing so existing room layouts are not covered.
+    public static func defaultSpotTaken(in state: DiaryGameState, id: FurnitureID) -> Bool {
+        guard let def = DiaryCatalog.furnitureDef(id), def.layer == .floor else { return false }
+        return state.home.layout.contains { placed in
+            placed.id != id
+                && placed.room == def.room
+                && DiaryCatalog.furnitureDef(placed.id)?.layer == .floor
+                && abs(placed.x - def.defaultX) < 0.2
+                && abs(placed.bottom - def.defaultBottom) < 0.12
+        }
     }
 
     /// Places all stored furniture of a seasonal theme back into their remembered custom placements
@@ -103,7 +122,7 @@ public enum DiaryLayout {
     ) -> Int {
         guard theme != .basic else { return 0 }
         var placedCount = 0
-        for id in storedFurniture(in: state) where furnitureGroup(id) == theme {
+        for id in storedFurniture(in: state) where furnitureGroup(id).batchTheme == theme {
             if let saved = state.home.storedPlacements.first(where: { $0.id == id }),
                case .placed = placeFurniture(&state, id: id, room: saved.room, x: saved.x, bottom: saved.bottom, flip: saved.flip, balance: balance) {
                 placedCount += 1
@@ -122,7 +141,7 @@ public enum DiaryLayout {
     @discardableResult
     public static func storeThemeSet(_ state: inout DiaryGameState, theme: FurnitureTheme) -> Int {
         guard theme != .basic else { return 0 }
-        let removed = state.home.layout.filter { furnitureGroup($0.id) == theme }
+        let removed = state.home.layout.filter { furnitureGroup($0.id).batchTheme == theme }
         guard !removed.isEmpty else { return 0 }
         let removedIDs = Set(removed.map(\.id))
         state.home.storedPlacements.removeAll { removedIDs.contains($0.id) }
@@ -168,7 +187,7 @@ public enum DiaryLayout {
         return .stored
     }
 
-    public static func resetRoomLayout(_ state: inout DiaryGameState, room: RoomID) {
+    public static func resetRoomLayout(_ state: inout DiaryGameState, room: RoomID, balance: DiaryBalance = .default) {
         let affected = state.home.furnitureOwned.filter { id in
             DiaryCatalog.furnitureDef(id)?.room == room || placement(of: id, in: state)?.room == room
         }
@@ -176,7 +195,8 @@ public enum DiaryLayout {
         state.home.layout.removeAll { affectedSet.contains($0.id) }
         state.home.storedPlacements.removeAll { affectedSet.contains($0.id) || $0.room == room }
         for id in affected {
-            if let def = defaultPlacement(for: id) {
+            if let def = defaultPlacement(for: id),
+               DiaryProgression.roomUnlocked(state, room: def.room, balance: balance) {
                 state.home.layout.append(def)
             }
         }

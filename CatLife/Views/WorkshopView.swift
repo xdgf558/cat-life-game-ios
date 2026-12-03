@@ -163,14 +163,21 @@ struct WorkshopView: View {
     static let headerGap: CGFloat = 6
 
     private var showsWeekendStrip: Bool { !isTutorial && store.displayedWeekendOrder != nil }
+    private var showsFestivalStrip: Bool { !isTutorial && store.displayedFestivalOrder != nil }
 
     private var headerHeight: CGFloat {
-        Self.headerRowHeight + (showsWeekendStrip ? Self.weekendStripHeight + Self.headerGap : 0)
+        Self.headerRowHeight
+            + (showsWeekendStrip ? Self.weekendStripHeight + Self.headerGap : 0)
+            + (showsFestivalStrip ? Self.weekendStripHeight + Self.headerGap : 0)
     }
 
     @ViewBuilder
     private func midHeaderStrip(width: CGFloat) -> some View {
         VStack(spacing: Self.headerGap) {
+            if showsFestivalStrip, let festOrder = store.displayedFestivalOrder {
+                festivalOrderStrip(festOrder)
+                    .frame(height: Self.weekendStripHeight)
+            }
             if showsWeekendStrip, let weekend = store.displayedWeekendOrder {
                 weekendStrip(weekend)
                     .frame(height: Self.weekendStripHeight)
@@ -366,10 +373,52 @@ struct WorkshopView: View {
         .accessibilityIdentifier("weekendOrderStrip")
     }
 
+    /// Daily Christmas neighbor order strip (standard wage + 15 gingerbread, no wage ad).
+    private func festivalOrderStrip(_ order: CustomerOrder) -> some View {
+        let status = store.orderCardStatus(for: order)
+        let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+        let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
+        return Button {
+            performOrderTap(order, status: status)
+        } label: {
+            HStack(spacing: 7) {
+                Image("ui_event_christmas")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                Image(order.customer.avatarAssetName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 1))
+                Text(GameStrings.text("festival.christmas.orderBadge"))
+                    .font(.system(size: 11.5, weight: .black, design: .rounded))
+                    .foregroundStyle(berry)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                orderItems(order, maxSide: 22)
+                Spacer(minLength: 2)
+                orderStatusPill(status, wage: order.wage, readyColor: pine)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 0.992, green: 0.965, blue: 0.925), in: Capsule())
+            .overlay(Capsule().stroke(status == .incomplete ? pine : berry, lineWidth: 1.6))
+            .shadow(color: RoomTheme.ink.opacity(0.12), radius: 3, y: 2)
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .disabled(status == .saving)
+        .accessibilityLabel(Self.orderAccessibilityLabel(for: order, status: status, isWeekend: false, isFestival: true))
+        .accessibilityHint(Self.orderAccessibilityHint(for: status))
+        .accessibilityIdentifier("festivalOrderStrip")
+    }
+
     static func orderAccessibilityLabel(
         for order: CustomerOrder,
         status: OrderCardStatus,
-        isWeekend: Bool
+        isWeekend: Bool,
+        isFestival: Bool = false
     ) -> String {
         let itemSeparator = GameLocalization.shared.language == .english ? ", " : "、"
         let statusKey: String = switch status {
@@ -379,7 +428,9 @@ struct WorkshopView: View {
         case .retrySave: "order.a11y.status.retrySave"
         }
         var parts: [String] = []
-        if isWeekend {
+        if isFestival {
+            parts.append(GameStrings.text("festival.christmas.orderBadge"))
+        } else if isWeekend {
             parts.append(GameStrings.text("weekend.badge"))
         }
         parts.append(GameStrings.customerName(order.customer))

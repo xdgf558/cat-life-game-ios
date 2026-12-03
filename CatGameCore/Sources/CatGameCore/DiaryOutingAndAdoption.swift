@@ -174,7 +174,8 @@ public enum DiaryOuting {
         let treasure = pickSeasonTreasure(state, outing: outing, calendar: calendar, balance: balance) ?? regular
         let existing = state.home.treasures[treasure]
         let isNew = existing == nil
-        let count = treasureTimes(state, id: treasure) + 1
+        let prevCount = treasureTimes(state, id: treasure)
+        let count = prevCount < Int.max ? prevCount + 1 : Int.max
         state.home.treasures[treasure] = TreasureRecord(
             count: count,
             firstAt: existing?.firstAt ?? outing.returnAt,
@@ -265,7 +266,9 @@ public enum DiaryOuting {
         )
         state.home.outingsDay = day
         state.home.outingsToday = count + 1
-        state.home.outingsTotal += 1
+        if state.home.outingsTotal < Int.max {
+            state.home.outingsTotal += 1
+        }
         state.home.outing = outing
         DiaryHome.settleTrip(&state, trip: outing, until: min(now, outing.returnAt), depart: true, balance: balance)
         if now >= outing.returnAt {
@@ -349,8 +352,9 @@ public enum DiaryOuting {
         }.count
     }
 
+    /// Permanent + seasonal outing treasures collected (excludes festival-gifted treasures).
     public static func allTreasureCount(_ state: DiaryGameState) -> Int {
-        DiaryCatalog.allTreasures.filter { treasureTimes(state, id: $0.id) > 0 }.count
+        DiaryCatalog.carriedTreasures.filter { treasureTimes(state, id: $0.id) > 0 }.count
     }
 }
 

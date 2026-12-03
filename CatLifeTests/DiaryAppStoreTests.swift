@@ -51,7 +51,7 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(zhKeys, zhtKeys, "Traditional Chinese keys must match Simplified Chinese")
         XCTAssertEqual(zhKeys, enKeys, "English keys must match Simplified Chinese")
 
-        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 90)
+        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 92)
         for photoID in DiaryCatalog.allPhotoIDs {
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).title"], photoID)
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).caption"], photoID)
@@ -65,7 +65,7 @@ final class DiaryAppStoreTests: XCTestCase {
         for skin in DiaryCatalog.roomSkins {
             XCTAssertNotNil(GameStrings.chinese["skin.\(skin.id.rawValue)"], skin.id.rawValue)
         }
-        for treasure in DiaryCatalog.treasures {
+        for treasure in DiaryCatalog.allTreasures {
             XCTAssertNotNil(GameStrings.chinese["treasure.\(treasure.id.rawValue).name"], treasure.id.rawValue)
             XCTAssertNotNil(GameStrings.chinese["treasure.\(treasure.id.rawValue).first"], treasure.id.rawValue)
             XCTAssertNotNil(GameStrings.chinese["treasure.\(treasure.id.rawValue).repeat"], treasure.id.rawValue)
@@ -3417,6 +3417,204 @@ final class DiaryAppStoreTests: XCTestCase {
                 XCTAssertFalse(value?.isEmpty ?? true, "Empty localization key: \(key)")
             }
         }
+    }
+
+    func testChristmasFestivalStoreOrderDeliveryStation5CardPopupAndAssets() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var comps = DateComponents(year: 2026, month: 12, day: 22, hour: 12)
+        comps.calendar = utcCal
+        comps.timeZone = utcCal.timeZone
+        let dec22 = try XCTUnwrap(comps.date)
+        let clock = MutableTestClock(dec22)
+
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(dec22), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 5
+        let repo = FlakySaveRepository(initialState: initial)
+        let store = DiaryAppStore(
+            repository: repo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+
+        // 1. Festival active on Dec 22 with intro banner & daily festival order.
+        XCTAssertTrue(store.isFestivalActive)
+        XCTAssertTrue(store.shouldShowFestivalIntro)
+        let festOrder = try XCTUnwrap(store.displayedFestivalOrder)
+        XCTAssertEqual(festOrder.id, "x20261222")
+
+        // Opening festival sheet marks intro shown.
+        store.openFestivalSheet()
+        XCTAssertFalse(store.shouldShowFestivalIntro)
+        store.activeSheet = nil
+
+        // 2. Deliver festival daily order through save-before-commit pipeline: awards wage + 15 points and NEVER offers wage ad.
+        var seeded = store.state
+        for (idx, item) in festOrder.items.enumerated() {
+            seeded.board.cells[idx] = item
+        }
+        seeded.orders.completedTotal = 10 // past newbie guard
+        let repo2 = FlakySaveRepository(initialState: seeded)
+        let store2 = DiaryAppStore(
+            repository: repo2,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            mockAdsEnabled: true
+        )
+        try await bootstrapReady(store2)
+        let coinsBefore = store2.state.coins
+        store2.deliverOrder(festOrder.id)
+        try await waitUntil { !store2.isSaving && store2.pendingOrderDeliveries.isEmpty }
+        XCTAssertEqual(store2.state.coins, coinsBefore + festOrder.wage)
+        XCTAssertNil(store2.displayedFestivalOrder)
+        XCTAssertEqual(store2.state.festival?.points, 15)
+        XCTAssertNil(store2.activeAdOffer, "Festival order must never trigger wage bonus ad")
+
+        // 3. Claiming Station 5 queues photo_xmas_02 and pops festivalCardModal right after dismissing the photo!
+        var ready5 = store2.state
+        ready5.festival?.points = 120
+        ready5.festival?.claimed = [1, 2, 3, 4]
+        let repo3 = FlakySaveRepository(initialState: ready5)
+        let store3 = DiaryAppStore(
+            repository: repo3,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store3)
+        let claimRes = store3.claimFestivalStation(5)
+        guard case .claimed(.christmas, 5, _, _, true) = claimRes else {
+            return XCTFail("Expected station 5 claim to complete all")
+        }
+        XCTAssertEqual(store3.currentPhotoModalID, "photo_xmas_02")
+        XCTAssertNil(store3.festivalCardModal, "Card should wait until photo_xmas_02 is dismissed")
+        store3.dismissCurrentPhotoModal()
+        XCTAssertEqual(store3.festivalCardModal, .christmas, "Christmas card must appear after keeping photo_xmas_02")
+        store3.dismissFestivalCardModal()
+        XCTAssertNil(store3.festivalCardModal)
+
+        // 4. Festival decorate dock chip & Christmas particle override.
+        let festOnly = HomeView.resolveDecorateDockBar(ownedGroups: [.festival], selectedGroup: nil)
+        XCTAssertFalse(festOnly.showBar)
+        XCTAssertNil(festOnly.batchTheme)
+        let basicAndFest = HomeView.resolveDecorateDockBar(ownedGroups: [.basic, .festival], selectedGroup: .festival)
+        XCTAssertTrue(basicAndFest.showBar)
+        XCTAssertEqual(basicAndFest.activeGroup, .festival)
+        XCTAssertNil(basicAndFest.batchTheme)
+
+        XCTAssertEqual(SeasonParticleKind.resolve(season: .summer, light: .day, festivalActive: true), .xmas)
+        XCTAssertTrue(SeasonParticleKind.isXmasStar(2))
+        XCTAssertFalse(SeasonParticleKind.isXmasStar(0))
+
+        // 5. All 15 new Retina art assets load cleanly from bundle.
+        let expectedAssets = [
+            "cat_eat_1", "cat_eat_2",
+            "cat_junior_eat_1", "cat_junior_eat_2",
+            "cat_adult_eat_1", "cat_adult_eat_2",
+            "cat_xueqiu_eat_1", "cat_xueqiu_eat_2",
+            "furn_xmas_stocking", "furn_xmas_tree", "furn_xmas_giftbed",
+            "tr_xmas_mitten", "ui_event_christmas",
+            "photo_xmas_01", "photo_xmas_02",
+        ]
+        for name in expectedAssets {
+            XCTAssertNotNil(UIImage(named: name), "Missing bundled asset: \(name)")
+        }
+    }
+
+    func testCatEating2FrameAnd5ToyInteractionMathLockedStageAndReduceMotion() async throws {
+        // 1. Eating pose transitions: < 0.16 eat -> 4 chews alternating eat1/eat2 -> >= 0.82 happy.
+        XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.05), .eat)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.20), .eat1)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.28), .eat2)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.85), .happy)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, t: 0.50), .play)
+
+        // 2. Facing / side orientation: Xiaoju (x=0.48) right (+1), Xueqiu (x=0.74) left (-1) with flip.
+        XCTAssertEqual(CatInteractionMath.interactSide(spotX: 0.48), 1)
+        XCTAssertEqual(CatInteractionMath.interactSide(spotX: 0.74), -1)
+        XCTAssertTrue(CatInteractionMath.shouldFlip(kind: .eat, t: 0.40, side: -1))
+        XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .eat, t: 0.85, side: -1))
+        XCTAssertTrue(CatInteractionMath.shouldFlip(kind: .play, t: 0.90, side: -1))
+        XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .play, t: 0.50, side: 1))
+
+        // 3. Special food bowl pouring & scooping rules (PR #72).
+        XCTAssertEqual(CatInteractionMath.bowlPourItem(MergeItem(chain: .food, level: 3)), MergeItem(chain: .food, level: 2))
+        XCTAssertEqual(CatInteractionMath.bowlPourItem(MergeItem(chain: .food, level: 5)), MergeItem(chain: .food, level: 5))
+        XCTAssertTrue(CatInteractionMath.isBowlScoop(MergeItem(chain: .food, level: 4)))
+        XCTAssertFalse(CatInteractionMath.isBowlScoop(MergeItem(chain: .food, level: 3)))
+
+        // 4. All 5 toy play styles & finite motion values across timeline.
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .cloth, level: 3)), .ball)
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .cloth, level: 4)), .teaser)
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .cloth, level: 5)), .cuddle)
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .wood, level: 4)), .scratch)
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .wood, level: 5)), .scratch)
+        XCTAssertEqual(CatPlayStyle.of(MergeItem(chain: .garden, level: 3)), .garden)
+        for toy in [
+            MergeItem(chain: .cloth, level: 3),
+            MergeItem(chain: .cloth, level: 4),
+            MergeItem(chain: .cloth, level: 5),
+            MergeItem(chain: .wood, level: 5),
+            MergeItem(chain: .garden, level: 4),
+        ] {
+            for step in 0...10 {
+                let m = CatInteractionMath.bodyMotion(kind: .play, item: toy, t: Double(step) / 10.0, side: 1, catSize: 160)
+                XCTAssertTrue(m.dx.isFinite && m.dy.isFinite && m.scaleX.isFinite && m.scaleY.isFinite && m.rot.isFinite)
+            }
+        }
+
+        // 5. feedCat locks growth stage BEFORE level-up (Lv.3 kitten -> Lv.4 junior), playToy starts .play, and Reduce Motion falls back to happy pose.
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var noonComps = DateComponents()
+        noonComps.calendar = utcCal
+        noonComps.timeZone = utcCal.timeZone
+        noonComps.year = 2026
+        noonComps.month = 10
+        noonComps.day = 10
+        noonComps.hour = 12
+        let noon = try XCTUnwrap(noonComps.date)
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 3
+        initial.primaryCat.xp = DiaryBalance.default.cat.levelXP[3] - 1 // 1 XP away from Lv.4 junior!
+        initial.primaryCat.satiety = 50
+        // Pre-populate daily moment photos so visitHome() during bootstrap never grants random +5 XP before feedCat.
+        for photo in DiaryCatalog.catPhotos(for: .primary) {
+            if case .daily = photo.trigger {
+                initial.addPhoto(photo.id, now: DayClock.epochMs(noon))
+            }
+        }
+        initial.home.food = [MergeItem(chain: .food, level: 4), MergeItem(chain: .food, level: 3)]
+        initial.home.toys = [OwnedToy(item: MergeItem(chain: .cloth, level: 4), usesLeft: 3)]
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        XCTAssertEqual(store.state.primaryCat.level, 3, "Precondition: Xiaoju starts at Lv.3 kitten before feeding")
+        store.feedCat(at: 0)
+        XCTAssertEqual(store.state.primaryCat.level, 4, "Feeding should level up Xiaoju to Lv.4 junior")
+        XCTAssertEqual(store.xiaojuInteraction?.kind, .eat)
+        XCTAssertEqual(store.xiaojuInteraction?.lockedStage, .kitten, "Locked stage must stay kitten for duration of active eat animation")
+
+        // Playing a toy switches interaction cleanly to .play with current (.junior) locked stage.
+        store.playWithToy(at: 0)
+        XCTAssertEqual(store.xiaojuInteraction?.kind, .play)
+        XCTAssertEqual(store.xiaojuInteraction?.lockedStage, .junior)
+
+        // Reduce Motion disables continuous interaction animation and falls back cleanly to happy pose.
+        store.setReduceMotion(true)
+        XCTAssertNil(store.xiaojuInteraction)
+        store.feedCat(at: 0)
+        XCTAssertNil(store.xiaojuInteraction)
+        XCTAssertEqual(store.displayedPose(for: .primary), .happy)
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {

@@ -121,10 +121,31 @@ public enum CatGrowthStage: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum FestivalID: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
+    case christmas
+
+    public var id: String { rawValue }
+}
+
 public enum FurnitureTheme: String, Codable, CaseIterable, Sendable {
     case basic
     case winter
     case spring
+}
+
+public enum FurnitureGroup: String, Codable, CaseIterable, Hashable, Sendable {
+    case basic
+    case winter
+    case spring
+    case festival
+
+    public var batchTheme: FurnitureTheme? {
+        switch self {
+        case .winter: .winter
+        case .spring: .spring
+        case .basic, .festival: nil
+        }
+    }
 }
 
 public enum FurnitureLayer: String, Codable, Hashable, Sendable {
@@ -168,6 +189,10 @@ public enum FurnitureID: String, Codable, CaseIterable, Hashable, Sendable {
     case springTeaTable = "spring_tea_table"
     case springCloudPillow = "spring_cloud_pillow"
     case springCurtain = "spring_curtain"
+    // Festival limited furniture (3)
+    case xmasStocking = "xmas_stocking"
+    case xmasTree = "xmas_tree"
+    case xmasGiftbed = "xmas_giftbed"
 
     public var assetName: String { "furn_\(rawValue)" }
 }
@@ -240,6 +265,8 @@ public enum TreasureID: String, Codable, CaseIterable, Hashable, Sendable {
     case wiBell = "tr_wi_bell"
     case wiWool = "tr_wi_wool"
     case wiCitrus = "tr_wi_citrus"
+    // Festival limited treasures (1)
+    case xmasMitten = "tr_xmas_mitten"
 
     public var assetName: String { rawValue }
 }
@@ -361,7 +388,7 @@ public enum DayClock {
         )
     }
 
-    private static func utcDate(fromDayKey key: Int) -> Date? {
+    static func utcDate(fromDayKey key: Int) -> Date? {
         guard isValidDayKey(key) else { return nil }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current

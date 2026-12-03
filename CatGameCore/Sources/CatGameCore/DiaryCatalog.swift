@@ -3,10 +3,11 @@ import Foundation
 public struct FurnitureDef: Equatable, Sendable {
     public let id: FurnitureID
     public let room: RoomID
-    /// `nil` for customer-gifted furniture not sold in the shop.
+    /// `nil` for customer-gifted or festival furniture not sold in the shop.
     public let price: Int?
     public let theme: FurnitureTheme
     public let xueqiuLevel: Int?
+    public let festival: FestivalID?
     public let defaultX: Double
     public let defaultBottom: Double
     public let layer: FurnitureLayer
@@ -17,6 +18,7 @@ public struct FurnitureDef: Equatable, Sendable {
         price: Int?,
         theme: FurnitureTheme = .basic,
         xueqiuLevel: Int? = nil,
+        festival: FestivalID? = nil,
         defaultX: Double,
         defaultBottom: Double,
         layer: FurnitureLayer
@@ -26,6 +28,7 @@ public struct FurnitureDef: Equatable, Sendable {
         self.price = price
         self.theme = theme
         self.xueqiuLevel = xueqiuLevel
+        self.festival = festival
         self.defaultX = defaultX
         self.defaultBottom = defaultBottom
         self.layer = layer
@@ -45,16 +48,35 @@ public struct RoomSkinDef: Equatable, Identifiable, Sendable {
 public struct TreasureDef: Equatable, Identifiable, Sendable {
     public let id: TreasureID
     public let rarity: TreasureRarity
-    /// Preferred outing spot (`nil` for legend-tier or seasonal treasures).
+    /// Preferred outing spot (`nil` for legend-tier, seasonal, or festival treasures).
     public let spot: OutingSpot?
     /// Non-nil for seasonal treasures that only drop during their matching season.
     public let season: Season?
+    /// Non-nil for festival-limited treasures awarded via festival stations (never dropped on outings).
+    public let festival: FestivalID?
 
-    public init(id: TreasureID, rarity: TreasureRarity, spot: OutingSpot?, season: Season? = nil) {
+    public init(
+        id: TreasureID,
+        rarity: TreasureRarity,
+        spot: OutingSpot?,
+        season: Season? = nil,
+        festival: FestivalID? = nil
+    ) {
         self.id = id
         self.rarity = rarity
         self.spot = spot
         self.season = season
+        self.festival = festival
+    }
+}
+
+public struct FestivalPhotoDef: Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let festival: FestivalID
+
+    public init(id: String, festival: FestivalID) {
+        self.id = id
+        self.festival = festival
     }
 }
 
@@ -274,6 +296,10 @@ public enum DiaryCatalog {
         .init(id: .springTeaTable, room: .livingroom, price: 720, theme: .spring, defaultX: 0.86, defaultBottom: 0.77, layer: .floor),
         .init(id: .springCloudPillow, room: .bedroom, price: 650, theme: .spring, defaultX: 0.40, defaultBottom: 0.80, layer: .floor),
         .init(id: .springCurtain, room: .bedroom, price: 780, theme: .spring, defaultX: 0.72, defaultBottom: 0.26, layer: .wall),
+        // Christmas festival limited furniture (3, claimed from stations 1/3/5)
+        .init(id: .xmasStocking, room: .livingroom, price: nil, festival: .christmas, defaultX: 0.71, defaultBottom: 0.41, layer: .wall),
+        .init(id: .xmasTree, room: .livingroom, price: nil, festival: .christmas, defaultX: 0.58, defaultBottom: 0.64, layer: .floor),
+        .init(id: .xmasGiftbed, room: .bedroom, price: nil, festival: .christmas, defaultX: 0.50, defaultBottom: 0.82, layer: .floor),
     ]
 
     private static let furnitureMap: [FurnitureID: FurnitureDef] = Dictionary(
@@ -296,8 +322,9 @@ public enum DiaryCatalog {
         furniture.filter { $0.price != nil && $0.theme != .basic }
     }
 
+    /// Customer-gifted furniture only (excludes festival furniture which also has `price == nil`).
     public static var giftFurnitureIDs: [FurnitureID] {
-        furniture.filter { $0.price == nil }.map(\.id)
+        furniture.filter { $0.price == nil && $0.festival == nil }.map(\.id)
     }
 
     /// Permanent 18 outing treasures (counts toward the regular "X / 18" treasure box progress).
@@ -338,7 +365,15 @@ public enum DiaryCatalog {
         .init(id: .wiCitrus, rarity: .common, spot: nil, season: .winter),
     ]
 
-    public static let allTreasures: [TreasureDef] = treasures + seasonTreasures
+    /// Festival-limited treasures (never dropped on outings; excluded from permanent 18 / seasonal 12 counts).
+    public static let festivalTreasures: [TreasureDef] = [
+        .init(id: .xmasMitten, rarity: .rare, spot: nil, festival: .christmas),
+    ]
+
+    /// Outing-carried treasures only (permanent 18 + seasonal 12).
+    public static let carriedTreasures: [TreasureDef] = treasures + seasonTreasures
+
+    public static let allTreasures: [TreasureDef] = treasures + seasonTreasures + festivalTreasures
 
     public static func seasonTreasures(for season: Season) -> [TreasureDef] {
         seasonTreasures.filter { $0.season == season }
@@ -462,8 +497,14 @@ public enum DiaryCatalog {
         .init(id: "photo_dream_06", tier: .dream, req: .init(asleep: true, happy: true, allOthers: true)),
     ]
 
+    /// Festival-limited photos (excluded from core 36 progress & Treasure Album unlock threshold).
+    public static let festivalPhotos: [FestivalPhotoDef] = [
+        .init(id: "photo_xmas_01", festival: .christmas),
+        .init(id: "photo_xmas_02", festival: .christmas),
+    ]
+
     public static var allPhotoIDs: [String] {
-        photos.map(\.id) + extraPhotos.map(\.id) + albumPhotos.map(\.id)
+        photos.map(\.id) + extraPhotos.map(\.id) + albumPhotos.map(\.id) + festivalPhotos.map(\.id)
     }
 
     private static let photoMap: [String: PhotoDef] = Dictionary(
@@ -474,12 +515,24 @@ public enum DiaryCatalog {
         uniqueKeysWithValues: albumPhotos.map { ($0.id, $0) }
     )
 
+    private static let festivalPhotoMap: [String: FestivalPhotoDef] = Dictionary(
+        uniqueKeysWithValues: festivalPhotos.map { ($0.id, $0) }
+    )
+
     public static func photoDef(_ id: String) -> PhotoDef? {
         photoMap[id]
     }
 
     public static func albumPhotoDef(_ id: String) -> AlbumPhotoDef? {
         albumPhotoMap[id]
+    }
+
+    public static func festivalPhotoDef(_ id: String) -> FestivalPhotoDef? {
+        festivalPhotoMap[id]
+    }
+
+    public static func isFestivalPhoto(_ id: String) -> Bool {
+        festivalPhotoMap[id] != nil
     }
 
     public static func isExtraPhoto(_ id: String) -> Bool {

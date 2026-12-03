@@ -379,7 +379,7 @@ public enum DiaryOrders {
         return .delivered(order: order, wage: order.wage, gift: gift, story: story)
     }
 
-    private static func advanceCustomer(
+    static func advanceCustomer(
         _ state: inout DiaryGameState,
         customer: CustomerID,
         balance: DiaryBalance
