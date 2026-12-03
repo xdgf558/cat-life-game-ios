@@ -476,6 +476,27 @@ struct CatRenameSheetView: View {
     }
 }
 
+enum CatRenameDraftResolution {
+    struct Outcome: Equatable {
+        let nextDraft: String
+        let shouldDismiss: Bool
+    }
+
+    static func resolveAfterSave(
+        submitted: String,
+        currentDraft: String,
+        selectedCat: CatID,
+        targetCat: CatID,
+        persistedName: String?,
+        saved: Bool,
+        dismissOnSave: Bool
+    ) -> Outcome {
+        let draftUnchanged = (selectedCat == targetCat && currentDraft == submitted)
+        let nextDraft = draftUnchanged ? (persistedName ?? "") : currentDraft
+        return Outcome(nextDraft: nextDraft, shouldDismiss: saved && dismissOnSave && draftUnchanged)
+    }
+}
+
 struct CatNamesEditorContent: View {
     @Bindable var store: DiaryAppStore
     let initialCat: CatID
@@ -516,11 +537,11 @@ struct CatNamesEditorContent: View {
     }
 
     private var needsSaveRetry: Bool {
-        store.saveError != nil && normalizedDraft == currentCustomName
+        store.hasUnpersistedCatName(for: selectedCat) && normalizedDraft == currentCustomName && store.saveError != nil
     }
 
     private var canSave: Bool {
-        !isSavingName && (normalizedDraft != currentCustomName || store.saveError != nil)
+        !isSavingName && (normalizedDraft != currentCustomName || store.hasUnpersistedCatName(for: selectedCat))
     }
 
     private var saveButtonTitle: String {
@@ -615,7 +636,7 @@ struct CatNamesEditorContent: View {
                         }
                         .buttonStyle(SoftPaperButtonStyle())
                         .frame(maxWidth: .infinity)
-                        .disabled(isSavingName || (currentCustomName == nil && draftName.isEmpty && store.saveError == nil))
+                        .disabled(isSavingName || (currentCustomName == nil && draftName.isEmpty && !store.hasUnpersistedCatName(for: selectedCat)))
                         .accessibilityIdentifier("catRenameResetButton")
 
                         Button(saveButtonTitle) {
@@ -709,19 +730,27 @@ struct CatNamesEditorContent: View {
         guard !isSavingName else { return }
         let targetCat = selectedCat
         let submitted = draftName
+        let normalizedTarget = DiaryCatState.normalizeCustomName(submitted)
         isSavingName = true
         Task {
             let saved = await store.saveCatRename(targetCat, to: submitted)
             isSavingName = false
-            if selectedCat == targetCat {
-                draftName = store.state.cats[targetCat]?.customName ?? ""
-            }
-            if saved {
-                if dismissOnSave {
-                    onDismiss?()
-                } else if let toast = store.notices.toast {
-                    showInlineNotice(toast)
-                }
+            let outcome = CatRenameDraftResolution.resolveAfterSave(
+                submitted: submitted,
+                currentDraft: draftName,
+                selectedCat: selectedCat,
+                targetCat: targetCat,
+                persistedName: store.state.cats[targetCat]?.customName,
+                saved: saved,
+                dismissOnSave: dismissOnSave
+            )
+            draftName = outcome.nextDraft
+            if outcome.shouldDismiss {
+                onDismiss?()
+            } else if saved {
+                let notice = normalizedTarget.map { GameStrings.format("catRename.savedNotice", $0) }
+                    ?? GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(targetCat))
+                showInlineNotice(notice)
             } else {
                 showInlineNotice(store.saveError ?? GameStrings.text("save.writeFailed"))
             }
@@ -732,19 +761,25 @@ struct CatNamesEditorContent: View {
         guard !isSavingName else { return }
         let targetCat = selectedCat
         draftName = ""
+        let submitted = ""
         isSavingName = true
         Task {
             let saved = await store.saveCatRename(targetCat, to: nil)
             isSavingName = false
-            if selectedCat == targetCat {
-                draftName = store.state.cats[targetCat]?.customName ?? ""
-            }
-            if saved {
-                if dismissOnSave {
-                    onDismiss?()
-                } else if let toast = store.notices.toast {
-                    showInlineNotice(toast)
-                }
+            let outcome = CatRenameDraftResolution.resolveAfterSave(
+                submitted: submitted,
+                currentDraft: draftName,
+                selectedCat: selectedCat,
+                targetCat: targetCat,
+                persistedName: store.state.cats[targetCat]?.customName,
+                saved: saved,
+                dismissOnSave: dismissOnSave
+            )
+            draftName = outcome.nextDraft
+            if outcome.shouldDismiss {
+                onDismiss?()
+            } else if saved {
+                showInlineNotice(GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(targetCat)))
             } else {
                 showInlineNotice(store.saveError ?? GameStrings.text("save.writeFailed"))
             }

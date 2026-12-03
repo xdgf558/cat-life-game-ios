@@ -3604,7 +3604,11 @@ final class DiaryAppStoreTests: XCTestCase {
         initial.settings.language = .simplifiedChinese
         initial.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs)
 
-        let flakyRepo = FlakySaveRepository(initialState: initial)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskBacking = DiarySaveRepository(directory: dir)
+        try await diskBacking.save(initial, now: baseDate)
+        let flakyRepo = GatedDiskSaveRepository(backing: diskBacking)
         let store = DiaryAppStore(
             repository: flakyRepo,
             adService: MockRewardedAdService(),
@@ -3644,6 +3648,125 @@ final class DiaryAppStoreTests: XCTestCase {
             GameStrings.format("festival.card.christmas.duo", 12),
             "和你在一起的第 12 天。家里从100%@%d%s一只猫，变成了100%@%d%s和50%雪球一起等你回家。谢谢你给了我们这么暖的家。"
         )
+    }
+
+    func testCatRenamePersistenceIsIsolatedFromConcurrentSavesResetAndPreservesInFlightDraftEdits() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskBacking = DiarySaveRepository(directory: dir)
+        try await diskBacking.save(initial, now: baseDate)
+        let flakyRepo = GatedDiskSaveRepository(backing: diskBacking)
+        let store = DiaryAppStore(
+            repository: flakyRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        // Case 1a (P2): Rename persists on save #1, while a concurrent follow-up save (#2 from petCat) fails.
+        // `saveCatRename` must still resolve `true` and emit the rename notice because the rename itself hit disk.
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let renameTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "焦糖")
+        }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        // Queue a follow-up unrelated save while save #1 is in flight.
+        store.petCat(.primary)
+        // Release save #1 (contains "焦糖") while keeping save #2 paused.
+        await flakyRepo.releaseWaitingAndStayPaused()
+        let renameSucceeded = await renameTask.value
+        XCTAssertTrue(renameSucceeded, "Persisted rename must report true even if a follow-up unrelated save fails")
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertTrue(store.notices.toast?.contains(GameStrings.format("catRename.savedNotice", "焦糖")) == true)
+
+        // Now fail the follow-up save #2 and verify an unrelated saveError does NOT falsely fail a no-op rename check.
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        await flakyRepo.setFailuresRemaining(1)
+        await flakyRepo.setPaused(false)
+        try await waitUntil { !store.isSaving }
+        XCTAssertNotNil(store.saveError)
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+        let alreadyPersisted = await store.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(alreadyPersisted)
+
+        // Case 1b (P2): An older in-flight save (without the rename) succeeds, then the rename's own write fails ->
+        // `saveCatRename` must return `false`, keep `hasUnpersistedCatName == true`, and NOT emit a success notice.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        store.retrySaveNow() // starts save #1 containing "焦糖" (NOT "团子")
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        let failedRenameTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "团子")
+        }
+        // Let save #1 succeed (still "焦糖"), keep save #2 ("团子") paused then fail it.
+        await flakyRepo.releaseWaitingAndStayPaused()
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        await flakyRepo.setFailuresRemaining(1)
+        await flakyRepo.setPaused(false)
+        let failedRenameResult = await failedRenameTask.value
+        XCTAssertFalse(failedRenameResult, "Rename whose own snapshot failed to persist must return false")
+        XCTAssertTrue(store.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertNil(store.notices.toast, "Failed rename must not emit a success notice")
+
+        // Case 2 (P2): resetProgress() during an in-flight rename must resolve the old rename as `false`,
+        // even when resetProgress()'s own write succeeds with saveError == nil.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let resetInterruptedTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "布丁")
+        }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        store.resetProgress()
+        await flakyRepo.setPaused(false)
+        let interruptedResult = await resetInterruptedTask.value
+        XCTAssertFalse(interruptedResult, "Rename wiped by resetProgress() must not report success")
+        try await waitUntil { !store.isSaving }
+        XCTAssertNil(store.state.primaryCat.customName)
+        XCTAssertEqual(store.notices.toast, GameStrings.text("settings.resetDone"))
+
+        // Case 3 (P3): Continuing to type while a rename is saving must NOT overwrite the newer draft or auto-dismiss.
+        let keptTyping = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "焦糖",
+            currentDraft: "焦糖布丁",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true
+        )
+        XCTAssertEqual(keptTyping.nextDraft, "焦糖布丁")
+        XCTAssertFalse(keptTyping.shouldDismiss)
+
+        let unchanged = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "  焦糖  ",
+            currentDraft: "  焦糖  ",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true
+        )
+        XCTAssertEqual(unchanged.nextDraft, "焦糖")
+        XCTAssertTrue(unchanged.shouldDismiss)
     }
 
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
