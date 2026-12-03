@@ -357,7 +357,8 @@ final class DiaryAppStore {
     #if DEBUG
     private(set) var playingMockAdSlot: AdSlot?
     #endif
-    private(set) var offlineNoteID: String?
+    private var storedOfflineNote: (id: String, dayKey: Int)?
+    @ObservationIgnored private var maxSeenDayKeyForOfflineNote: Int = .min
     private(set) var showingOfflineNote = false
     private(set) var catBubbleKey: String?
     private(set) var xueqiuBubbleKey: String?
@@ -455,7 +456,7 @@ final class DiaryAppStore {
     @ObservationIgnored private let adService: any RewardedAdService
     @ObservationIgnored private let repository: any GameSaveRepository
     @ObservationIgnored private let clock: @Sendable () -> Date
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored let calendar: Calendar
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let saveRetryDelays: [Duration]
     @ObservationIgnored private var engine: DiaryGameEngine
@@ -870,6 +871,18 @@ final class DiaryAppStore {
     var energyStatus: (current: Int, msToNext: Int64) { DiaryEnergy.view(state, now: nowMs, balance: engine.balance) }
     var daysTogether: Int { DayClock.daysTogether(createdAt: state.createdAt, now: nowMs, calendar: calendar) }
     var photoProgress: (got: Int, total: Int) { DiaryHome.photoProgress(state) }
+    var offlineNoteID: String? {
+        guard let storedOfflineNote else { return nil }
+        let today = DayClock.dayKey(for: nowMs, calendar: calendar)
+        maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, today)
+        guard today == storedOfflineNote.dayKey,
+              maxSeenDayKeyForOfflineNote == storedOfflineNote.dayKey
+        else {
+            return nil
+        }
+        return storedOfflineNote.id
+    }
+    var homeShareTitle: String { GameStrings.offlineNoteShareTitle(offlineNoteID) }
     var currentMusicTrack: GameMusicTrack { activeScreen == .home ? homeTrack : workshopTrack }
 
     var displayedCatPose: CatHomePose { displayedPose(for: .primary) }
@@ -994,10 +1007,6 @@ final class DiaryAppStore {
         if state.tutorialStep == .finish && !photoQueue.contains(DiaryCatalog.tutorialPhotoID) {
             photoQueue.insert(DiaryCatalog.tutorialPhotoID, at: 0)
         }
-        if let note = visit.value.offlineNoteID {
-            offlineNoteID = note
-            showingOfflineNote = true
-        }
         reconcileAudio()
         if adsEnabled {
             adService.startIfNeeded()
@@ -1079,10 +1088,6 @@ final class DiaryAppStore {
                     }
                     if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
                 }
-                if let note = visit.value.offlineNoteID {
-                    offlineNoteID = note
-                    showingOfflineNote = true
-                }
                 checkDayMilestoneIfNeeded()
             }
             if adsEnabled {
@@ -1118,10 +1123,6 @@ final class DiaryAppStore {
                 arriveXiaoju(mode: returnedFromOuting ? .room : .enter)
             }
             if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
-            if let note = visit.value.offlineNoteID {
-                offlineNoteID = note
-                showingOfflineNote = true
-            }
             checkDayMilestoneIfNeeded()
         }
         reconcileAudio()
@@ -2178,7 +2179,8 @@ final class DiaryAppStore {
         failAllPendingCatRenameContinuations(dropEntries: true)
         festivalCardModal = nil
         activeAdOffer = nil
-        offlineNoteID = nil
+        storedOfflineNote = nil
+        maxSeenDayKeyForOfflineNote = .min
         showingOfflineNote = false
         isDecorating = false
         selectedCatID = .primary
@@ -2261,6 +2263,10 @@ final class DiaryAppStore {
         let nextState = engine.state
         let dayRolled = nextState.dayKey != previousDayKey
             || events.contains(where: { if case .dayStarted = $0 { return true } else { return false } })
+        if dayRolled {
+            storedOfflineNote = nil
+            showingOfflineNote = false
+        }
         if dayRolled,
            let previousWish,
            !previousWish.completed,
@@ -2317,6 +2323,13 @@ final class DiaryAppStore {
                 }
             case .wishCompleted(_, _, let bonusXP):
                 notices.show(GameStrings.format("wish.completedNotice", bonusXP))
+            case .homeVisited(let noteID):
+                if let noteID, !state.tutorialActive {
+                    let today = DayClock.dayKey(for: nowMs, calendar: calendar)
+                    storedOfflineNote = (id: noteID, dayKey: today)
+                    maxSeenDayKeyForOfflineNote = today
+                    showingOfflineNote = true
+                }
             default:
                 break
             }
@@ -3715,6 +3728,7 @@ extension DiaryAppStore {
         xq.satiety = 90
         xq.mood = 90
         initial.cats[.xueqiu] = xq
+        initial.addPhoto("photo_daily_01", now: nowMs)
         initial.addPhoto("photo_xq_01", now: nowMs)
         initial.coins = 500
         initial.home.food = [MergeItem(chain: .food, level: 3)]

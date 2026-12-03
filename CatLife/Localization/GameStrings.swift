@@ -18,13 +18,20 @@ final class GameLocalization {
 
 @MainActor
 enum GameStrings {
-    private static func rawText(_ key: String) -> String {
-        let dictionary: [String: String]
+    private static func activeDictionary() -> [String: String] {
         switch GameLocalization.shared.language {
-        case .simplifiedChinese: dictionary = chinese
-        case .traditionalChinese: dictionary = traditionalChinese
-        case .english: dictionary = english
+        case .simplifiedChinese: chinese
+        case .traditionalChinese: traditionalChinese
+        case .english: english
         }
+    }
+
+    private static func hasKey(_ key: String) -> Bool {
+        activeDictionary()[key] != nil || chinese[key] != nil
+    }
+
+    private static func rawText(_ key: String) -> String {
+        let dictionary = activeDictionary()
         return dictionary[key] ?? chinese[key] ?? key
     }
 
@@ -153,6 +160,73 @@ enum GameStrings {
 
     static func photoCaption(_ id: String) -> String {
         text("photo.\(id).caption")
+    }
+
+    static func photoRevealSubtitle(_ id: String) -> String {
+        if let album = DiaryCatalog.albumPhotoDef(id) {
+            switch album.tier {
+            case .dream: return text("diary.dreamRevealSubtitle")
+            case .season: return text("diary.rareRevealSubtitle")
+            case .cozy: return text("diary.albumRevealSubtitle")
+            }
+        }
+        if DiaryShareContent.isRarePhoto(id: id) {
+            return text("diary.rareRevealSubtitle")
+        }
+        if DiaryCatalog.isExtraPhoto(id) {
+            return text("diary.extraRevealSubtitle")
+        }
+        if DiaryCatalog.isFestivalPhoto(id) {
+            return text("diary.festivalRevealSubtitle")
+        }
+        return text("diary.newPageSubtitle")
+    }
+
+    static func photoShareTitle(_ id: String) -> String {
+        let title = photoTitle(id)
+        if DiaryShareContent.isRarePhoto(id: id) {
+            let cat = DiaryCatalog.photoDef(id)?.cat ?? .xiaoju
+            return format("share.photoTitleRare", catName(cat), title)
+        }
+        if let album = DiaryCatalog.albumPhotoDef(id) {
+            let tierTag = "\(album.tier.stars) \(albumTierName(album.tier))"
+            return format("share.photoTitleAlbum", catName(.xiaoju), title, tierTag)
+        }
+        if let fest = DiaryCatalog.festivalPhotoDef(id) {
+            return format("share.photoTitleFestival", catName(.xiaoju), title, festivalLimitedTag(fest.festival))
+        }
+        if let def = DiaryCatalog.photoDef(id) {
+            if def.category == .duo {
+                return format("share.photoTitleDuo", catName(.xueqiu), catName(.xiaoju), title)
+            }
+            return format("share.photoTitleNormal", catName(def.cat), title)
+        }
+        return format("share.photoTitleNormal", catName(.xiaoju), title)
+    }
+
+    static func defaultHomeShareTitle() -> String {
+        text("share.homeDefaultTitle")
+    }
+
+    static func offlineNoteShareTitle(_ noteKey: String?) -> String {
+        guard let noteKey, !noteKey.isEmpty, hasKey(noteKey) else {
+            return defaultHomeShareTitle()
+        }
+        let lang = GameLocalization.shared.language
+        // Convert 2nd-person -> 1st-person BEFORE personalizing cat names so nicknames containing "你" / "You" stay untouched.
+        let firstPersonRaw = DiaryShareContent.noteFirstPersonBody(rawText(noteKey), language: lang)
+        let personalizedBody = applyCustomCatNames(
+            firstPersonRaw,
+            xiaoju: GameLocalization.shared.customCatNames[.xiaoju],
+            xueqiu: GameLocalization.shared.customCatNames[.xueqiu],
+            defaultXiaoju: defaultCatName(.xiaoju),
+            defaultXueqiu: defaultCatName(.xueqiu)
+        )
+        return DiaryShareContent.noteShareTitle(
+            noteBody: personalizedBody,
+            catName: catName(.xiaoju),
+            language: lang
+        )
     }
 
     static func albumPhotoHint(_ id: String) -> String {

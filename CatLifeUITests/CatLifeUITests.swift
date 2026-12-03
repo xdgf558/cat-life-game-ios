@@ -77,6 +77,7 @@ final class CatLifeUITests: XCTestCase {
 
         let keepPhoto = app.buttons["photoKeepButton"]
         for _ in 0..<3 where keepPhoto.waitForExistence(timeout: 0.8) {
+            XCTAssertTrue(app.buttons["photoShareButton"].exists, "Photo reveal modal must display Share button alongside Keep")
             keepPhoto.tap()
         }
 
@@ -120,6 +121,11 @@ final class CatLifeUITests: XCTestCase {
         let diaryDone = app.buttons["diaryDoneButton"]
         XCTAssertTrue(diaryDone.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["diaryRenameCatButton"].exists)
+        let rareBadge = app.descendants(matching: .any)["diaryRareGridBadge_photo_daily_01"]
+        for _ in 0..<3 where !rareBadge.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(rareBadge.waitForExistence(timeout: 2), "Unlocked rare photo must display ✦ badge in Diary grid")
         diaryDone.tap()
         XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8))
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))

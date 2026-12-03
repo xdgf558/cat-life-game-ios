@@ -1127,4 +1127,70 @@ final class DiaryM2SystemsTests: XCTestCase {
         let noteWithTree = DiaryHome.pickOfflineNoteID(noteState, now: tDec20, rng: &lowRng2, calendar: utcCal)
         XCTAssertEqual(noteWithTree, "festival.christmas.note.01")
     }
+
+    func testShareContentRarePhotosAndFirstPersonNoteConversion() {
+        // 1. Core 36 photos: exact 5 rare conditional daily moments, remaining 31 non-rare.
+        let coreRareIDs = DiaryCatalog.photos.filter(DiaryShareContent.isRarePhoto).map(\.id)
+        XCTAssertEqual(
+            coreRareIDs,
+            ["photo_daily_01", "photo_daily_02", "photo_daily_03", "photo_daily_07", "photo_daily_10"]
+        )
+        XCTAssertEqual(DiaryCatalog.photos.filter { !DiaryShareContent.isRarePhoto($0) }.count, 31)
+
+        // Xueqiu conditional daily photos (rain & night) are rare; duo, album, and festival photos are not marked via isRarePhoto.
+        let extraRareIDs = DiaryCatalog.extraPhotos.filter(DiaryShareContent.isRarePhoto).map(\.id)
+        XCTAssertEqual(extraRareIDs, ["photo_xq_11", "photo_xq_12"])
+        for id in coreRareIDs + extraRareIDs {
+            XCTAssertTrue(DiaryShareContent.isRarePhoto(id: id))
+        }
+        XCTAssertFalse(DiaryShareContent.isRarePhoto(id: "photo_toy_01"))
+        XCTAssertFalse(DiaryShareContent.isRarePhoto(id: "photo_daily_04"))
+        XCTAssertFalse(DiaryShareContent.isRarePhoto(id: "photo_duo_01"))
+        XCTAssertFalse(DiaryShareContent.isRarePhoto(id: "photo_album_01"))
+        XCTAssertFalse(DiaryShareContent.isRarePhoto(id: "photo_xmas_01"))
+
+        // 2. First-person conversion across ZH / ZHT / EN, including Christmas leading-"今天" and "阿健托它带话" edge cases.
+        let zhSlipper = DiaryShareContent.noteFirstPersonBody("把你的拖鞋推到了沙发底下", language: .simplifiedChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhSlipper, catName: "小橘", language: .simplifiedChinese),
+            "我家小橘今天把我的拖鞋推到了沙发底下"
+        )
+
+        let zhXmas05 = DiaryShareContent.noteFirstPersonBody("今天没有捣乱，只是安安静静趴在门垫上等你回来", language: .simplifiedChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhXmas05, catName: "橘座", language: .simplifiedChinese),
+            "我家橘座今天没有捣乱，只是安安静静趴在门垫上等我回来"
+        )
+
+        let zhtXmas03 = DiaryShareContent.noteFirstPersonBody("阿健托牠帶話：天冷了，小工坊的爐子一直燒著，路過進來暖暖手", language: .traditionalChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhtXmas03, catName: "小橘", language: .traditionalChinese),
+            "我家小橘今天幫阿健帶話：天冷了，小工坊的爐子一直燒著，路過進來暖暖手"
+        )
+
+        let enSlipper = DiaryShareContent.noteFirstPersonBody("Pushed your slipper all the way under the sofa", language: .english)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: enSlipper, catName: "Marmalade", language: .english),
+            "Today Marmalade pushed my slipper all the way under the sofa"
+        )
+
+        let enXmas05 = DiaryShareContent.noteFirstPersonBody(
+            "No mischief today—just curled quietly on the doormat waiting for you to come home",
+            language: .english
+        )
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: enXmas05, catName: "Mochi", language: .english),
+            "Today Mochi caused no mischief—just curled quietly on the doormat waiting for me to come home"
+        )
+
+        // 3. Custom cat names containing "你", "You", or "%" remain untouched when wrapped into noteShareTitle.
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhSlipper, catName: "小你%@", language: .simplifiedChinese),
+            "我家小你%@今天把我的拖鞋推到了沙发底下"
+        )
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: enSlipper, catName: "You%d", language: .english),
+            "Today You%d pushed my slipper all the way under the sofa"
+        )
+    }
 }

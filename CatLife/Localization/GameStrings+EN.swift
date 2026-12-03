@@ -959,5 +959,21 @@ extension GameStrings {
         "catRename.tapHint": "Tap to rename your cat",
         "catRename.switchOrRenameHint": "Tap to switch cats, or long-press to rename",
         "catRename.editButton": "Rename",
+
+        // MARK: - v1.2.0 M2 Share Content Upgrades (PR A)
+        "common.share": "Share",
+        "diary.rareSparkleBadge": "✦ Rare Moment",
+        "diary.rareRevealSubtitle": "Few ever catch a moment like this",
+        "diary.dreamRevealSubtitle": "Marmalade had the sweetest dream",
+        "diary.albumRevealSubtitle": "A new page in the Treasure Album",
+        "diary.extraRevealSubtitle": "A new Snowball & Marmalade memory",
+        "diary.festivalRevealSubtitle": "A limited holiday page",
+        "diary.newPageSubtitle": "A new page in the diary",
+        "share.homeDefaultTitle": "Come see what my Marmalade was up to today",
+        "share.photoTitleNormal": "%@'s Diary: %@",
+        "share.photoTitleRare": "%@'s Diary: %@ (Rare Moment)",
+        "share.photoTitleDuo": "%@ & %@: %@",
+        "share.photoTitleAlbum": "%@'s Treasure Album: %@ (%@)",
+        "share.photoTitleFestival": "%@'s Diary: %@ (%@)",
     ]
 }

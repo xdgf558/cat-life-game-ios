@@ -429,41 +429,70 @@ struct MockAdPlaybackOverlayView: View {
 struct PhotoRevealOverlayView: View {
     let photoID: String
     let capturedAt: Int64?
+    let createdAt: Int64
+    let calendar: Calendar
     let onKeep: () -> Void
 
+    private static let rareGold = Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255)
+
     var body: some View {
+        let isRare = DiaryShareContent.isRarePhoto(id: photoID)
+        let albumTier = DiaryCatalog.albumPhotoDef(photoID)?.tier
+        let festivalPhoto = DiaryCatalog.festivalPhotoDef(photoID)
+        let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+        let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
+
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 Text(GameStrings.text("diary.newPhotoTitle"))
                     .font(.system(size: 19, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
 
-                let festivalPhoto = DiaryCatalog.festivalPhotoDef(photoID)
-                let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
-                let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
                 ZStack(alignment: .top) {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 10) {
                         Image(photoID)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxHeight: 230)
+                            .frame(maxHeight: 220)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                        HStack(spacing: 8) {
-                            Text(GameStrings.photoTitle(photoID))
-                                .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                .foregroundStyle(RoomTheme.ink)
-                            if let fest = festivalPhoto {
-                                Text(GameStrings.festivalLimitedTag(fest.festival))
-                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(berry, in: Capsule())
-                            }
+                        if let fest = festivalPhoto {
+                            Text(GameStrings.festivalLimitedTag(fest.festival))
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 9)
+                                .frame(height: 20)
+                                .background(berry, in: Capsule())
+                        } else if let tier = albumTier {
+                            Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 9)
+                                .frame(height: 20)
+                                .background(Self.rareGold, in: Capsule())
+                        } else if isRare {
+                            Text(GameStrings.text("diary.rareSparkleBadge"))
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .frame(height: 20)
+                                .background(Self.rareGold, in: Capsule())
+                                .accessibilityIdentifier("photoRevealRareBadge")
                         }
+
+                        Text(GameStrings.photoTitle(photoID))
+                            .font(.system(size: 20, weight: .heavy, design: .rounded))
+                            .foregroundStyle(RoomTheme.ink)
+                            .multilineTextAlignment(.center)
+
+                        Text(GameStrings.photoRevealSubtitle(photoID))
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(isRare || albumTier == .season ? Color(red: 0.72, green: 0.50, blue: 0.12) : RoomTheme.coralDeep.opacity(0.88))
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("photoRevealSubtitle")
 
                         Text(GameStrings.photoCaption(photoID))
                             .font(.system(size: 14, weight: .medium, design: .rounded))
@@ -492,9 +521,29 @@ struct PhotoRevealOverlayView: View {
                         .offset(y: -6)
                 }
 
-                Button(GameStrings.text("diary.keepPhoto"), action: onKeep)
+                HStack(spacing: 12) {
+                    PostcardShareButton(
+                        photoID: photoID,
+                        capturedAt: capturedAt,
+                        createdAt: createdAt,
+                        calendar: calendar,
+                        labelKey: "common.share",
+                        expandHorizontally: true
+                    )
+                    .accessibilityIdentifier("photoShareButton")
+
+                    Button {
+                        onKeep()
+                    } label: {
+                        Text(GameStrings.text("diary.keepPhoto"))
+                            .font(.system(size: 15, weight: .heavy, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .frame(maxWidth: .infinity)
+                    }
                     .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
                     .accessibilityIdentifier("photoKeepButton")
+                }
             }
             .padding(.horizontal, 28)
         }

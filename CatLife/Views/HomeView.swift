@@ -195,7 +195,7 @@ struct HomeView: View {
                             tutorialCoachPill
                         }
 
-                        if store.showingOfflineNote, let noteID = store.offlineNoteID {
+                        if store.showingOfflineNote, !isTutorial, let noteID = store.offlineNoteID {
                             offlineNoteCard(noteID)
                         }
 
@@ -1272,6 +1272,15 @@ struct HomeView: View {
                         .foregroundStyle(RoomTheme.ink)
                 }
                 Spacer()
+                ShareLink(item: store.homeShareTitle) {
+                    Image(systemName: "square.and.arrow.up.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(RoomTheme.coralDeep.opacity(0.9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(GameStrings.text("common.share"))
+                .accessibilityIdentifier("offlineNoteShareButton")
+
                 Button {
                     store.toggleOfflineNote()
                 } label: {

@@ -142,8 +142,11 @@ struct DiaryRootView: View {
                 PhotoRevealOverlayView(
                     photoID: photoID,
                     capturedAt: store.state.diary.photoDates[photoID],
+                    createdAt: store.state.createdAt,
+                    calendar: store.calendar,
                     onKeep: { store.dismissCurrentPhotoModal() }
                 )
+                .id(photoID)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(20)
             } else if let festivalCard = store.festivalCardModal {

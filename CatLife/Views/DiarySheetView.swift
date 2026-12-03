@@ -119,7 +119,8 @@ struct DiarySheetView: View {
                     isRare: item.isRare,
                     tier: item.tier,
                     capturedAt: store.state.diary.photoDates[item.id],
-                    createdAt: store.state.createdAt
+                    createdAt: store.state.createdAt,
+                    calendar: store.calendar
                 )
             }
             .sheet(item: $inspectingTreasure) { treasure in
@@ -375,12 +376,13 @@ struct DiarySheetView: View {
                             .background(RoomTheme.gold, in: Capsule())
                             .padding(4)
                     } else if unlocked && isRare {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10, weight: .bold))
+                        Text("✦")
+                            .font(.system(size: 10.5, weight: .black, design: .rounded))
                             .foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255), in: Circle())
                             .padding(4)
-                            .background(RoomTheme.gold, in: Circle())
-                            .padding(4)
+                            .accessibilityIdentifier("diaryRareGridBadge_\(id)")
                     }
                 }
 
@@ -537,6 +539,7 @@ private struct PhotoDetailSheet: View {
     let tier: AlbumTier?
     let capturedAt: Int64?
     let createdAt: Int64
+    let calendar: Calendar
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -574,12 +577,14 @@ private struct PhotoDetailSheet: View {
                                             .padding(.vertical, 3)
                                             .background(RoomTheme.gold, in: Capsule())
                                     } else if isRare {
-                                        Text(GameStrings.text("diary.rareBadge"))
+                                        Text(GameStrings.text("diary.rareSparkleBadge"))
                                             .font(.system(size: 10.5, weight: .black))
                                             .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                             .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(RoomTheme.gold, in: Capsule())
+                                            .frame(height: 20)
+                                            .background(Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255), in: Capsule())
                                     }
                                     Spacer()
                                 }
@@ -622,7 +627,7 @@ private struct PhotoDetailSheet: View {
                         photoID: photoID,
                         capturedAt: capturedAt,
                         createdAt: createdAt,
-                        calendar: .current
+                        calendar: calendar
                     )
                 }
                 .padding(22)
