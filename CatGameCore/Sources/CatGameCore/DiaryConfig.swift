@@ -111,6 +111,26 @@ public struct DiaryBalance: Equatable, Sendable {
         public let wageRate: Double
     }
 
+    public struct Festival: Equatable, Sendable {
+        public struct Points: Equatable, Sendable {
+            public let order: Int
+            public let festivalOrder: Int
+            public let pet: Int
+            public let feed: Int
+            public let play: Int
+            public let wish: Int
+            public let outing: Int
+        }
+
+        public let points: Points
+        public let orderMinItems: Int
+        public let orderMaxItems: Int
+        public let orderMinLevel: Int
+        public let orderMaxLevel: Int
+        public let ownedFurnitureCoins: Int
+        public let noteChance: Double
+    }
+
     public struct Outing: Equatable, Sendable {
         public let minLevel: Int
         public let minAwayMs: Int64
@@ -176,6 +196,7 @@ public struct DiaryBalance: Equatable, Sendable {
     public let themes: Themes
     public let stories: Stories
     public let weekend: Weekend
+    public let festival: Festival
     public let outing: Outing
 
     public static let `default` = DiaryBalance(
@@ -260,6 +281,15 @@ public struct DiaryBalance: Equatable, Sendable {
             minLevel: 4,
             maxLevel: 5,
             wageRate: 1.6
+        ),
+        festival: .init(
+            points: .init(order: 6, festivalOrder: 15, pet: 3, feed: 4, play: 4, wish: 10, outing: 10),
+            orderMinItems: 1,
+            orderMaxItems: 2,
+            orderMinLevel: 3,
+            orderMaxLevel: 4,
+            ownedFurnitureCoins: 80,
+            noteChance: 0.5
         ),
         outing: .init(
             minLevel: 6,

@@ -87,6 +87,28 @@ struct SettingsSheetView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle(isOn: $store.debugFestivalPreview) {
+                                HStack(spacing: 12) {
+                                    GameIconTile(symbol: "snowflake", tint: Color(red: 0.706, green: 0.325, blue: 0.357),
+                                                 background: Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.14), size: 32)
+                                    Text(GameStrings.text("settings.festivalPreview"))
+                                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(RoomTheme.ink)
+                                }
+                            }
+                            .tint(RoomTheme.coral)
+                            .accessibilityIdentifier("settingsFestivalPreviewToggle")
+                            Text(GameStrings.text("settings.festivalPreviewDesc"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.leading, 44)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     #endif
 

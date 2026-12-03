@@ -375,15 +375,23 @@ public struct CompanionReport: Equatable, Sendable {
 public enum DiaryCompanionReport {
     public static let decorManyThreshold = 10
 
+    private static func saturatingAdd(_ a: Int, _ b: Int) -> Int {
+        let (sum, overflow) = a.addingReportingOverflow(max(0, b))
+        return overflow ? Int.max : sum
+    }
+
     public static func build(_ state: DiaryGameState, days: Int) -> CompanionReport {
         let cats = CatID.allCases.compactMap { state.cats[$0] }
-        let feeds = cats.reduce(0) { $0 + max(0, $1.feedCount) }
-        let pets = cats.reduce(0) { $0 + max(0, $1.petCount) }
-        let treasureOutings = DiaryCatalog.allTreasures.reduce(0) { $0 + DiaryOuting.treasureTimes(state, id: $1.id) }
+        let feeds = cats.reduce(0) { saturatingAdd($0, $1.feedCount) }
+        let pets = cats.reduce(0) { saturatingAdd($0, $1.petCount) }
+        // Only count outing-carried treasures (festival treasures are neighbor gifts, not outings).
+        let treasureOutings = DiaryCatalog.carriedTreasures.reduce(0) {
+            saturatingAdd($0, DiaryOuting.treasureTimes(state, id: $1.id))
+        }
         let outings = max(state.home.outingsTotal, treasureOutings)
 
         var bestTreasure: (id: TreasureID, count: Int, at: Int64)?
-        for def in DiaryCatalog.allTreasures {
+        for def in DiaryCatalog.carriedTreasures {
             let count = DiaryOuting.treasureTimes(state, id: def.id)
             guard count > 0, let rec = state.home.treasures[def.id] else { continue }
             let at = rec.lastAt ?? rec.firstAt

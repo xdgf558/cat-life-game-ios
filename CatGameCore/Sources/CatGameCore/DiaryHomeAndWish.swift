@@ -540,7 +540,8 @@ public enum DiaryHome {
         now: Int64,
         rng: inout R,
         balance: DiaryBalance = .default,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        festivalOverride: FestivalID? = nil
     ) -> String {
         let light = sceneLight(now: now, savedDayKey: state.dayKey, balance: balance, calendar: calendar)
         let specialWeather: SceneLight? = (light == .rain || light == .night) ? light : nil
@@ -548,7 +549,19 @@ public enum DiaryHome {
         let usual = DiaryCatalog.offlineNotes.filter { note in
             note.weather == nil && (note.furniture == nil || DiaryLayout.placement(of: note.furniture!, in: state) != nil)
         }
-        let u = rng.nextUnit()
+        var u = rng.nextUnit()
+        let activeFestival = state.tutorialActive
+            ? nil
+            : DiaryFestival.currentFestival(in: state, now: now, calendar: calendar, override: festivalOverride)
+        let festNotes = activeFestival.map { DiaryFestival.offlineNoteIDs(in: state, for: $0.def) } ?? []
+        if !festNotes.isEmpty {
+            let chance = balance.festival.noteChance
+            if u < chance {
+                let idx = min(festNotes.count - 1, max(0, Int(floor((u / chance) * Double(festNotes.count)))))
+                return festNotes[idx]
+            }
+            u = (u - chance) / max(0.0001, 1.0 - chance)
+        }
         let specialWeight = 0.7
         if !special.isEmpty, u < specialWeight {
             let idx = min(special.count - 1, Int(floor((u / specialWeight) * Double(special.count))))
@@ -703,14 +716,15 @@ public enum DiaryHome {
         now: Int64,
         rng: inout R,
         balance: DiaryBalance = .default,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        festivalOverride: FestivalID? = nil
     ) -> HomeVisitResult {
         let last = state.home.lastVisitAt
         let settled = DiaryOuting.settleAway(&state, now: now, calendar: calendar, balance: balance)
         let out = DiaryOuting.isCatOut(state, now: now)
 
         let rawNote: String? = if let last, DayClock.elapsedMs(from: last, to: now) >= balance.home.offlineNoteAfterMs {
-            pickOfflineNoteID(state, now: now, rng: &rng, balance: balance, calendar: calendar)
+            pickOfflineNoteID(state, now: now, rng: &rng, balance: balance, calendar: calendar, festivalOverride: festivalOverride)
         } else {
             nil
         }

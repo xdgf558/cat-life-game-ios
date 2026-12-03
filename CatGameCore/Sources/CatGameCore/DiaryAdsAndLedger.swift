@@ -265,7 +265,8 @@ public enum DiaryAds {
         let liveOrder: CustomerOrder?
         if let orderID = target.orderID {
             guard let found = state.orders.active.first(where: { $0.id == orderID })
-                ?? (state.orders.weekendOrder?.id == orderID ? state.orders.weekendOrder : nil) else {
+                ?? (state.orders.weekendOrder?.id == orderID ? state.orders.weekendOrder : nil)
+                ?? (state.festival?.order?.id == orderID ? state.festival?.order : nil) else {
                 return nil
             }
             liveOrder = found
@@ -394,6 +395,7 @@ public enum DiaryAds {
         calendar: Calendar = .current,
         balance: DiaryBalance = .default
     ) -> WageOffer? {
+        if DiaryFestival.isFestivalOrderID(order.id) { return nil }
         if state.orders.materialAdOrderIDs.contains(order.id) { return nil }
         if DiaryLedger.isClaimed(state, key: "wage:order:\(order.id)") { return nil }
         if quotaBlock(state, slot: .wage, config: config, now: now) != nil { return nil }

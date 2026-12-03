@@ -25,8 +25,14 @@ final class DiaryM2SystemsTests: XCTestCase {
         XCTAssertEqual(DiaryCatalog.xueqiuPhotos.count, 12)
         XCTAssertEqual(DiaryCatalog.duoPhotos.count, 6)
         XCTAssertEqual(DiaryCatalog.albumPhotos.count, 36)
-        XCTAssertEqual(Set(DiaryCatalog.allPhotoIDs).count, 90)
+        XCTAssertEqual(DiaryCatalog.festivalPhotos.count, 2)
+        XCTAssertEqual(Set(DiaryCatalog.allPhotoIDs).count, 92)
         XCTAssertEqual(DiaryCatalog.treasures.count, 18)
+        XCTAssertEqual(DiaryCatalog.seasonTreasures.count, 12)
+        XCTAssertEqual(DiaryCatalog.festivalTreasures.count, 1)
+        XCTAssertEqual(DiaryCatalog.carriedTreasures.count, 30)
+        XCTAssertEqual(DiaryCatalog.allTreasures.count, 31)
+        XCTAssertEqual(DiaryCatalog.giftFurnitureIDs.count, 3)
         XCTAssertEqual(DiaryCatalog.themeShopFurniture.count, 16)
         XCTAssertEqual(DiaryCatalog.roomSkins.count, 4)
     }
@@ -609,7 +615,8 @@ final class DiaryM2SystemsTests: XCTestCase {
     func testSeasonalTreasuresDropBySeasonAndKeepRegular18CountSeparate() {
         XCTAssertEqual(DiaryCatalog.treasures.count, 18)
         XCTAssertEqual(DiaryCatalog.seasonTreasures.count, 12)
-        XCTAssertEqual(DiaryCatalog.allTreasures.count, 30)
+        XCTAssertEqual(DiaryCatalog.carriedTreasures.count, 30)
+        XCTAssertEqual(DiaryCatalog.allTreasures.count, 31)
 
         let springMs = makeUTCDate(year: 2026, month: 4, day: 15, hour: 12)
         let summerMs = makeUTCDate(year: 2026, month: 7, day: 15, hour: 12)
@@ -768,17 +775,19 @@ final class DiaryM2SystemsTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: v2JSON).write(to: repo.saveURL, options: .atomic)
 
         var migrated = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0), calendar: utcCal)
-        XCTAssertEqual(migrated.schemaVersion, 3)
+        XCTAssertEqual(migrated.schemaVersion, DiaryGameState.currentSchemaVersion)
         XCTAssertEqual(migrated.home.outingsTotal, 2, "v2 migration must seed outingsTotal from carried treasures")
         XCTAssertTrue(migrated.home.storedPlacements.isEmpty)
+        XCTAssertNil(migrated.festival)
+        XCTAssertTrue(migrated.festivalCards.isEmpty)
 
-        // 2. Saving a v3 state with garden items & seasonal treasures persists schemaVersion == 3 (> 2 so 1.0.0 rejects instead of overwriting with backup).
+        // 2. Saving persists currentSchemaVersion (4 > 2/3 so older builds reject instead of overwriting with backup).
         migrated.board.cells[0] = MergeItem(chain: .garden, level: 3)
         migrated.home.treasures[.spPetal] = TreasureRecord(count: 1, firstAt: t0, lastAt: t0)
         try await repo.save(migrated, now: DayClock.date(fromEpochMs: t0 + 10_000))
         let diskRaw = try Data(contentsOf: repo.saveURL)
         let diskJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: diskRaw) as? [String: Any])
-        XCTAssertEqual(diskJSON["schemaVersion"] as? Int, 3)
+        XCTAssertEqual(diskJSON["schemaVersion"] as? Int, DiaryGameState.currentSchemaVersion)
 
         // 3. Recalled outing (no treasure returned) must still be counted in DiaryCompanionReport outings!
         var outingState = DiaryGameState.fresh(now: t0, calendar: utcCal)
@@ -804,5 +813,217 @@ final class DiaryM2SystemsTests: XCTestCase {
             }
         }
         XCTAssertTrue(departed, "Expected to find a deterministic departure seed")
+    }
+
+    func testCorruptHugeTreasureCountsRecoverBackupAndV2MigrationIncludesRecalledOutings() async throws {
+        let t0 = makeUTCDate(year: 2026, month: 4, day: 10, hour: 12)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+
+        // 1. Seed a valid backup first, then corrupt primary save with Int.max treasure counts that would overflow.
+        var healthy = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        healthy.tutorialActive = false
+        healthy.coins = 777
+        try await repo.save(healthy, now: DayClock.date(fromEpochMs: t0))
+        try await repo.save(healthy, now: DayClock.date(fromEpochMs: t0 + 6 * DayClock.minuteMs))
+        var backupTrigger = healthy
+        backupTrigger.coins = 778
+        try await repo.save(backupTrigger, now: DayClock.date(fromEpochMs: t0 + 12 * DayClock.minuteMs))
+
+        var huge = healthy
+        huge.home.treasures[.ginkgo] = TreasureRecord(count: Int.max, firstAt: t0, lastAt: t0)
+        huge.home.treasures[.clover] = TreasureRecord(count: Int.max, firstAt: t0, lastAt: t0)
+        let hugeData = try JSONEncoder().encode(huge)
+        try hugeData.write(to: repo.saveURL, options: .atomic)
+
+        // Must NOT trap with integer overflow; must recover the healthy backup!
+        let recovered = try await repo.loadOrCreate(now: DayClock.date(fromEpochMs: t0 + 20 * DayClock.minuteMs), calendar: utcCal)
+        let disposition = await repo.lastLoadDisposition
+        XCTAssertEqual(disposition, .recoveredBackup)
+        XCTAssertEqual(recovered.coins, 777)
+
+        // CompanionReport must also handle Int.max safely without overflowing.
+        let reportHuge = DiaryCompanionReport.build(huge, days: 30)
+        XCTAssertTrue(reportHuge.stats.contains(.outings(Int.max)))
+
+        // 2. Migrating a v2 save that has past carried treasures + today's recalled outing + active outing must include all of them.
+        var v2Source = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        v2Source.tutorialActive = false
+        v2Source.home.treasures[.ginkgo] = TreasureRecord(count: 5, firstAt: t0 - DayClock.dayMs, lastAt: t0 - DayClock.dayMs)
+        v2Source.home.outingsToday = 2
+        v2Source.home.outingsDay = v2Source.dayKey
+        v2Source.home.recallUsedToday = true
+        v2Source.home.outing = OutingState(departAt: t0 - 60_000, returnAt: t0 + 3_600_000, packedItem: nil, spot: .alley)
+        let rawV2 = try JSONEncoder().encode(v2Source)
+        var v2Obj = try XCTUnwrap(JSONSerialization.jsonObject(with: rawV2) as? [String: Any])
+        v2Obj["schemaVersion"] = 2
+        var homeObj = try XCTUnwrap(v2Obj["home"] as? [String: Any])
+        homeObj.removeValue(forKey: "outingsTotal")
+        homeObj.removeValue(forKey: "storedPlacements")
+        v2Obj["home"] = homeObj
+        v2Obj.removeValue(forKey: "festival")
+        v2Obj.removeValue(forKey: "festivalCards")
+        let v2Decoded = try JSONDecoder().decode(DiaryGameState.self, from: JSONSerialization.data(withJSONObject: v2Obj))
+        XCTAssertEqual(v2Decoded.home.outingsTotal, 7, "5 past carried treasures + 1 recalled today + 1 active outing = 7")
+    }
+
+    func testChristmasFestivalWindowStationsCollisionRepeatYearAndDailyOrder() async throws {
+        // 1. Date window boundaries (Dec 18 – Jan 3 across year boundary)
+        XCTAssertNil(DiaryFestival.activeFestival(onDayKey: 20261217))
+        let dec18 = try XCTUnwrap(DiaryFestival.activeFestival(onDayKey: 20261218))
+        XCTAssertEqual(dec18.def.id, .christmas)
+        XCTAssertEqual(dec18.cycleKey, "christmas:2026")
+        XCTAssertFalse(DiaryFestival.isEndingSoon(dec18, dayKey: 20261231))
+
+        let jan1 = try XCTUnwrap(DiaryFestival.activeFestival(onDayKey: 20270101))
+        XCTAssertEqual(jan1.cycleKey, "christmas:2026")
+        XCTAssertTrue(DiaryFestival.isEndingSoon(jan1, dayKey: 20270101))
+
+        let jan3 = try XCTUnwrap(DiaryFestival.activeFestival(onDayKey: 20270103))
+        XCTAssertEqual(jan3.cycleKey, "christmas:2026")
+        XCTAssertTrue(DiaryFestival.isEndingSoon(jan3, dayKey: 20270103))
+        XCTAssertNil(DiaryFestival.activeFestival(onDayKey: 20270104))
+
+        // Preview override opens Christmas off-season.
+        let apr15Override = try XCTUnwrap(DiaryFestival.activeFestival(onDayKey: 20260415, override: .christmas))
+        XCTAssertEqual(apr15Override.cycleKey, "christmas:2026")
+
+        // 2. Tutorial suppresses festival; finishing tutorial activates it immediately with daily order.
+        let tDec20 = makeUTCDate(year: 2026, month: 12, day: 20, hour: 12)
+        let state = DiaryGameState.fresh(now: tDec20, calendar: utcCal)
+        let engine = DiaryGameEngine(state: state, rng: SequenceRNG([0.2, 0.3, 0.4, 0.5]), calendar: utcCal)
+        _ = engine.start(now: tDec20)
+        XCTAssertNil(engine.state.festival, "Festival must stay inactive during tutorial")
+
+        _ = engine.finishTutorial(now: tDec20 + 1_000)
+        let festInit = try XCTUnwrap(engine.state.festival)
+        XCTAssertEqual(festInit.cycleKey, "christmas:2026")
+        let dailyOrder = try XCTUnwrap(festInit.order)
+        XCTAssertEqual(dailyOrder.id, "x20261220")
+        XCTAssertTrue(DiaryFestival.isFestivalOrderID(dailyOrder.id))
+        XCTAssertTrue((1...2).contains(dailyOrder.items.count))
+        XCTAssertTrue(dailyOrder.items.allSatisfy { (3...4).contains($0.level) })
+        // Wage ad must NEVER be offered for festival orders.
+        XCTAssertNil(DiaryAds.wageOffer(engine.state, order: dailyOrder, config: .default, now: tDec20 + 1_000, calendar: utcCal))
+
+        // 3. Deliver daily festival order (+15 pts, +1 order) + pet (+3 pts, +1 pet, +1 interact).
+        var seeded = engine.state
+        for (idx, item) in dailyOrder.items.enumerated() {
+            seeded.board.cells[idx] = item
+        }
+        seeded.home.food = [MergeItem(chain: .food, level: 4), MergeItem(chain: .food, level: 4)]
+        seeded.home.furnitureOwned = [.giftAjian]
+        // Place a floor item right on xmas_tree's default spot (0.58, 0.64) to test collision protection!
+        seeded.home.layout = [PlacedFurniture(id: .giftAjian, room: .livingroom, x: 0.56, bottom: 0.65)]
+        let playEngine = DiaryGameEngine(state: seeded, rng: SequenceRNG([0.1, 0.2, 0.3]), calendar: utcCal)
+
+        let deliverOut = playEngine.deliverFestivalOrder(expectedID: dailyOrder.id, now: tDec20 + 2_000)
+        guard case .delivered(_, let wage, _, _) = deliverOut.value else {
+            return XCTFail("Expected festival order delivery to succeed")
+        }
+        XCTAssertEqual(wage, dailyOrder.wage)
+        XCTAssertNil(playEngine.state.festival?.order)
+        XCTAssertEqual(playEngine.state.festival?.orderDoneDay, 20261220)
+        XCTAssertEqual(playEngine.state.festival?.points, 15)
+        XCTAssertEqual(playEngine.state.festival?.orders, 1)
+
+        let petOut = playEngine.pet(now: tDec20 + 3_000)
+        let wishCompleted = petOut.events.contains(where: { if case .wishCompleted = $0 { return true } else { return false } })
+        XCTAssertEqual(playEngine.state.festival?.points, 15 + 3 + (wishCompleted ? 10 : 0))
+        XCTAssertEqual(playEngine.state.festival?.pets, 1)
+        XCTAssertEqual(DiaryFestival.claimableSteps(in: playEngine.state, now: tDec20 + 3_000, calendar: utcCal), [1])
+
+        // 4. Claim Station 1 -> xmasStocking (wall, placed in livingroom)
+        let claim1 = playEngine.claimFestivalStation(step: 1, now: tDec20 + 4_000)
+        guard case .claimed(_, 1, _, let r1, false) = claim1.value else {
+            return XCTFail("Expected station 1 claim")
+        }
+        XCTAssertEqual(r1.first?.reward, .furniture(.xmasStocking))
+        XCTAssertNotNil(DiaryLayout.placement(of: .xmasStocking, in: playEngine.state))
+        XCTAssertEqual(DiaryLayout.furnitureGroup(.xmasStocking), .festival)
+
+        // Advance progress to claim stations 2..5 (player is still Lv.1 so bedroom is locked!).
+        var boost = playEngine.state
+        boost.festival?.points = 110
+        boost.festival?.orders = 4
+        boost.festival?.feeds = 2
+        boost.festival?.interacts = 6
+        let claimEngine = DiaryGameEngine(state: boost, rng: SequenceRNG([0.1]), calendar: utcCal)
+
+        // Station 2 -> tr_xmas_mitten (must NOT inflate carried treasure count or companion report outings!)
+        let claim2 = claimEngine.claimFestivalStation(step: 2, now: tDec20 + 5_000)
+        guard case .claimed(_, 2, _, _, false) = claim2.value else { return XCTFail("Station 2 failed") }
+        XCTAssertEqual(DiaryOuting.treasureTimes(claimEngine.state, id: .xmasMitten), 1)
+        XCTAssertEqual(DiaryOuting.treasureCount(claimEngine.state), 0)
+        XCTAssertEqual(DiaryOuting.seasonTreasureCount(claimEngine.state), 0)
+        XCTAssertEqual(DiaryOuting.allTreasureCount(claimEngine.state), 0)
+        let reportAfterMitten = DiaryCompanionReport.build(claimEngine.state, days: 30)
+        XCTAssertFalse(reportAfterMitten.stats.contains(where: { if case .outings = $0 { return true } else { return false } }))
+
+        // Station 3 -> xmasTree collides with giftAjian at (0.56, 0.65) -> owned, stored in warehouse (NOT overlapping)!
+        let claim3 = claimEngine.claimFestivalStation(step: 3, now: tDec20 + 6_000)
+        guard case .claimed(_, 3, _, _, false) = claim3.value else { return XCTFail("Station 3 failed") }
+        XCTAssertTrue(claimEngine.state.home.furnitureOwned.contains(.xmasTree))
+        XCTAssertNil(DiaryLayout.placement(of: .xmasTree, in: claimEngine.state), "Occupied default spot must store tree instead of overlapping")
+
+        // Station 4 -> photo_xmas_01 (must NOT inflate core 36 photo progress!)
+        let claim4 = claimEngine.claimFestivalStation(step: 4, now: tDec20 + 7_000)
+        guard case .claimed(_, 4, _, _, false) = claim4.value else { return XCTFail("Station 4 failed") }
+        XCTAssertTrue(claimEngine.state.diary.photos.contains("photo_xmas_01"))
+        XCTAssertEqual(DiaryHome.photoProgress(claimEngine.state).got, 0)
+        XCTAssertTrue(claim4.events.contains(.photoTaken(cat: .primary, photoID: "photo_xmas_01")))
+
+        // Station 5 -> xmasGiftbed (bedroom locked at Lv.1 -> stored in warehouse) + photo_xmas_02 + card!
+        let claim5 = claimEngine.claimFestivalStation(step: 5, now: tDec20 + 8_000)
+        guard case .claimed(_, 5, _, _, true) = claim5.value else { return XCTFail("Station 5 failed") }
+        XCTAssertTrue(claimEngine.state.home.furnitureOwned.contains(.xmasGiftbed))
+        XCTAssertNil(DiaryLayout.placement(of: .xmasGiftbed, in: claimEngine.state), "Locked default room must store giftbed in warehouse")
+        XCTAssertTrue(claimEngine.state.diary.photos.contains("photo_xmas_02"))
+        XCTAssertEqual(claimEngine.state.festivalCards, [.christmas])
+        XCTAssertTrue(claimEngine.state.isValid)
+
+        // 5. Next year repeat cycle (Dec 18, 2027) resets progress; re-claiming station 1 grants 80 coins instead of duplicate furniture!
+        let tNextYear = makeUTCDate(year: 2027, month: 12, day: 18, hour: 12)
+        var nextState = claimEngine.state
+        let nextEngine = DiaryGameEngine(state: nextState, rng: SequenceRNG([0.2]), calendar: utcCal)
+        _ = nextEngine.start(now: tNextYear)
+        XCTAssertEqual(nextEngine.state.festival?.cycleKey, "christmas:2027")
+        XCTAssertTrue(nextEngine.state.festival?.claimed.isEmpty == true)
+        nextState = nextEngine.state
+        nextState.festival?.orders = 1
+        nextState.festival?.pets = 1
+        nextState.festival?.points = 100
+        nextState.festival?.interacts = 6
+        let coinsBefore = nextState.coins
+        let repeatEngine = DiaryGameEngine(state: nextState, rng: SequenceRNG([0.2]), calendar: utcCal)
+        let repeatClaim1 = repeatEngine.claimFestivalStation(step: 1, now: tNextYear + 1_000)
+        guard case .claimed(_, 1, _, let repeatRewards, false) = repeatClaim1.value else {
+            return XCTFail("Repeat claim 1 failed")
+        }
+        XCTAssertEqual(repeatRewards.first?.coins, 80)
+        XCTAssertEqual(repeatEngine.state.coins, coinsBefore + 80)
+        let repeatClaim4 = repeatEngine.claimFestivalStation(step: 4, now: tNextYear + 2_000)
+        XCTAssertFalse(repeatClaim4.events.contains(.photoTaken(cat: .primary, photoID: "photo_xmas_01")), "Repeat-year already-owned photo must not emit photoTaken")
+
+        // 6. Clock rollback after festival ends (Jan 4 -> back to Dec 25) must NOT reopen festival due to monotonic dayKey.
+        let tJan4 = makeUTCDate(year: 2028, month: 1, day: 4, hour: 12)
+        _ = repeatEngine.refreshDay(now: tJan4)
+        XCTAssertNil(repeatEngine.state.festival?.order)
+        let rolledBack = makeUTCDate(year: 2027, month: 12, day: 25, hour: 12)
+        _ = repeatEngine.start(now: rolledBack)
+        XCTAssertNil(DiaryFestival.progress(in: repeatEngine.state, now: rolledBack, calendar: utcCal))
+
+        // 7. Christmas offline notes require xmasTree placement for notes 01 & 02.
+        var noteState = DiaryGameState.fresh(now: tDec20, calendar: utcCal)
+        noteState.tutorialActive = false
+        var lowRng = SequenceRNG([0.01]) // < 0.5 festival noteChance -> index 0 of available festival notes
+        let noteWithoutTree = DiaryHome.pickOfflineNoteID(noteState, now: tDec20, rng: &lowRng, calendar: utcCal)
+        XCTAssertEqual(noteWithoutTree, "festival.christmas.note.03")
+        noteState.home.furnitureOwned.append(.xmasTree)
+        DiaryLayout.placeNewFurniture(&noteState, id: .xmasTree)
+        var lowRng2 = SequenceRNG([0.01])
+        let noteWithTree = DiaryHome.pickOfflineNoteID(noteState, now: tDec20, rng: &lowRng2, calendar: utcCal)
+        XCTAssertEqual(noteWithTree, "festival.christmas.note.01")
     }
 }

@@ -14,12 +14,15 @@ struct OrderDetailSheetView: View {
         let progress = store.state.orders.customerProgress[order.customer] ?? 0
         let giftEvery = DiaryBalance.default.orders.giftEveryOrders
         let isWeekend = order.id.hasPrefix("w") || store.displayedWeekendOrder?.id == order.id
+        let isFestival = DiaryFestival.isFestivalOrderID(order.id) || store.displayedFestivalOrder?.id == order.id
+        let isSpecial = isWeekend || isFestival
         let unlockedStories = DiaryStories.storiesUnlocked(store.state, customer: order.customer)
         let nextStoryOrders = DiaryStories.ordersToNextStory(store.state, customer: order.customer)
         let totalStories = DiaryBalance.default.stories.milestones.count
-        let canReroll = !isWeekend
+        let canReroll = !isSpecial
             && store.state.orders.rerollsUsedToday < DiaryBalance.default.orders.freeRerollsPerDay
             && !(store.isSaving && !store.pendingOrderDeliveries.isEmpty)
+        let specialAccent: Color = isFestival ? Color(red: 0.706, green: 0.325, blue: 0.357) : RoomTheme.gold
 
         NavigationStack {
             ScrollView {
@@ -30,14 +33,21 @@ struct OrderDetailSheetView: View {
                             .scaledToFit()
                             .frame(width: 58, height: 58)
                             .clipShape(Circle())
-                            .overlay(Circle().stroke(isWeekend ? RoomTheme.gold : RoomTheme.wood, lineWidth: 2))
+                            .overlay(Circle().stroke(isSpecial ? specialAccent : RoomTheme.wood, lineWidth: 2))
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text(GameStrings.format("order.detailTitle", GameStrings.customerName(order.customer)))
                                     .font(.system(size: 18, weight: .heavy, design: .rounded))
                                     .foregroundStyle(RoomTheme.ink)
-                                if isWeekend {
+                                if isFestival {
+                                    Text(GameStrings.text("festival.christmas.orderBadge"))
+                                        .font(.system(size: 10, weight: .black, design: .rounded))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(specialAccent, in: Capsule())
+                                } else if isWeekend {
                                     Text(GameStrings.text("weekend.badge"))
                                         .font(.system(size: 10, weight: .black, design: .rounded))
                                         .foregroundStyle(.white)
@@ -46,7 +56,11 @@ struct OrderDetailSheetView: View {
                                         .background(RoomTheme.gold, in: Capsule())
                                 }
                             }
-                            if isWeekend {
+                            if isFestival {
+                                Text(GameStrings.festivalOrderLine(.christmas, customer: order.customer))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(RoomTheme.secondary)
+                            } else if isWeekend {
                                 Text(GameStrings.weekendOrderLine(for: order.customer))
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(RoomTheme.secondary)
@@ -65,7 +79,7 @@ struct OrderDetailSheetView: View {
                     }
                     .padding(14)
                     .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke((isWeekend ? RoomTheme.gold : RoomTheme.wood).opacity(0.75), lineWidth: 1.3))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke((isSpecial ? specialAccent : RoomTheme.wood).opacity(0.75), lineWidth: 1.3))
 
                     VStack(spacing: 10) {
                         ForEach(Array(order.items.enumerated()), id: \.offset) { idx, item in
@@ -140,7 +154,7 @@ struct OrderDetailSheetView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(RoomTheme.wood.opacity(0.5), lineWidth: 1))
 
                     HStack(spacing: 12) {
-                        if !isWeekend {
+                        if !isSpecial {
                             Button(GameStrings.text("order.reroll")) {
                                 store.rerollOrder(order.id)
                             }
@@ -382,6 +396,9 @@ struct PhotoRevealOverlayView: View {
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
 
+                let festivalPhoto = DiaryCatalog.festivalPhotoDef(photoID)
+                let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
+                let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
                 ZStack(alignment: .top) {
                     VStack(spacing: 12) {
                         Image(photoID)
@@ -390,9 +407,19 @@ struct PhotoRevealOverlayView: View {
                             .frame(maxHeight: 230)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                        Text(GameStrings.photoTitle(photoID))
-                            .font(.system(size: 20, weight: .heavy, design: .rounded))
-                            .foregroundStyle(RoomTheme.ink)
+                        HStack(spacing: 8) {
+                            Text(GameStrings.photoTitle(photoID))
+                                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                .foregroundStyle(RoomTheme.ink)
+                            if let fest = festivalPhoto {
+                                Text(GameStrings.festivalLimitedTag(fest.festival))
+                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(berry, in: Capsule())
+                            }
+                        }
 
                         Text(GameStrings.photoCaption(photoID))
                             .font(.system(size: 14, weight: .medium, design: .rounded))
@@ -401,11 +428,23 @@ struct PhotoRevealOverlayView: View {
                             .padding(.bottom, 4)
                     }
                     .padding(16)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .background(festivalPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay {
+                        if festivalPhoto != nil {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(pine, lineWidth: 2)
+                                    .padding(4)
+                                RoundedRectangle(cornerRadius: 11)
+                                    .stroke(berry, lineWidth: 1.2)
+                                    .padding(8)
+                            }
+                        }
+                    }
                     .shadow(color: .black.opacity(0.3), radius: 18, y: 10)
                     .rotationEffect(.degrees(-1.2))
 
-                    WashiTapeStrip(tint: RoomTheme.coral.opacity(0.55), width: 64)
+                    WashiTapeStrip(tint: (festivalPhoto != nil ? pine : RoomTheme.coral).opacity(0.55), width: 64)
                         .offset(y: -6)
                 }
 

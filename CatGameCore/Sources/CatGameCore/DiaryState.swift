@@ -409,10 +409,29 @@ public struct HomeState: Codable, Equatable, Sendable {
         recallUsedToday = try c.decodeIfPresent(Bool.self, forKey: .recallUsedToday) ?? false
         awaySatiety = try c.decodeIfPresent(Double.self, forKey: .awaySatiety)
         awayMood = try c.decodeIfPresent(Double.self, forKey: .awayMood)
-        let inferredOutings = max(
-            outingsToday,
-            treasures.values.reduce(0) { $0 + max(1, $1.count) }
-        )
+        var carriedTreasureSum = 0
+        for (id, record) in treasures where DiaryCatalog.treasureDef(id).festival == nil {
+            let count = max(1, record.count)
+            let (next, overflow) = carriedTreasureSum.addingReportingOverflow(count)
+            guard !overflow else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .treasures,
+                    in: c,
+                    debugDescription: "Treasure counts overflow Int"
+                )
+            }
+            carriedTreasureSum = next
+        }
+        let unrewardedToday = (recallUsedToday ? 1 : 0) + (outing != nil ? 1 : 0)
+        let (carriedWithUnrewarded, todayOverflow) = carriedTreasureSum.addingReportingOverflow(unrewardedToday)
+        guard !todayOverflow else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .treasures,
+                in: c,
+                debugDescription: "Inferred outingsTotal overflows Int"
+            )
+        }
+        let inferredOutings = max(outingsToday, carriedWithUnrewarded)
         outingsTotal = try c.decodeIfPresent(Int.self, forKey: .outingsTotal) ?? inferredOutings
         storedPlacements = try c.decodeIfPresent([PlacedFurniture].self, forKey: .storedPlacements) ?? []
     }
@@ -461,9 +480,9 @@ public enum TutorialStep: String, Equatable, Sendable {
 
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
-    /// v3 adds the garden merge chain, 12 seasonal treasures, `home.outingsTotal`, and `home.storedPlacements`.
-    /// Bumping from 2 → 3 ensures older 1.0.0 builds throw `unsupportedSchemaVersion` instead of overwriting newer saves with stale backups.
-    public static let currentSchemaVersion = 3
+    /// v4 adds the generic festival framework, Christmas limited furniture/treasure/photos, `festival`, and `festivalCards`.
+    /// Bumping from 3 → 4 ensures older shipped builds throw `unsupportedSchemaVersion` instead of overwriting v4 saves with stale backups.
+    public static let currentSchemaVersion = 4
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -478,6 +497,8 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
     public var orders: OrdersState
     public var cats: [CatID: DiaryCatState]
     public var home: HomeState
+    public var festival: FestivalProgress?
+    public var festivalCards: [FestivalID]
     public var diary: DiaryAlbumState
     public var ads: AdsState
     public var settings: GameSettings
@@ -496,6 +517,8 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         orders: OrdersState,
         cats: [CatID: DiaryCatState],
         home: HomeState,
+        festival: FestivalProgress? = nil,
+        festivalCards: [FestivalID] = [],
         diary: DiaryAlbumState,
         ads: AdsState,
         settings: GameSettings
@@ -513,6 +536,8 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         self.orders = orders
         self.cats = cats
         self.home = home
+        self.festival = festival
+        self.festivalCards = festivalCards
         self.diary = diary
         self.ads = ads
         self.settings = settings
@@ -520,7 +545,7 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, createdAt, updatedAt, dayKey, coins, tutorialActive
-        case energy, board, target, nextTargetID, orders, cats, home, diary, ads, settings
+        case energy, board, target, nextTargetID, orders, cats, home, festival, festivalCards, diary, ads, settings
     }
 
     public init(from decoder: Decoder) throws {
@@ -572,6 +597,15 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
                     }
                 }
             }
+            if rawVersion >= 4 {
+                guard c.contains(.festivalCards), !(try c.decodeNil(forKey: .festivalCards)) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .festivalCards,
+                        in: c,
+                        debugDescription: "Missing festivalCards in schemaVersion \(rawVersion)"
+                    )
+                }
+            }
         }
         schemaVersion = Self.currentSchemaVersion
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
@@ -586,6 +620,8 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         orders = try c.decode(OrdersState.self, forKey: .orders)
         cats = try c.decode([CatID: DiaryCatState].self, forKey: .cats)
         home = try c.decode(HomeState.self, forKey: .home)
+        festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)
+        festivalCards = try c.decodeIfPresent([FestivalID].self, forKey: .festivalCards) ?? []
         diary = try c.decode(DiaryAlbumState.self, forKey: .diary)
         ads = try c.decode(AdsState.self, forKey: .ads)
         settings = try c.decode(GameSettings.self, forKey: .settings)
@@ -756,6 +792,25 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
                 return false
             }
         }
+        if let fest = festival {
+            guard let parsed = DiaryFestival.parseCycleKey(fest.cycleKey),
+                  fest.points >= 0, fest.orders >= 0, fest.pets >= 0, fest.feeds >= 0, fest.interacts >= 0 else {
+                return false
+            }
+            let validSteps = Set(DiaryFestival.def(for: parsed.festival).stations.map(\.step))
+            guard Set(fest.claimed).count == fest.claimed.count,
+                  fest.claimed.allSatisfy({ validSteps.contains($0) }) else {
+                return false
+            }
+            if let done = fest.orderDoneDay, !DayClock.isValidDayKey(done) {
+                return false
+            }
+            if let festOrder = fest.order,
+               (!DiaryFestival.isFestivalOrderID(festOrder.id) || festOrder.wage <= 0 || festOrder.items.isEmpty) {
+                return false
+            }
+        }
+        guard Set(festivalCards).count == festivalCards.count else { return false }
         guard board.cells.count == DiaryBalance.default.board.cellCount else { return false }
         guard energy.current >= 0, energy.current <= DiaryBalance.default.energy.max else { return false }
         guard cats[.xiaoju] != nil else { return false }

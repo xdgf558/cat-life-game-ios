@@ -145,6 +145,71 @@ enum GameStrings {
         text("weekend.line.\(customer.rawValue)")
     }
 
+    static func festivalName(_ id: FestivalID) -> String {
+        text("festival.\(id.rawValue).name")
+    }
+
+    static func festivalShortName(_ id: FestivalID) -> String {
+        text("festival.\(id.rawValue).shortName")
+    }
+
+    static func festivalBadge(_ id: FestivalID) -> String {
+        text("festival.\(id.rawValue).badge")
+    }
+
+    static func festivalLimitedTag(_ id: FestivalID) -> String {
+        text("festival.\(id.rawValue).limitedTag")
+    }
+
+    static func festivalCurrency(_ id: FestivalID) -> String {
+        text("festival.\(id.rawValue).currency")
+    }
+
+    static func festivalOrderLine(_ id: FestivalID, customer: CustomerID) -> String {
+        text("festival.\(id.rawValue).order.\(customer.rawValue)")
+    }
+
+    static func festivalStationTitle(_ id: FestivalID, step: Int) -> String {
+        text("festival.\(id.rawValue).station.\(step).title")
+    }
+
+    static func festivalStationMessage(_ id: FestivalID, step: Int) -> String {
+        text("festival.\(id.rawValue).station.\(step).message")
+    }
+
+    static func festivalRewardLabel(_ reward: FestivalReward, festival: FestivalID) -> String {
+        switch reward {
+        case .furniture(let id): furnitureName(id)
+        case .treasure(let id): treasureName(id)
+        case .photo(let id): format("festival.photoRewardFormat", photoTitle(id))
+        case .card: text("festival.\(festival.rawValue).cardReward")
+        }
+    }
+
+    static func festivalProgressLabel(
+        festival: FestivalID,
+        progress: FestivalProgress,
+        station: FestivalStationDef
+    ) -> String {
+        let r = station.req
+        var parts: [String] = []
+        func add(_ label: String, have: Int, need: Int?) {
+            if let need, need > 0 {
+                parts.append("\(label) \(min(have, need))/\(need)")
+            }
+        }
+        add(festivalCurrency(festival), have: progress.points, need: r.points)
+        add(text("festival.req.pets"), have: progress.pets, need: r.pets)
+        add(text("festival.req.feeds"), have: progress.feeds, need: r.feeds)
+        add(text("festival.req.interacts"), have: progress.interacts, need: r.interacts)
+        add(text("festival.req.orders"), have: progress.orders, need: r.orders)
+        return parts.joined(separator: " · ")
+    }
+
+    static func festivalCardBody(_ id: FestivalID, days: Int, isDuo: Bool) -> String {
+        format(isDuo ? "festival.card.\(id.rawValue).duo" : "festival.card.\(id.rawValue).solo", days)
+    }
+
     static func milestoneTitle(_ id: MilestoneID) -> String {
         text("milestone.\(id.rawValue).title")
     }

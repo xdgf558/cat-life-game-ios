@@ -15,7 +15,7 @@ struct HomeView: View {
     @State private var dragStartPos: (x: Double, bottom: Double)?
     @State private var dragPreviewPos: (x: Double, bottom: Double)?
     @State private var resetArmedRoom: RoomID?
-    @State private var decorateGroup: FurnitureTheme?
+    @State private var decorateGroup: FurnitureGroup?
 
     private var activeCatState: DiaryCatState {
         store.state.cats[store.effectiveSelectedCatID] ?? store.state.primaryCat
@@ -80,8 +80,12 @@ struct HomeView: View {
                             .allowsHitTesting(false)
                     }
 
-                    // Subtle atmospheric vignette in night/rain + seasonal window/balcony particles
-                    let particleKind = SeasonParticleKind.resolve(season: store.currentSeason, light: store.sceneLight)
+                    // Subtle atmospheric vignette in night/rain + seasonal / Christmas window & balcony particles
+                    let particleKind = SeasonParticleKind.resolve(
+                        season: store.currentSeason,
+                        light: store.sceneLight,
+                        festivalActive: store.isFestivalActive
+                    )
                     if store.sceneLight == .night {
                         RadialGradient(
                             colors: [.clear, Color.black.opacity(0.24)],
@@ -90,7 +94,7 @@ struct HomeView: View {
                             endRadius: frame.height * 0.62
                         )
                         .allowsHitTesting(false)
-                    } else if store.sceneLight == .rain && particleKind != .snow && !reduceMotion {
+                    } else if store.sceneLight == .rain && particleKind != .snow && particleKind != .xmas && !reduceMotion {
                         RainShimmerOverlay()
                             .allowsHitTesting(false)
                     }
@@ -152,7 +156,7 @@ struct HomeView: View {
 
                     // Resident cats (hidden while decorating)
                     if !store.isDecorating {
-                        TimelineView(.animation(paused: !store.hasActiveWalk || reduceMotion || store.isReduceMotionEnabled)) { context in
+                        TimelineView(.animation(paused: !store.hasActiveCatAnimation || reduceMotion || store.isReduceMotionEnabled)) { context in
                             let now = context.date
                             ZStack {
                                 if store.isXiaojuInActiveRoom {
@@ -194,6 +198,10 @@ struct HomeView: View {
 
                         if store.showingOfflineNote, let noteID = store.offlineNoteID {
                             offlineNoteCard(noteID)
+                        }
+
+                        if store.shouldShowFestivalIntro, let fp = store.festivalProgress {
+                            festivalIntroBanner(fp.festival.def)
                         }
 
                         if let arrival = store.state.home.pendingArrival, !isTutorial {
@@ -285,6 +293,12 @@ struct HomeView: View {
     // MARK: - Furniture Actor & Decorate Gestures
 
     private func furnitureSize(_ id: FurnitureID, frameWidth: CGFloat) -> CGFloat {
+        switch id {
+        case .xmasStocking: return frameWidth * 0.28
+        case .xmasTree: return frameWidth * 0.30
+        case .xmasGiftbed: return frameWidth * 0.31
+        default: break
+        }
         switch DiaryCatalog.furnitureDef(id)?.layer ?? .floor {
         case .flat: return frameWidth * 0.42
         case .wall: return frameWidth * 0.30
@@ -461,21 +475,40 @@ struct HomeView: View {
 
     private func xiaojuActorView(in frame: CGRect, at date: Date) -> some View {
         let snap = store.renderSnapshot(for: .primary, at: date, reduceMotion: reduceMotion)
+        let activeAnim = (!reduceMotion && !store.isReduceMotionEnabled)
+            ? store.xiaojuInteraction.flatMap { $0.isFinished(at: date) ? nil : $0 }
+            : nil
+        let stage = activeAnim?.lockedStage ?? primaryStage
         let depth = min(1.06, max(0.92, 1.0 + (snap.spot.y - store.activeRoom.defaultXiaojuSpot.y) * 0.6))
-        let catSize = frame.width * 0.41 * primaryStage.displayScale * CGFloat(depth)
+        let catSize = frame.width * 0.41 * stage.displayScale * CGFloat(depth)
         let cx = frame.minX + frame.width * snap.spot.x
         let cy = frame.minY + frame.height * snap.spot.y
-        let assetName = snap.isWalking
-            ? CatHomePose.walkAssetName(frame: snap.walkFrame, stage: primaryStage, cat: .primary)
-            : store.displayedPose(for: .primary).assetName(stage: primaryStage, cat: .primary)
-        let walkBobY: CGFloat = snap.isWalking ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
+        let animProgress = activeAnim?.progress(at: date) ?? 0
+        let side = CatInteractionMath.interactSide(spotX: snap.spot.x)
+        let bodyMotion = activeAnim.map {
+            CatInteractionMath.bodyMotion(kind: $0.kind, item: $0.item, t: animProgress, side: side, catSize: catSize)
+        } ?? .identity
+        let flipped: Bool = if let anim = activeAnim {
+            CatInteractionMath.shouldFlip(kind: anim.kind, t: animProgress, side: side)
+        } else {
+            snap.facingLeft
+        }
+        let assetName: String = if let anim = activeAnim {
+            CatInteractionMath.pose(kind: anim.kind, t: animProgress).assetName(stage: stage, cat: .primary)
+        } else if snap.isWalking {
+            CatHomePose.walkAssetName(frame: snap.walkFrame, stage: stage, cat: .primary)
+        } else {
+            store.displayedPose(for: .primary).assetName(stage: stage, cat: .primary)
+        }
+        let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
+        let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.018 : 1.0
 
         return ZStack {
             Ellipse()
                 .fill(RoomTheme.ink.opacity(0.20))
                 .frame(width: catSize * 0.68, height: catSize * 0.16)
                 .blur(radius: 7)
-                .offset(y: catSize * 0.38)
+                .offset(x: bodyMotion.dx * 0.7, y: catSize * 0.38)
 
             if tutorialStep == .meet && !reduceMotion {
                 Circle()
@@ -489,13 +522,14 @@ struct HomeView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
-                .scaleEffect(x: snap.facingLeft ? -1.0 : 1.0, y: 1.0)
+                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX, y: bodyMotion.scaleY, anchor: .bottom)
+                .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
+                .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
                 .scaleEffect(
                     x: catPressed ? 1.06 : 1.0,
-                    y: catPressed ? 0.93 : (!snap.isWalking && idleBreathe && !reduceMotion ? 1.018 : 1.0),
+                    y: catPressed ? 0.93 : breatheScaleY,
                     anchor: .bottom
                 )
-                .offset(y: walkBobY)
                 .animation(.spring(response: 0.24, dampingFraction: 0.52), value: catPressed)
                 .onTapGesture {
                     catPressed = true
@@ -509,6 +543,19 @@ struct HomeView: View {
                 .accessibilityLabel(GameStrings.text("home.tapCatHint"))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("homeCatButton")
+
+            if let anim = activeAnim {
+                CatInteractPropOverlay(
+                    cat: .primary,
+                    stage: stage,
+                    kind: anim.kind,
+                    item: anim.item,
+                    t: animProgress,
+                    side: side,
+                    catSize: catSize
+                )
+                .allowsHitTesting(false)
+            }
 
             ForEach(heartBursts) { heart in
                 Image(systemName: "heart.fill")
@@ -531,33 +578,52 @@ struct HomeView: View {
 
     private func xueqiuActorView(in frame: CGRect, at date: Date) -> some View {
         let snap = store.renderSnapshot(for: .xueqiu, at: date, reduceMotion: reduceMotion)
+        let activeAnim = (!reduceMotion && !store.isReduceMotionEnabled)
+            ? store.xueqiuInteraction.flatMap { $0.isFinished(at: date) ? nil : $0 }
+            : nil
         let depth = min(1.06, max(0.92, 1.0 + (snap.spot.y - RoomID.defaultXueqiuSpot.y) * 0.6))
         let catSize = frame.width * 0.37 * CGFloat(depth)
         let cx = frame.minX + frame.width * snap.spot.x
         let cy = frame.minY + frame.height * snap.spot.y
-        let assetName = snap.isWalking
-            ? CatHomePose.walkAssetName(frame: snap.walkFrame, cat: .xueqiu)
-            : store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu)
-        let walkBobY: CGFloat = snap.isWalking ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
+        let animProgress = activeAnim?.progress(at: date) ?? 0
+        let side = CatInteractionMath.interactSide(spotX: snap.spot.x)
+        let bodyMotion = activeAnim.map {
+            CatInteractionMath.bodyMotion(kind: $0.kind, item: $0.item, t: animProgress, side: side, catSize: catSize)
+        } ?? .identity
+        let flipped: Bool = if let anim = activeAnim {
+            CatInteractionMath.shouldFlip(kind: anim.kind, t: animProgress, side: side)
+        } else {
+            snap.facingLeft
+        }
+        let assetName: String = if let anim = activeAnim {
+            CatInteractionMath.pose(kind: anim.kind, t: animProgress).assetName(cat: .xueqiu)
+        } else if snap.isWalking {
+            CatHomePose.walkAssetName(frame: snap.walkFrame, cat: .xueqiu)
+        } else {
+            store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu)
+        }
+        let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
+        let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.015 : 1.0
 
         return ZStack {
             Ellipse()
                 .fill(RoomTheme.ink.opacity(0.18))
                 .frame(width: catSize * 0.65, height: catSize * 0.15)
                 .blur(radius: 6)
-                .offset(y: catSize * 0.38)
+                .offset(x: bodyMotion.dx * 0.7, y: catSize * 0.38)
 
             Image(assetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
-                .scaleEffect(x: snap.facingLeft ? -1.0 : 1.0, y: 1.0)
+                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX, y: bodyMotion.scaleY, anchor: .bottom)
+                .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
+                .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
                 .scaleEffect(
                     x: xueqiuPressed ? 1.06 : 1.0,
-                    y: xueqiuPressed ? 0.93 : (!snap.isWalking && idleBreathe && !reduceMotion ? 1.015 : 1.0),
+                    y: xueqiuPressed ? 0.93 : breatheScaleY,
                     anchor: .bottom
                 )
-                .offset(y: walkBobY)
                 .animation(.spring(response: 0.24, dampingFraction: 0.52), value: xueqiuPressed)
                 .onTapGesture {
                     xueqiuPressed = true
@@ -570,6 +636,19 @@ struct HomeView: View {
                 .accessibilityLabel(GameStrings.text("home.tapXueqiuHint"))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("homeXueqiuButton")
+
+            if let anim = activeAnim {
+                CatInteractPropOverlay(
+                    cat: .xueqiu,
+                    stage: .kitten,
+                    kind: anim.kind,
+                    item: anim.item,
+                    t: animProgress,
+                    side: side,
+                    catSize: catSize
+                )
+                .allowsHitTesting(false)
+            }
 
             if let bubbleKey = store.xueqiuBubbleKey {
                 speechBubble(GameStrings.text(bubbleKey))
@@ -714,44 +793,117 @@ struct HomeView: View {
                 }
             }
 
-            // Tilted Sticky Note for Today's Wish
-            if let wish = store.state.home.wish, !isTutorial {
-                Button {
-                    store.notices.show(GameStrings.wishHint(wish.goal, bonusXP: DiaryBalance.default.cat.wishBonusXP))
-                } label: {
-                    ZStack(alignment: .top) {
-                        HStack(spacing: 6) {
-                            Image(systemName: wish.completed ? "checkmark.seal.fill" : "sparkle")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(wish.completed ? RoomTheme.mint : RoomTheme.coral)
-                            Text("\(GameStrings.text("wish.title")) · \(GameStrings.wishLabel(wish.goal))")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(RoomTheme.ink)
-                            if wish.completed {
-                                Text(GameStrings.text("wish.doneBadge"))
-                                    .font(.system(size: 10, weight: .heavy))
-                                    .foregroundStyle(RoomTheme.darkMint)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(RoomTheme.paleMint, in: Capsule())
+            // Tilted Sticky Note for Today's Wish + Top-Right Christmas Stocking Entry
+            HStack(alignment: .top, spacing: 8) {
+                if let wish = store.state.home.wish, !isTutorial {
+                    Button {
+                        store.notices.show(GameStrings.wishHint(wish.goal, bonusXP: DiaryBalance.default.cat.wishBonusXP))
+                    } label: {
+                        ZStack(alignment: .top) {
+                            HStack(spacing: 6) {
+                                Image(systemName: wish.completed ? "checkmark.seal.fill" : "sparkle")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(wish.completed ? RoomTheme.mint : RoomTheme.coral)
+                                Text("\(GameStrings.text("wish.title")) · \(GameStrings.wishLabel(wish.goal))")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundStyle(RoomTheme.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                if wish.completed {
+                                    Text(GameStrings.text("wish.doneBadge"))
+                                        .font(.system(size: 10, weight: .heavy))
+                                        .foregroundStyle(RoomTheme.darkMint)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(RoomTheme.paleMint, in: Capsule())
+                                }
                             }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 10)
-                        .padding(.bottom, 7)
-                        .background(RoomTheme.rewardPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RoomTheme.rewardBorder, lineWidth: 1.2))
-                        .shadow(color: RoomTheme.ink.opacity(0.12), radius: 5, y: 3)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                            .padding(.bottom, 7)
+                            .background(RoomTheme.rewardPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RoomTheme.rewardBorder, lineWidth: 1.2))
+                            .shadow(color: RoomTheme.ink.opacity(0.12), radius: 5, y: 3)
 
-                        WashiTapeStrip(tint: RoomTheme.gold.opacity(0.45), width: 34)
-                            .offset(y: -5)
+                            WashiTapeStrip(tint: RoomTheme.gold.opacity(0.45), width: 34)
+                                .offset(y: -5)
+                        }
                     }
+                    .buttonStyle(CraftIconBadgeButtonStyle())
+                    .rotationEffect(.degrees(-1.1))
+                    .padding(.leading, 4)
                 }
-                .buttonStyle(CraftIconBadgeButtonStyle())
-                .rotationEffect(.degrees(-1.1))
-                .padding(.leading, 4)
+
+                Spacer(minLength: 4)
+
+                if !isTutorial, let fp = store.festivalProgress {
+                    let hasReady = !store.festivalClaimableSteps.isEmpty
+                    Button {
+                        store.openFestivalSheet()
+                    } label: {
+                        VStack(spacing: 2) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(fp.festival.def.iconAssetName)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 30, height: 30)
+                                    .frame(width: 42, height: 42)
+                                    .background(WarmGlassBackground(cornerRadius: 21, tintOpacity: 0.90))
+                                    .overlay(Circle().stroke(hasReady ? RoomTheme.coral : RoomTheme.gold.opacity(0.6), lineWidth: hasReady ? 1.8 : 1.1))
+                                if hasReady {
+                                    Circle()
+                                        .fill(RoomTheme.coral)
+                                        .frame(width: 11, height: 11)
+                                        .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                        .offset(x: 2, y: -2)
+                                }
+                            }
+                            Text(GameStrings.festivalShortName(fp.festival.def.id))
+                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                .foregroundStyle(RoomTheme.ink)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(RoomTheme.paper.opacity(0.92), in: Capsule())
+                        }
+                    }
+                    .buttonStyle(CraftIconBadgeButtonStyle())
+                    .accessibilityLabel(GameStrings.festivalName(fp.festival.def.id))
+                    .accessibilityIdentifier("homeFestivalButton")
+                }
             }
         }
+    }
+
+    private func festivalIntroBanner(_ def: FestivalDef) -> some View {
+        HStack(spacing: 10) {
+            Image(def.iconAssetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 34, height: 34)
+            Text(GameStrings.text("festival.\(def.id.rawValue).intro"))
+                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .foregroundStyle(RoomTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                store.dismissFestivalIntro()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(RoomTheme.secondary.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(GameStrings.text("common.close"))
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.992, green: 0.965, blue: 0.925).opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.55), lineWidth: 1.4))
+        .shadow(color: RoomTheme.ink.opacity(0.14), radius: 7, y: 3)
+        .onTapGesture {
+            store.openFestivalSheet()
+        }
+        .accessibilityIdentifier("festivalIntroBanner")
     }
 
     private func pendingGiftBanner(_ arrival: OutingArrival) -> some View {
@@ -868,20 +1020,20 @@ struct HomeView: View {
     }
 
     static func resolveDecorateDockBar(
-        ownedGroups: [FurnitureTheme],
-        selectedGroup: FurnitureTheme?
-    ) -> (showBar: Bool, activeGroup: FurnitureTheme?, showsAllChip: Bool, batchTheme: FurnitureTheme?) {
-        let hasSeasonal = ownedGroups.contains { $0 != .basic }
+        ownedGroups: [FurnitureGroup],
+        selectedGroup: FurnitureGroup?
+    ) -> (showBar: Bool, activeGroup: FurnitureGroup?, showsAllChip: Bool, batchTheme: FurnitureTheme?) {
+        let hasSeasonal = ownedGroups.contains { $0.batchTheme != nil }
         let showBar = ownedGroups.count > 1 || hasSeasonal
-        let activeGroup: FurnitureTheme?
-        if ownedGroups.count == 1, let sole = ownedGroups.first, sole != .basic {
+        let activeGroup: FurnitureGroup?
+        if ownedGroups.count == 1, let sole = ownedGroups.first, sole.batchTheme != nil {
             activeGroup = sole
         } else if let g = selectedGroup, ownedGroups.contains(g) {
             activeGroup = g
         } else {
             activeGroup = nil
         }
-        let batchTheme = (activeGroup != nil && activeGroup != .basic) ? activeGroup : nil
+        let batchTheme = activeGroup?.batchTheme
         return (showBar, activeGroup, ownedGroups.count > 1, batchTheme)
     }
 
@@ -923,7 +1075,7 @@ struct HomeView: View {
                         .accessibilityIdentifier("decoratePlaceSetButton")
 
                         Button(GameStrings.text("decorate.storeSet")) {
-                            if let sel = selectedFurnitureID, DiaryLayout.furnitureGroup(sel) == theme {
+                            if let sel = selectedFurnitureID, DiaryLayout.furnitureGroup(sel).batchTheme == theme {
                                 selectedFurnitureID = nil
                             }
                             store.storeThemeSet(theme)
@@ -1009,11 +1161,12 @@ struct HomeView: View {
         .background(WarmGlassBackground(cornerRadius: 24, tintOpacity: 0.94))
     }
 
-    private func decorateGroupTitle(_ group: FurnitureTheme) -> String {
+    private func decorateGroupTitle(_ group: FurnitureGroup) -> String {
         switch group {
         case .basic: GameStrings.text("decorate.group.basic")
         case .winter: GameStrings.text("decorate.group.winter")
         case .spring: GameStrings.text("decorate.group.spring")
+        case .festival: GameStrings.text("decorate.group.festival")
         }
     }
 
@@ -1413,9 +1566,11 @@ enum SeasonParticleKind: Equatable {
     case firefly
     case leaf
     case snow
+    case xmas
 
-    static func resolve(season: Season, light: SceneLight) -> SeasonParticleKind? {
-        switch (season, light) {
+    static func resolve(season: Season, light: SceneLight, festivalActive: Bool = false) -> SeasonParticleKind? {
+        if festivalActive { return .xmas }
+        return switch (season, light) {
         case (.spring, .day): .petal
         case (.summer, .night): .firefly
         case (.autumn, .day): .leaf
@@ -1424,12 +1579,16 @@ enum SeasonParticleKind: Equatable {
         }
     }
 
+    static func isXmasStar(_ index: Int) -> Bool {
+        index % 3 == 2
+    }
+
     var periodSeconds: Double {
         switch self {
         case .petal: 9.0
         case .firefly: 6.0
         case .leaf: 8.0
-        case .snow: 7.0
+        case .snow, .xmas: 7.0
         }
     }
 }
@@ -1480,7 +1639,21 @@ private struct SeasonParticlesOverlay: View {
                     let t = ((now / period) + Self.hash(i, salt: 2)).truncatingRemainder(dividingBy: 1.0)
                     let phase = Self.hash(i, salt: 3) * Double.pi * 2.0
 
-                    if kind == .firefly {
+                    if kind == .xmas && SeasonParticleKind.isXmasStar(i) {
+                        let x = area.minX + area.width * (0.15 + 0.7 * Self.hash(i, salt: 4))
+                        let y = area.minY + area.height * (0.12 + 0.45 * Self.hash(i, salt: 5))
+                        let s = max(2.6, frame.width * 0.007)
+                        let alpha = 0.35 + 0.65 * max(0, sin(t * .pi * 4 + phase))
+                        let glow = CGRect(x: x - s * 1.6, y: y - s * 1.6, width: s * 3.2, height: s * 3.2)
+                        ctx.fill(Path(ellipseIn: glow), with: .color(Color(red: 1.0, green: 0.839, blue: 0.471).opacity(alpha * 0.32)))
+                        var star = Path()
+                        star.move(to: CGPoint(x: x, y: y - s * 1.5))
+                        star.addQuadCurve(to: CGPoint(x: x + s * 1.5, y: y), control: CGPoint(x: x, y: y))
+                        star.addQuadCurve(to: CGPoint(x: x, y: y + s * 1.5), control: CGPoint(x: x, y: y))
+                        star.addQuadCurve(to: CGPoint(x: x - s * 1.5, y: y), control: CGPoint(x: x, y: y))
+                        star.addQuadCurve(to: CGPoint(x: x, y: y - s * 1.5), control: CGPoint(x: x, y: y))
+                        ctx.fill(star, with: .color(Color(red: 1.0, green: 0.851, blue: 0.541).opacity(alpha)))
+                    } else if kind == .firefly {
                         let cx = area.minX + area.width * (0.15 + 0.7 * Self.hash(i, salt: 4))
                         let cy = area.minY + area.height * (0.25 + 0.6 * Self.hash(i, salt: 5))
                         let x = cx + sin(t * .pi * 2 + phase) * area.width * 0.08
@@ -1492,7 +1665,7 @@ private struct SeasonParticlesOverlay: View {
                         let core = CGRect(x: x - s, y: y - s, width: s * 2, height: s * 2)
                         ctx.fill(Path(ellipseIn: core), with: .color(Color(red: 1.0, green: 0.96, blue: 0.72).opacity(alpha)))
                     } else {
-                        let snowy = kind == .snow
+                        let snowy = kind == .snow || kind == .xmas
                         let drift = snowy ? 0.04 : 0.18
                         let sway = snowy ? 0.03 : 0.05
                         let x0 = area.minX + area.width * (0.1 + 0.9 * Self.hash(i, salt: 4))
@@ -1508,7 +1681,7 @@ private struct SeasonParticlesOverlay: View {
                         layer.translateBy(x: x, y: y)
                         layer.rotate(by: .radians(angle))
                         switch kind {
-                        case .snow:
+                        case .snow, .xmas:
                             let rect = CGRect(x: -s, y: -s, width: s * 2, height: s * 2)
                             layer.fill(Path(ellipseIn: rect), with: .color(.white.opacity(alpha)))
                         case .petal:
@@ -1530,5 +1703,709 @@ private struct SeasonParticlesOverlay: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Cat Eating 2-Frame & 5-Toy Interaction Math & Props (WX PR #68 + PR #72)
+
+struct CatBodyMotion: Equatable, Sendable {
+    let dx: CGFloat
+    let dy: CGFloat
+    let scaleX: CGFloat
+    let scaleY: CGFloat
+    let rot: Double
+
+    static let identity = CatBodyMotion(dx: 0, dy: 0, scaleX: 1, scaleY: 1, rot: 0)
+}
+
+enum CatInteractionMath {
+    static let chews: Double = 4.0
+
+    static func clamp01(_ value: Double) -> Double {
+        min(1, max(0, value))
+    }
+
+    static func easeOut(_ t: Double) -> Double {
+        let u = clamp01(t)
+        return 1 - (1 - u) * (1 - u)
+    }
+
+    static func easeInOut(_ t: Double) -> Double {
+        let u = clamp01(t)
+        return u < 0.5 ? 2 * u * u : 1 - pow(-2 * u + 2, 2) / 2
+    }
+
+    static func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double {
+        a + (b - a) * t
+    }
+
+    /// Cat on the right side (e.g. Xueqiu at x=0.74) interacts on its left (-1) so props stay on screen.
+    static func interactSide(spotX: Double) -> CGFloat {
+        spotX > 0.55 ? -1 : 1
+    }
+
+    /// 4 chews across `0.16..<0.82`; returns local chew phase in `[0, 1)` or nil outside chewing.
+    static func chewPhase(t: Double) -> Double? {
+        guard t >= 0.16 && t < 0.82 else { return nil }
+        let local = ((t - 0.16) / 0.66) * chews
+        return local - floor(local)
+    }
+
+    static func pose(kind: CatInteractionKind, t: Double) -> CatHomePose {
+        let clamped = clamp01(t)
+        switch kind {
+        case .play:
+            return .play
+        case .eat:
+            if clamped >= 0.82 { return .happy }
+            guard let phase = chewPhase(t: clamped) else { return .eat }
+            return phase < 0.5 ? .eat1 : .eat2
+        }
+    }
+
+    static func shouldFlip(kind: CatInteractionKind, t: Double, side: CGFloat) -> Bool {
+        let clamped = clamp01(t)
+        switch kind {
+        case .eat: return clamped < 0.82 && side < 0
+        case .play: return side < 0
+        }
+    }
+
+    /// Measured bowl coordinates inside each `*_eat` sprite (u from center, v from bottom edge, w relative width).
+    static func eatBowlSpec(cat: CatID, stage: CatGrowthStage) -> (u: CGFloat, v: CGFloat, w: CGFloat) {
+        if cat == .xueqiu { return (0.169, -0.253, 0.318) }
+        switch stage {
+        case .kitten: return (0.174, -0.275, 0.317)
+        case .junior: return (0.215, -0.186, 0.215)
+        case .adult: return (0.219, -0.230, 0.309)
+        }
+    }
+
+    /// Anchovy platter pours individual dried anchovies (`food_2`) into the bowl so the wooden tray never flies across the cat's face.
+    static func bowlPourItem(_ item: MergeItem) -> MergeItem {
+        item == MergeItem(chain: .food, level: 3) ? MergeItem(chain: .food, level: 2) : item
+    }
+
+    /// Warm cat meal (`food_4`) clips to an oval scoop of the meal inside its bowl so two bowls don't stack.
+    static func isBowlScoop(_ item: MergeItem) -> Bool {
+        item == MergeItem(chain: .food, level: 4)
+    }
+
+    static func bodyMotion(
+        kind: CatInteractionKind,
+        item: MergeItem,
+        t rawT: Double,
+        side: CGFloat,
+        catSize: CGFloat
+    ) -> CatBodyMotion {
+        let t = clamp01(rawT)
+        if kind == .eat {
+            if let k = chewPhase(t: t) {
+                let c = k < 0.5 ? sin(k * 2 * .pi) : 0
+                return CatBodyMotion(
+                    dx: side * catSize * 0.003 * CGFloat(c),
+                    dy: 0,
+                    scaleX: CGFloat(1 + 0.006 * c),
+                    scaleY: CGFloat(1 - 0.014 * c),
+                    rot: Double(side) * 0.02 * c
+                )
+            }
+            if t < 0.16 {
+                let k = sin((t / 0.16) * .pi)
+                return CatBodyMotion(
+                    dx: 0,
+                    dy: 0,
+                    scaleX: CGFloat(1 + 0.02 * k),
+                    scaleY: CGFloat(1 - 0.03 * k),
+                    rot: Double(side) * 0.02 * k
+                )
+            }
+            let hop = sin(((t - 0.82) / 0.18) * .pi)
+            return CatBodyMotion(
+                dx: 0,
+                dy: -CGFloat(hop) * catSize * 0.055,
+                scaleX: CGFloat(1 - 0.04 * hop),
+                scaleY: CGFloat(1 + 0.05 * hop),
+                rot: 0
+            )
+        }
+
+        let style = CatPlayStyle.of(item)
+        let isTower = item == MergeItem(chain: .wood, level: 5)
+        switch style {
+        case .ball:
+            if t < 0.16 {
+                let u = easeInOut(t / 0.16)
+                return CatBodyMotion(dx: -side * catSize * 0.04 * CGFloat(u), dy: 0, scaleX: CGFloat(1 + 0.09 * u), scaleY: CGFloat(1 - 0.11 * u), rot: -Double(side) * 0.05 * u)
+            }
+            if t < 0.56 {
+                let u = (t - 0.16) / 0.4
+                let arc = sin(u * .pi)
+                let takeoff = u < 0.22 ? 1 - easeOut(u / 0.22) : 0
+                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
+                let lunge = u < 0.55 ? easeOut(u / 0.55) : 1 - 0.45 * easeInOut((u - 0.55) / 0.45)
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(-0.04 + 0.2 * lunge),
+                    dy: -CGFloat(arc) * catSize * 0.17,
+                    scaleX: CGFloat(1 + 0.09 * takeoff - 0.07 * arc + 0.08 * land),
+                    scaleY: CGFloat(1 - 0.11 * takeoff + 0.09 * arc - 0.09 * land),
+                    rot: Double(side) * (-0.05 * takeoff + 0.1 * arc - 0.03 * land)
+                )
+            }
+            if t < 0.9 {
+                let u = (t - 0.56) / 0.34
+                let arc = sin(u * .pi)
+                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
+                let lunge = u < 0.5 ? lerp(0.07, 0.18, easeOut(u / 0.5)) : lerp(0.18, 0.04, easeInOut((u - 0.5) / 0.5))
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(lunge),
+                    dy: -CGFloat(arc) * catSize * 0.14,
+                    scaleX: CGFloat(1 - 0.06 * arc + 0.07 * land),
+                    scaleY: CGFloat(1 + 0.07 * arc - 0.08 * land),
+                    rot: Double(side) * 0.09 * arc
+                )
+            }
+            let u = easeOut((t - 0.9) / 0.1)
+            return CatBodyMotion(dx: side * catSize * CGFloat(0.04 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: 0)
+
+        case .teaser:
+            if t < 0.18 {
+                let u = easeInOut(t / 0.18)
+                return CatBodyMotion(dx: 0, dy: 0, scaleX: CGFloat(1 + 0.08 * u), scaleY: CGFloat(1 - 0.1 * u), rot: Double(side) * 0.04 * u)
+            }
+            if t < 0.54 {
+                let u = (t - 0.18) / 0.36
+                let arc = sin(u * .pi)
+                let takeoff = u < 0.22 ? 1 - easeOut(u / 0.22) : 0
+                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.08 * arc),
+                    dy: -CGFloat(arc) * catSize * 0.18,
+                    scaleX: CGFloat(1 + 0.08 * takeoff - 0.06 * arc + 0.07 * land),
+                    scaleY: CGFloat(1 - 0.1 * takeoff + 0.08 * arc - 0.08 * land),
+                    rot: Double(side) * (0.04 * takeoff + 0.08 * arc)
+                )
+            }
+            if t < 0.9 {
+                let u = (t - 0.54) / 0.36
+                let arc = sin(u * .pi)
+                let land = u > 0.8 ? sin(((u - 0.8) / 0.2) * .pi) : 0
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.12 * arc),
+                    dy: -CGFloat(arc) * catSize * 0.26,
+                    scaleX: CGFloat(1 - 0.08 * arc + 0.07 * land),
+                    scaleY: CGFloat(1 + 0.11 * arc - 0.08 * land),
+                    rot: Double(side) * 0.1 * arc
+                )
+            }
+            let u = (t - 0.9) / 0.1
+            let settle = sin(u * .pi) * 0.04
+            return CatBodyMotion(dx: 0, dy: 0, scaleX: CGFloat(1 + settle), scaleY: CGFloat(1 - settle), rot: 0)
+
+        case .cuddle:
+            if t < 0.16 {
+                let u = t / 0.16
+                let arc = sin(u * .pi)
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.1 * easeOut(u)),
+                    dy: -CGFloat(arc) * catSize * 0.08,
+                    scaleX: CGFloat(1 + 0.05 * arc),
+                    scaleY: CGFloat(1 - 0.06 * arc),
+                    rot: Double(side) * 0.08 * arc
+                )
+            }
+            if t < 0.86 {
+                let u = (t - 0.16) / 0.7
+                let rock = sin(u * .pi * 5)
+                let squash = abs(rock)
+                return CatBodyMotion(
+                    dx: side * catSize * 0.1 + catSize * CGFloat(rock * 0.045),
+                    dy: -CGFloat(squash) * catSize * 0.03,
+                    scaleX: CGFloat(1 + 0.06 * squash),
+                    scaleY: CGFloat(1 - 0.06 * squash),
+                    rot: rock * 0.13
+                )
+            }
+            let u = easeOut((t - 0.86) / 0.14)
+            return CatBodyMotion(dx: side * catSize * CGFloat(0.1 * (1 - u)), dy: -CGFloat(sin(u * .pi)) * catSize * 0.04, scaleX: 1, scaleY: 1, rot: 0)
+
+        case .scratch:
+            if t < 0.14 {
+                let u = easeOut(t / 0.14)
+                let dip = sin(u * .pi)
+                return CatBodyMotion(dx: side * catSize * CGFloat(0.08 * u), dy: 0, scaleX: CGFloat(1 + 0.04 * dip), scaleY: CGFloat(1 - 0.04 * dip), rot: Double(side) * 0.05 * u)
+            }
+            if isTower && t >= 0.5 && t < 0.68 {
+                let u = (t - 0.5) / 0.18
+                let hop = sin(u * .pi)
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.08 + 0.08 * hop),
+                    dy: -CGFloat(hop) * catSize * 0.22,
+                    scaleX: CGFloat(1 - 0.06 * hop),
+                    scaleY: CGFloat(1 + 0.08 * hop),
+                    rot: Double(side) * 0.05
+                )
+            }
+            if t < 0.86 {
+                let local = ((t - 0.14) / 0.72) * 4
+                let u = local - floor(local)
+                let swipe = sin(u * .pi)
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.08 + 0.045 * swipe),
+                    dy: -CGFloat(swipe) * catSize * 0.025,
+                    scaleX: CGFloat(1 + 0.06 * swipe),
+                    scaleY: CGFloat(1 - 0.07 * swipe),
+                    rot: Double(side) * (0.05 + 0.08 * swipe)
+                )
+            }
+            let u = easeOut((t - 0.86) / 0.14)
+            return CatBodyMotion(dx: side * catSize * CGFloat(0.08 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: Double(side) * 0.05 * (1 - u))
+
+        case .garden:
+            if t < 0.28 {
+                let u = t / 0.28
+                let sniff = sin(u * .pi * 2)
+                let approach = easeOut(u)
+                return CatBodyMotion(
+                    dx: side * catSize * CGFloat(0.06 * approach + 0.02 * max(0, sniff)),
+                    dy: 0,
+                    scaleX: CGFloat(1 + 0.03 * abs(sniff)),
+                    scaleY: CGFloat(1 - 0.03 * abs(sniff)),
+                    rot: Double(side) * (0.06 * sin(u * .pi) + 0.04 * sniff)
+                )
+            }
+            if t < 0.88 {
+                let u = (t - 0.28) / 0.6
+                let env = min(1, min(u / 0.15, (1 - u) / 0.22))
+                let sway = sin(u * .pi * 4) * easeInOut(env)
+                let bounce = abs(sway)
+                return CatBodyMotion(
+                    dx: side * catSize * 0.06 + catSize * CGFloat(sway * 0.05),
+                    dy: -CGFloat(bounce) * catSize * 0.05,
+                    scaleX: CGFloat(1 - 0.03 * bounce),
+                    scaleY: CGFloat(1 + 0.04 * bounce),
+                    rot: sway * 0.15
+                )
+            }
+            let u = easeOut((t - 0.88) / 0.12)
+            return CatBodyMotion(dx: side * catSize * CGFloat(0.06 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: 0)
+        }
+    }
+}
+
+/// Renders the animated food/toy prop & lightweight vector particles (steam, crumbs, hit bursts, scratch arcs, leaves)
+/// in the cat's local coordinate space (centered at cat sprite midpoint).
+private struct CatInteractPropOverlay: View {
+    let cat: CatID
+    let stage: CatGrowthStage
+    let kind: CatInteractionKind
+    let item: MergeItem
+    let t: Double
+    let side: CGFloat
+    let catSize: CGFloat
+
+    var body: some View {
+        ZStack {
+            if kind == .eat {
+                eatPropLayer
+            } else {
+                playPropLayer
+            }
+            effectsCanvas
+        }
+        .frame(width: catSize * 1.9, height: catSize * 1.5)
+    }
+
+    private var bowlPoint: (x: CGFloat, y: CGFloat, size: CGFloat) {
+        let spec = CatInteractionMath.eatBowlSpec(cat: cat, stage: stage)
+        let bx = (side < 0 ? -spec.u : spec.u) * catSize
+        let by = (0.5 + spec.v) * catSize
+        let propSize = max(24, min(42, spec.w * catSize * 0.62))
+        return (bx, by, propSize)
+    }
+
+    @ViewBuilder
+    private var eatPropLayer: some View {
+        let bowl = bowlPoint
+        let shown = CatInteractionMath.bowlPourItem(item)
+        let isScoop = CatInteractionMath.isBowlScoop(item)
+        let fromX = side * catSize * 0.08
+        let fromY = catSize * 0.56
+
+        if t < 0.18 {
+            let u = t / 0.18
+            let e = CatInteractionMath.easeOut(u)
+            let x = CGFloat(CatInteractionMath.lerp(Double(fromX), Double(bowl.x), e))
+            let y = CGFloat(CatInteractionMath.lerp(Double(fromY), Double(bowl.y - bowl.size * 0.05), e) - sin(u * .pi) * 52)
+            let scale = CGFloat(CatInteractionMath.lerp(1.15, 1.0, e))
+            let rot = CatInteractionMath.lerp(-Double(side) * 0.28, 0, e)
+            foodSprite(shown, size: bowl.size * scale, isScoop: isScoop)
+                .rotationEffect(.radians(rot))
+                .offset(x: x, y: y)
+        } else if t < 0.30 {
+            let u = (t - 0.18) / 0.12
+            let squash = sin(min(1, u * 2) * .pi) * 0.18
+            let sink = CatInteractionMath.easeInOut(u)
+            let y = bowl.y - bowl.size * 0.05 + bowl.size * 0.25 * CGFloat(sink)
+            foodSprite(shown, size: max(1, bowl.size * CGFloat(1 - sink)), isScoop: isScoop)
+                .scaleEffect(x: CGFloat(1 + squash), y: CGFloat(1 - squash))
+                .opacity(1 - sink * 0.5)
+                .offset(x: bowl.x, y: y)
+        }
+    }
+
+    @ViewBuilder
+    private func foodSprite(_ food: MergeItem, size: CGFloat, isScoop: Bool) -> some View {
+        if isScoop {
+            Image(food.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size * 1.85, height: size * 1.85)
+                .offset(y: size * 0.04)
+                .frame(width: size * 0.9, height: size * 0.52)
+                .clipShape(Ellipse())
+        } else {
+            Image(food.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        }
+    }
+
+    @ViewBuilder
+    private var playPropLayer: some View {
+        let style = CatPlayStyle.of(item)
+        let propSize = max(34, min(50, catSize * 0.34))
+        let floorY = catSize * 0.34
+        let fromX = side * catSize * 0.10
+        let fromY = catSize * 0.58
+
+        switch style {
+        case .ball:
+            let hit1X = side * catSize * 0.34
+            let hit2X = side * catSize * 0.38
+            let farX = side * catSize * 0.62
+            let groundY = floorY - propSize * 0.36
+            let hitY = floorY - catSize * 0.38
+            let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
+                if t < 0.16 {
+                    let u = t / 0.16
+                    let e = CatInteractionMath.easeOut(u)
+                    return (
+                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(hit1X), e)),
+                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(groundY), e) - sin(u * .pi) * 48),
+                        Double(side) * u * 3.2, 1, 1, 1
+                    )
+                } else if t < 0.32 {
+                    let u = (t - 0.16) / 0.16
+                    let sq = u < 0.25 ? sin((u / 0.25) * .pi) : 0
+                    return (
+                        hit1X,
+                        CGFloat(CatInteractionMath.lerp(Double(groundY), Double(hitY), CatInteractionMath.easeOut(u))),
+                        Double(side) * (3.2 + u * 2.2),
+                        CGFloat(1 + 0.16 * sq), CGFloat(1 - 0.16 * sq), 1
+                    )
+                } else if t < 0.68 {
+                    let u = (t - 0.32) / 0.36
+                    let hit = u < 0.14 ? sin((u / 0.14) * .pi) : 0
+                    if u < 0.55 {
+                        let k = u / 0.55
+                        return (
+                            CGFloat(CatInteractionMath.lerp(Double(hit1X), Double(farX), CatInteractionMath.easeOut(k))),
+                            CGFloat(CatInteractionMath.lerp(Double(hitY), Double(groundY), k * k) - sin(k * .pi) * 18),
+                            Double(side) * (5.4 + u * 7.5), CGFloat(1 - 0.18 * hit), CGFloat(1 + 0.18 * hit), 1
+                        )
+                    } else {
+                        let k = (u - 0.55) / 0.45
+                        return (
+                            CGFloat(CatInteractionMath.lerp(Double(farX), Double(hit2X), CatInteractionMath.easeInOut(k))),
+                            CGFloat(CatInteractionMath.lerp(Double(groundY), Double(hitY), CatInteractionMath.easeOut(k))),
+                            Double(side) * (5.4 + u * 7.5), 1, 1, 1
+                        )
+                    }
+                } else {
+                    let u = (t - 0.68) / 0.32
+                    let k = min(1, u * 1.15)
+                    let alpha = t > 0.86 ? max(0, 1 - (t - 0.86) / 0.14) : 1
+                    return (
+                        CGFloat(CatInteractionMath.lerp(Double(hit2X), Double(farX), CatInteractionMath.easeOut(k))),
+                        CGFloat(CatInteractionMath.lerp(Double(hitY), Double(groundY), k * k) - sin(min(1, u) * .pi) * 14),
+                        Double(side) * (12.9 + u * 6.5), 1, 1, alpha
+                    )
+                }
+            }()
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: propSize, height: propSize)
+                .scaleEffect(x: state.sx, y: state.sy)
+                .rotationEffect(.radians(state.rot))
+                .opacity(state.alpha)
+                .offset(x: state.x, y: state.y)
+
+        case .teaser:
+            let enter = t < 0.16 ? CatInteractionMath.easeOut(t / 0.16) : 1
+            let exit = t > 0.88 ? max(0, 1 - (t - 0.88) / 0.12) : 1
+            let lift = t < 0.44 ? 0 : (t < 0.64 ? CatInteractionMath.easeInOut((t - 0.44) / 0.2) : 1)
+            let sway = sin(t * .pi * 5) * 8
+            let hit1 = (t > 0.35 && t < 0.51) ? sin(((t - 0.35) / 0.16) * .pi) : 0
+            let hit2 = (t > 0.71 && t < 0.87) ? sin(((t - 0.71) / 0.16) * .pi) : 0
+            let tx = Double(side * catSize * 0.34) + sway
+            let ty = CatInteractionMath.lerp(Double(-catSize * 0.14), Double(-catSize * 0.30), lift) + cos(t * .pi * 5) * 4
+            let x = CGFloat(CatInteractionMath.lerp(Double(fromX), tx, enter)) + side * CGFloat(hit1 * 14 + hit2 * 16)
+            let y = CGFloat(CatInteractionMath.lerp(Double(fromY), ty, enter) - (hit1 * 12 + hit2 * 16))
+            let rot = -Double(side) * 0.15 + sway * 0.012 + Double(side) * (hit1 * 0.4 + hit2 * 0.45)
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: propSize * 1.05, height: propSize * 1.05)
+                .rotationEffect(.radians(rot))
+                .opacity(exit)
+                .offset(x: x, y: y)
+
+        case .cuddle:
+            let holdX = side * catSize * 0.24
+            let holdY = floorY - catSize * 0.18
+            let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
+                if t < 0.16 {
+                    let u = t / 0.16
+                    let e = CatInteractionMath.easeOut(u)
+                    return (
+                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(holdX), e)),
+                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(holdY), e) - sin(u * .pi) * 44),
+                        CatInteractionMath.lerp(-Double(side) * 0.4, 0, e), 1, 1, 1
+                    )
+                } else if t < 0.86 {
+                    let u = (t - 0.16) / 0.7
+                    let rock = sin(u * .pi * 5)
+                    return (holdX + CGFloat(rock) * catSize * 0.05, holdY - CGFloat(abs(rock)) * 4, rock * 0.26, CGFloat(1 + 0.08 * abs(rock)), CGFloat(1 - 0.08 * abs(rock)), 1)
+                } else {
+                    return (holdX, holdY, 0, 1, 1, max(0, 1 - (t - 0.86) / 0.14))
+                }
+            }()
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: propSize * 1.05, height: propSize * 1.05)
+                .scaleEffect(x: state.sx, y: state.sy)
+                .rotationEffect(.radians(state.rot))
+                .opacity(state.alpha)
+                .offset(x: state.x, y: state.y)
+
+        case .scratch:
+            let targetX = side * catSize * 0.34
+            let targetY = floorY - propSize * 0.36
+            let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
+                if t < 0.14 {
+                    let u = t / 0.14
+                    let e = CatInteractionMath.easeOut(u)
+                    return (
+                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(targetX), e)),
+                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(targetY), e) - sin(u * .pi) * 40),
+                        0, 1, 1, 1
+                    )
+                } else if t < 0.86 {
+                    let local = ((t - 0.14) / 0.72) * 4
+                    let shake = sin((local - floor(local)) * .pi)
+                    return (targetX + side * CGFloat(shake * 3), targetY, Double(side) * 0.06 * shake, CGFloat(1 + 0.08 * shake), CGFloat(1 - 0.08 * shake), 1)
+                } else {
+                    return (targetX, targetY, 0, 1, 1, max(0, 1 - (t - 0.86) / 0.14))
+                }
+            }()
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: propSize * 1.05, height: propSize * 1.05)
+                .scaleEffect(x: state.sx, y: state.sy)
+                .rotationEffect(.radians(state.rot))
+                .opacity(state.alpha)
+                .offset(x: state.x, y: state.y)
+
+        case .garden:
+            let targetX = side * catSize * 0.34
+            let targetY = floorY - propSize * 0.36
+            let state: (x: CGFloat, y: CGFloat, rot: Double, alpha: Double) = {
+                if t < 0.16 {
+                    let u = t / 0.16
+                    let e = CatInteractionMath.easeOut(u)
+                    return (
+                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(targetX), e)),
+                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(targetY), e) - sin(u * .pi) * 40),
+                        0, 1
+                    )
+                } else if t < 0.88 {
+                    return (targetX, targetY, sin(t * .pi * 4) * 0.06, 1)
+                } else {
+                    return (targetX, targetY, 0, max(0, 1 - (t - 0.88) / 0.12))
+                }
+            }()
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: propSize, height: propSize)
+                .rotationEffect(.radians(state.rot))
+                .opacity(state.alpha)
+                .offset(x: state.x, y: state.y)
+        }
+    }
+
+    private var effectsCanvas: some View {
+        Canvas { ctx, size in
+            let midX = size.width / 2
+            let midY = size.height / 2
+
+            if kind == .eat {
+                let bowl = bowlPoint
+                let bx = midX + bowl.x
+                let by = midY + bowl.y
+
+                // Steam rising off warm cat meal (food_4)
+                if item == MergeItem(chain: .food, level: 4) && t >= 0.18 && t < 0.80 {
+                    let fade = min(1, (t - 0.18) / 0.10) * min(1, (0.80 - t) / 0.14)
+                    for ox in [-7.0, 7.0] {
+                        let phase = t * 10 + ox
+                        let rise = ((t * 2.2 + (ox > 0 ? 0.5 : 0)).truncatingRemainder(dividingBy: 1)) * 12
+                        var p = Path()
+                        p.move(to: CGPoint(x: bx + ox, y: by - bowl.size * 0.35 - rise))
+                        p.addQuadCurve(
+                            to: CGPoint(x: bx + ox - sin(phase) * 3, y: by - bowl.size * 0.35 - 16 - rise),
+                            control: CGPoint(x: bx + ox + sin(phase) * 4, y: by - bowl.size * 0.35 - 8 - rise)
+                        )
+                        ctx.stroke(p, with: .color(.white.opacity(0.75 * fade)), lineWidth: 2)
+                    }
+                }
+
+                // Chew crumbs + cake sparkles
+                let crumbColors: [Color] = item == MergeItem(chain: .food, level: 5)
+                    ? [Color(red: 0.97, green: 0.65, blue: 0.73), Color(red: 1, green: 0.82, blue: 0.4), Color(red: 1, green: 0.95, blue: 0.84)]
+                    : [Color(red: 0.90, green: 0.64, blue: 0.30), Color(red: 0.83, green: 0.48, blue: 0.20), Color(red: 0.97, green: 0.84, blue: 0.58)]
+                for k in 0..<4 {
+                    let at = 0.16 + ((Double(k) + 0.5) / 4.0) * 0.66
+                    let ct = (t - at) / 0.16
+                    if ct > 0 && ct < 1 {
+                        drawCrumbs(in: &ctx, cx: bx - side * bowl.size * 0.2, cy: by - 2, t: ct, seed: k, colors: crumbColors, spread: 0.55)
+                        if item == MergeItem(chain: .food, level: 5) {
+                            drawSparkle(in: &ctx, cx: bx + CGFloat(Double(k) - 1.5) * 10, cy: by - 12 - CGFloat(ct) * 18, r: CGFloat(5 * (1 - ct * 0.4)), color: Color(red: 1, green: 0.78, blue: 0.28).opacity(1 - ct))
+                        }
+                    }
+                }
+
+                // Happy hearts & sparkle after eating (t >= 0.78)
+                if t >= 0.78 {
+                    let ht = CatInteractionMath.easeOut((t - 0.78) / 0.22)
+                    let fade = 1 - max(0, (ht - 0.55) / 0.45)
+                    drawMiniHeart(in: &ctx, cx: midX + side * catSize * 0.14, cy: midY - catSize * 0.28 - CGFloat(ht) * 24, s: 7.5, color: RoomTheme.heartPink.opacity(fade))
+                    drawMiniHeart(in: &ctx, cx: midX - side * catSize * 0.16, cy: midY - catSize * 0.20 - CGFloat(ht) * 18, s: 5.5, color: RoomTheme.heartPink.opacity(fade * 0.85))
+                    drawSparkle(in: &ctx, cx: midX + side * catSize * 0.24, cy: midY - catSize * 0.34 - CGFloat(ht) * 14, r: 6, color: Color(red: 1, green: 0.78, blue: 0.31).opacity(fade))
+                }
+                return
+            }
+
+            let style = CatPlayStyle.of(item)
+            switch style {
+            case .ball:
+                let hits: [(Double, CGFloat, CGFloat)] = [
+                    (0.32, midX + side * catSize * 0.34, midY - catSize * 0.04),
+                    (0.68, midX + side * catSize * 0.38, midY - catSize * 0.04),
+                ]
+                for (hitAt, hx, hy) in hits {
+                    let ht = (t - hitAt) / 0.22
+                    if ht > 0 && ht < 1 {
+                        let e = CatInteractionMath.easeOut(ht)
+                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(14 * e), cy: hy - CGFloat(16 * e), r: CGFloat(7 * (1 - ht * 0.3)), color: Color(red: 1, green: 0.8, blue: 0.3).opacity(1 - ht))
+                        drawSparkle(in: &ctx, cx: hx - side * CGFloat(10 * e), cy: hy - CGFloat(10 * e), r: CGFloat(5 * (1 - ht * 0.3)), color: RoomTheme.coral.opacity(1 - ht))
+                    }
+                }
+            case .teaser:
+                for hitAt in [0.35, 0.71] {
+                    let ht = (t - hitAt) / 0.22
+                    if ht > 0 && ht < 1 {
+                        let e = CatInteractionMath.easeOut(ht)
+                        let hx = midX + side * catSize * 0.34
+                        let hy = midY - catSize * (hitAt < 0.5 ? 0.14 : 0.30)
+                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(12 * e), cy: hy - CGFloat(12 * e), r: CGFloat(6 * (1 - ht * 0.3)), color: Color(red: 1, green: 0.8, blue: 0.3).opacity(1 - ht))
+                    }
+                }
+            case .cuddle:
+                let holdX = midX + side * catSize * 0.24
+                let holdY = midY + catSize * 0.16
+                for k in 0..<3 {
+                    let ht = (t - (0.22 + Double(k) * 0.2)) / 0.34
+                    if ht > 0 && ht < 1 {
+                        let e = CatInteractionMath.easeOut(ht)
+                        let hx = holdX + CGFloat(k - 1) * 15 + CGFloat(sin(ht * .pi * 2) * 5)
+                        let hy = holdY - 14 - CGFloat(e) * 32
+                        drawMiniHeart(in: &ctx, cx: hx, cy: hy, s: CGFloat(6.5 - Double(k) * 0.6), color: RoomTheme.heartPink.opacity(1 - ht))
+                    }
+                }
+            case .scratch:
+                let tx = midX + side * catSize * 0.34
+                let ty = midY + catSize * 0.18
+                for k in 0..<4 {
+                    let kt = (t - (0.14 + (Double(k) / 4.0) * 0.72)) / 0.18
+                    if kt > 0 && kt < 1 {
+                        let alpha = sin(kt * .pi) * 0.85
+                        for i in -1...1 {
+                            let ox = tx + CGFloat(i * 7)
+                            let oy = ty - 4 + CGFloat(i * 3)
+                            var p = Path()
+                            p.move(to: CGPoint(x: ox - side * 8, y: oy - 9))
+                            p.addQuadCurve(to: CGPoint(x: ox + side * 8, y: oy + 9), control: CGPoint(x: ox, y: oy - 2))
+                            ctx.stroke(p, with: .color(Color(red: 1, green: 0.97, blue: 0.91).opacity(alpha)), lineWidth: 2.2)
+                        }
+                        drawCrumbs(in: &ctx, cx: tx, cy: ty, t: kt, seed: k, colors: [Color(red: 0.90, green: 0.80, blue: 0.65), Color(red: 0.81, green: 0.64, blue: 0.43)], spread: 0.8)
+                    }
+                }
+            case .garden:
+                let tx = midX + side * catSize * 0.34
+                let ty = midY + catSize * 0.18
+                let leafColors: [Color] = item.level == 3
+                    ? [Color(red: 0.49, green: 0.77, blue: 0.51), Color(red: 0.62, green: 0.85, blue: 0.62)]
+                    : [Color(red: 0.90, green: 0.66, blue: 0.76), Color(red: 0.96, green: 0.82, blue: 0.55), Color(red: 0.62, green: 0.85, blue: 0.62)]
+                for k in 0..<5 {
+                    let pt = (t - (0.16 + Double(k) * 0.12)) / 0.44
+                    if pt > 0 && pt < 1 {
+                        let e = CatInteractionMath.easeOut(pt)
+                        let px = CGFloat(CatInteractionMath.lerp(Double(tx), Double(midX + CGFloat(k - 2) * 14), e) + sin(pt * .pi * 2.5 + Double(k)) * 8)
+                        let py = ty - 8 - CGFloat(e) * (catSize * 0.50)
+                        var leaf = ctx
+                        leaf.translateBy(x: px, y: py)
+                        leaf.rotate(by: .radians(pt * 3 + Double(k)))
+                        leaf.fill(Path(ellipseIn: CGRect(x: -4.5, y: -2.5, width: 9, height: 5)), with: .color(leafColors[k % leafColors.count].opacity(1 - pt)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func drawCrumbs(in ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, t: Double, seed: Int, colors: [Color], spread: Double) {
+        let alpha = max(0, 1 - t)
+        for i in 0..<4 {
+            let angle = -.pi * (0.18 + ((Double(i) + Double(seed % 2) * 0.35) / 4.0) * 0.64)
+            let speed = Double(22 + ((i * 7 + seed * 5) % 14)) * spread
+            let px = cx + CGFloat(cos(angle) * speed * t)
+            let py = cy + CGFloat(sin(angle) * speed * t + 28 * t * t)
+            let rad = CGFloat((2.2 + Double(i % 2) * 0.9) * (1 - t * 0.4))
+            ctx.fill(Path(ellipseIn: CGRect(x: px - rad, y: py - rad, width: rad * 2, height: rad * 2)), with: .color(colors[(i + seed) % colors.count].opacity(alpha)))
+        }
+    }
+
+    private func drawSparkle(in ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, r: CGFloat, color: Color) {
+        guard r > 0.5 else { return }
+        var p = Path()
+        p.move(to: CGPoint(x: cx, y: cy - r))
+        p.addQuadCurve(to: CGPoint(x: cx + r, y: cy), control: CGPoint(x: cx + r * 0.18, y: cy - r * 0.18))
+        p.addQuadCurve(to: CGPoint(x: cx, y: cy + r), control: CGPoint(x: cx + r * 0.18, y: cy + r * 0.18))
+        p.addQuadCurve(to: CGPoint(x: cx - r, y: cy), control: CGPoint(x: cx - r * 0.18, y: cy + r * 0.18))
+        p.addQuadCurve(to: CGPoint(x: cx, y: cy - r), control: CGPoint(x: cx - r * 0.18, y: cy - r * 0.18))
+        ctx.fill(p, with: .color(color))
+    }
+
+    private func drawMiniHeart(in ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, color: Color) {
+        var p = Path()
+        p.move(to: CGPoint(x: cx, y: cy + s * 0.35))
+        p.addCurve(to: CGPoint(x: cx, y: cy - s * 0.4), control1: CGPoint(x: cx - s, y: cy - s * 0.3), control2: CGPoint(x: cx - s * 0.9, y: cy - s))
+        p.addCurve(to: CGPoint(x: cx, y: cy + s * 0.35), control1: CGPoint(x: cx + s * 0.9, y: cy - s), control2: CGPoint(x: cx + s, y: cy - s * 0.3))
+        ctx.fill(p, with: .color(color))
     }
 }
