@@ -409,31 +409,35 @@ public struct HomeState: Codable, Equatable, Sendable {
         recallUsedToday = try c.decodeIfPresent(Bool.self, forKey: .recallUsedToday) ?? false
         awaySatiety = try c.decodeIfPresent(Double.self, forKey: .awaySatiety)
         awayMood = try c.decodeIfPresent(Double.self, forKey: .awayMood)
+        storedPlacements = try c.decodeIfPresent([PlacedFurniture].self, forKey: .storedPlacements) ?? []
+        let decodedOutingsTotal = try c.decodeIfPresent(Int.self, forKey: .outingsTotal)
+        outingsTotal = decodedOutingsTotal ?? 0
+        guard let inferredOutings = inferredOutingsLowerBound() else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .treasures,
+                in: c,
+                debugDescription: "Treasure counts or inferred outingsTotal overflow Int"
+            )
+        }
+        if decodedOutingsTotal == nil {
+            outingsTotal = inferredOutings
+        }
+    }
+
+    /// Verifiable lower bound on all-time outings derived from carried (non-festival) treasures,
+    /// today's recall / active outing, and `outingsToday`. Returns `nil` if treasure counts overflow `Int`.
+    func inferredOutingsLowerBound() -> Int? {
         var carriedTreasureSum = 0
         for (id, record) in treasures where DiaryCatalog.treasureDef(id).festival == nil {
             let count = max(1, record.count)
             let (next, overflow) = carriedTreasureSum.addingReportingOverflow(count)
-            guard !overflow else {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .treasures,
-                    in: c,
-                    debugDescription: "Treasure counts overflow Int"
-                )
-            }
+            guard !overflow else { return nil }
             carriedTreasureSum = next
         }
         let unrewardedToday = (recallUsedToday ? 1 : 0) + (outing != nil ? 1 : 0)
         let (carriedWithUnrewarded, todayOverflow) = carriedTreasureSum.addingReportingOverflow(unrewardedToday)
-        guard !todayOverflow else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .treasures,
-                in: c,
-                debugDescription: "Inferred outingsTotal overflows Int"
-            )
-        }
-        let inferredOutings = max(outingsToday, carriedWithUnrewarded)
-        outingsTotal = try c.decodeIfPresent(Int.self, forKey: .outingsTotal) ?? inferredOutings
-        storedPlacements = try c.decodeIfPresent([PlacedFurniture].self, forKey: .storedPlacements) ?? []
+        guard !todayOverflow else { return nil }
+        return max(outingsToday, carriedWithUnrewarded)
     }
 }
 
@@ -619,7 +623,13 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         nextTargetID = try c.decode(Int.self, forKey: .nextTargetID)
         orders = try c.decode(OrdersState.self, forKey: .orders)
         cats = try c.decode([CatID: DiaryCatState].self, forKey: .cats)
-        home = try c.decode(HomeState.self, forKey: .home)
+        var decodedHome = try c.decode(HomeState.self, forKey: .home)
+        if rawVersion < Self.currentSchemaVersion,
+           decodedHome.outingsTotal >= 0,
+           let lowerBound = decodedHome.inferredOutingsLowerBound() {
+            decodedHome.outingsTotal = max(decodedHome.outingsTotal, lowerBound)
+        }
+        home = decodedHome
         festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)
         festivalCards = try c.decodeIfPresent([FestivalID].self, forKey: .festivalCards) ?? []
         diary = try c.decode(DiaryAlbumState.self, forKey: .diary)
@@ -751,6 +761,7 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
         }
         guard home.outingsToday >= 0,
               home.outingsTotal >= 0,
+              home.inferredOutingsLowerBound() != nil,
               (home.outingsDay == 0 || DayClock.isValidDayKey(home.outingsDay)) else {
             return false
         }

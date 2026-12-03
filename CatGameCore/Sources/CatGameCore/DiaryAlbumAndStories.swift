@@ -388,7 +388,9 @@ public enum DiaryCompanionReport {
         let treasureOutings = DiaryCatalog.carriedTreasures.reduce(0) {
             saturatingAdd($0, DiaryOuting.treasureTimes(state, id: $1.id))
         }
-        let outings = max(state.home.outingsTotal, treasureOutings)
+        let unrewardedToday = (state.home.recallUsedToday ? 1 : 0) + (state.home.outing != nil ? 1 : 0)
+        let floorOutings = max(max(0, state.home.outingsToday), saturatingAdd(treasureOutings, unrewardedToday))
+        let outings = max(state.home.outingsTotal, floorOutings)
 
         var bestTreasure: (id: TreasureID, count: Int, at: Int64)?
         for def in DiaryCatalog.carriedTreasures {

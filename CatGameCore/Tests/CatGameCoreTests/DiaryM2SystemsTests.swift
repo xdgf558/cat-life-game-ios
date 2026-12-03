@@ -866,6 +866,61 @@ final class DiaryM2SystemsTests: XCTestCase {
         v2Obj.removeValue(forKey: "festivalCards")
         let v2Decoded = try JSONDecoder().decode(DiaryGameState.self, from: JSONSerialization.data(withJSONObject: v2Obj))
         XCTAssertEqual(v2Decoded.home.outingsTotal, 7, "5 past carried treasures + 1 recalled today + 1 active outing = 7")
+
+        // 3. Migrating a PR #9 v3 save whose outingsTotal was written too small (e.g. 2 carried treasures + 1 recall today -> stored as 2)
+        // must lift outingsTotal to the verifiable lower bound (3), while preserving higher counts, excluding festival treasures,
+        // and still rejecting corrupt negative outingsTotal!
+        var v3Under = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        v3Under.tutorialActive = false
+        v3Under.home.treasures[.ginkgo] = TreasureRecord(count: 2, firstAt: t0 - DayClock.dayMs, lastAt: t0 - DayClock.dayMs)
+        v3Under.home.treasures[.xmasMitten] = TreasureRecord(count: 1, firstAt: t0, lastAt: t0) // festival gift must NOT inflate outings
+        v3Under.home.outingsToday = 1
+        v3Under.home.outingsDay = v3Under.dayKey
+        v3Under.home.recallUsedToday = true
+        v3Under.home.outingsTotal = 2 // PR #9 v3 bug: missed today's recall
+        let rawV3 = try JSONEncoder().encode(v3Under)
+        var v3Obj = try XCTUnwrap(JSONSerialization.jsonObject(with: rawV3) as? [String: Any])
+        v3Obj["schemaVersion"] = 3
+        v3Obj.removeValue(forKey: "festival")
+        v3Obj.removeValue(forKey: "festivalCards")
+        let v3Lifted = try JSONDecoder().decode(DiaryGameState.self, from: JSONSerialization.data(withJSONObject: v3Obj))
+        XCTAssertEqual(v3Lifted.schemaVersion, DiaryGameState.currentSchemaVersion)
+        XCTAssertEqual(v3Lifted.home.outingsTotal, 3, "v3->v4 migration must lift 2 to max(2, 2 carried + 1 recall) = 3")
+        XCTAssertTrue(DiaryCompanionReport.build(v3Lifted, days: 30).stats.contains(.outings(3)))
+
+        // Higher persisted v3 outingsTotal (e.g. historical recalls already counted) must be preserved.
+        var v3HomeHigh = try XCTUnwrap(v3Obj["home"] as? [String: Any])
+        v3HomeHigh["outingsTotal"] = 8
+        v3Obj["home"] = v3HomeHigh
+        let v3Preserved = try JSONDecoder().decode(DiaryGameState.self, from: JSONSerialization.data(withJSONObject: v3Obj))
+        XCTAssertEqual(v3Preserved.home.outingsTotal, 8)
+
+        // Corrupt negative v3 outingsTotal must NOT be silently lifted; isValid must reject it so backup recovers.
+        var v3HomeNeg = try XCTUnwrap(v3Obj["home"] as? [String: Any])
+        v3HomeNeg["outingsTotal"] = -1
+        v3Obj["home"] = v3HomeNeg
+        let v3Neg = try JSONDecoder().decode(DiaryGameState.self, from: JSONSerialization.data(withJSONObject: v3Obj))
+        XCTAssertEqual(v3Neg.home.outingsTotal, -1)
+        XCTAssertFalse(v3Neg.isValid)
+
+        // 4. Departing when outingsTotal is already Int.max must saturate instead of trapping.
+        var maxOutingState = DiaryGameState.fresh(now: t0, calendar: utcCal)
+        maxOutingState.tutorialActive = false
+        maxOutingState.primaryCat.level = 7
+        maxOutingState.primaryCat.satiety = 90
+        maxOutingState.home.outingsTotal = Int.max
+        var departedAtMax = false
+        for offset in 0..<200 {
+            var candidate = maxOutingState
+            candidate.home.lastVisitAt = t0 - 120 * DayClock.minuteMs - Int64(offset) * 1_000
+            let settle = DiaryOuting.settleAway(&candidate, now: t0, calendar: utcCal)
+            if settle.departed != nil {
+                XCTAssertEqual(candidate.home.outingsTotal, Int.max)
+                departedAtMax = true
+                break
+            }
+        }
+        XCTAssertTrue(departedAtMax, "Expected departure at Int.max outingsTotal without trapping")
     }
 
     func testChristmasFestivalWindowStationsCollisionRepeatYearAndDailyOrder() async throws {

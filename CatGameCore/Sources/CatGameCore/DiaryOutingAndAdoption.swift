@@ -266,7 +266,9 @@ public enum DiaryOuting {
         )
         state.home.outingsDay = day
         state.home.outingsToday = count + 1
-        state.home.outingsTotal += 1
+        if state.home.outingsTotal < Int.max {
+            state.home.outingsTotal += 1
+        }
         state.home.outing = outing
         DiaryHome.settleTrip(&state, trip: outing, until: min(now, outing.returnAt), depart: true, balance: balance)
         if now >= outing.returnAt {
