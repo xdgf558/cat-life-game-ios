@@ -3504,6 +3504,94 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(store.state.orders.rerollsUsedToday, 1)
     }
 
+    func testCustomCatNamingPersonalizesTrilingualCopyAvoidsSwapDoubleReplaceAndPersists() async throws {
+        // 1. Single-pass token replacement prevents double replacement when swapping Xiaoju <-> Xueqiu names.
+        let swapped = GameStrings.applyCustomCatNames(
+            "家里从小橘一只猫，变成了小橘和雪球一起等你回家。",
+            xiaoju: "雪球",
+            xueqiu: "小橘",
+            defaultXiaoju: "小橘",
+            defaultXueqiu: "雪球"
+        )
+        XCTAssertEqual(swapped, "家里从雪球一只猫，变成了雪球和小橘一起等你回家。")
+
+        // 2. Store rename persists, updates trilingual strings, preserves release notes, and clears on reset.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs)
+        let diskRepo = DiarySaveRepository(directory: dir)
+        try await diskRepo.save(initial, now: baseDate)
+
+        let store = DiaryAppStore(
+            repository: diskRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "小橘")
+        XCTAssertEqual(GameStrings.catName(.xueqiu), "雪球")
+
+        XCTAssertTrue(store.renameCat(.xiaoju, to: "焦糖"))
+        XCTAssertTrue(store.renameCat(.xueqiu, to: "糯米"))
+        try await waitUntil { !store.isSaving }
+
+        XCTAssertEqual(store.displayName(for: .xiaoju), "焦糖")
+        XCTAssertEqual(store.displayName(for: .xueqiu), "糯米")
+        XCTAssertEqual(GameStrings.text("diary.title"), "焦糖的日记")
+        XCTAssertEqual(GameStrings.text("report.titleDuo"), "《焦糖与糯米的小家月报》")
+        XCTAssertTrue(GameStrings.customerStoryText(customer: .petshop, index: 3).contains("焦糖和糯米"))
+        XCTAssertTrue(GameStrings.text("release.73.body").contains("小橘与雪球"), "Historical release notes must stay untouched")
+
+        // Switch language to English and Traditional Chinese — custom names carry over cleanly.
+        store.updateLanguage(.english)
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "焦糖")
+        XCTAssertEqual(GameStrings.text("report.titleSolo"), "焦糖's Monthly Gazette")
+        XCTAssertEqual(GameStrings.defaultCatName(.xiaoju), "Marmalade")
+
+        store.updateLanguage(.traditionalChinese)
+        XCTAssertEqual(GameStrings.text("diary.title"), "焦糖的日記")
+        XCTAssertEqual(GameStrings.defaultCatName(.xueqiu), "雪球")
+
+        // Cold reload restores custom names into GameLocalization automatically.
+        try await waitUntil { !store.isSaving }
+        let reloadedStore = DiaryAppStore(
+            repository: DiarySaveRepository(directory: dir),
+            adService: MockRewardedAdService(),
+            clock: { clock.now.addingTimeInterval(60) },
+            calendar: utcCal
+        )
+        try await bootstrapReady(reloadedStore)
+        XCTAssertEqual(reloadedStore.displayName(for: .xiaoju), "焦糖")
+        XCTAssertEqual(reloadedStore.displayName(for: .xueqiu), "糯米")
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "焦糖")
+
+        // Resetting default name on Xiaoju restores localized default while keeping Xueqiu's name.
+        XCTAssertTrue(reloadedStore.renameCat(.xiaoju, to: "   "))
+        XCTAssertNil(reloadedStore.state.primaryCat.customName)
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "小橘")
+        XCTAssertEqual(GameStrings.catName(.xueqiu), "糯米")
+
+        // Resetting progress clears custom names back to defaults.
+        reloadedStore.resetProgress()
+        XCTAssertEqual(GameLocalization.shared.customCatNames, [:])
+        XCTAssertEqual(reloadedStore.displayName(for: .xiaoju), "小橘")
+    }
+
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))

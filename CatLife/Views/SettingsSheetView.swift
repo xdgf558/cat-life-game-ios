@@ -6,6 +6,7 @@ import CatGameCore
 struct SettingsSheetView: View {
     enum Page: Hashable {
         case sound
+        case catNames
         case language
         case save
         case releases
@@ -32,6 +33,9 @@ struct SettingsSheetView: View {
                     }
 
                     group(GameStrings.text("settings.group.general")) {
+                        navRow(.catNames, symbol: "pencil.line", tint: RoomTheme.coral,
+                               title: GameStrings.text("settings.row.catNames"), value: catNamesSummary,
+                               id: "settingsCatNamesRow")
                         navRow(.language, symbol: "globe", tint: RoomTheme.sky,
                                title: GameStrings.text("settings.language"), value: languageLabel(store.state.settings.language),
                                id: "settingsLanguageRow")
@@ -197,6 +201,11 @@ struct SettingsSheetView: View {
             .navigationTitle(GameStrings.text("settings.row.audio"))
             .navigationBarTitleDisplayMode(.inline)
             .onDisappear { store.audio.endMusicPreview() }
+
+        case .catNames:
+            CatNamesEditorContent(store: store, initialCat: store.effectiveSelectedCatID, dismissOnSave: false)
+                .navigationTitle(GameStrings.text("settings.row.catNames"))
+                .navigationBarTitleDisplayMode(.inline)
 
         case .language:
             ScrollView {
@@ -401,6 +410,13 @@ struct SettingsSheetView: View {
         return GameStrings.format("settings.value.audio", audio.musicEnabled ? on : off, audio.effectsEnabled ? on : off)
     }
 
+    private var catNamesSummary: String {
+        if store.hasXueqiu {
+            return "\(store.displayName(for: .xiaoju)) · \(store.displayName(for: .xueqiu))"
+        }
+        return store.displayName(for: .xiaoju)
+    }
+
     private func languageLabel(_ lang: GameLanguage?) -> String {
         switch lang {
         case .none: GameStrings.text("settings.langSystem")
@@ -427,5 +443,279 @@ struct SettingsSheetView: View {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         return formatter.string(from: date)
+    }
+}
+
+// MARK: - Custom Cat Naming Sheet & Editor (v1.2.0 M1)
+
+struct CatRenameSheetView: View {
+    @Bindable var store: DiaryAppStore
+    let initialCat: CatID
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CatNamesEditorContent(
+                store: store,
+                initialCat: initialCat,
+                dismissOnSave: true,
+                onDismiss: { dismiss() }
+            )
+            .navigationTitle(GameStrings.text("catRename.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(GameStrings.text("common.close")) { dismiss() }
+                        .fontWeight(.bold)
+                        .foregroundStyle(RoomTheme.coralDeep)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .tint(RoomTheme.coralDeep)
+    }
+}
+
+struct CatNamesEditorContent: View {
+    @Bindable var store: DiaryAppStore
+    let initialCat: CatID
+    let dismissOnSave: Bool
+    var onDismiss: (() -> Void)? = nil
+
+    @State private var selectedCat: CatID
+    @State private var draftName: String = ""
+    @State private var inlineNotice: String?
+    @State private var inlineNoticeTask: Task<Void, Never>?
+
+    init(
+        store: DiaryAppStore,
+        initialCat: CatID,
+        dismissOnSave: Bool,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        self.store = store
+        self.initialCat = initialCat
+        self.dismissOnSave = dismissOnSave
+        self.onDismiss = onDismiss
+        let resolved: CatID = (initialCat == .xueqiu && !store.hasXueqiu) ? .xiaoju : initialCat
+        _selectedCat = State(initialValue: resolved)
+        _draftName = State(initialValue: store.state.cats[resolved]?.customName ?? "")
+    }
+
+    private var currentCustomName: String? {
+        store.state.cats[selectedCat]?.customName
+    }
+
+    private var normalizedDraft: String? {
+        DiaryCatState.normalizeCustomName(draftName)
+    }
+
+    private var trimmedLength: Int {
+        draftName.trimmingCharacters(in: .whitespacesAndNewlines).count
+    }
+
+    private var canSave: Bool {
+        normalizedDraft != currentCustomName
+    }
+
+    private var avatarAssetName: String {
+        if selectedCat == .xueqiu {
+            return CatHomePose.happy.assetName(cat: .xueqiu)
+        }
+        let stage = CatGrowthStage.stage(forLevel: store.state.primaryCat.level)
+        return CatHomePose.happy.assetName(stage: stage, cat: .xiaoju)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if store.hasXueqiu {
+                    HStack(spacing: 8) {
+                        catTabButton(.xiaoju)
+                        catTabButton(.xueqiu)
+                    }
+                }
+
+                VStack(spacing: 14) {
+                    Image(avatarAssetName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 92, height: 92)
+                        .padding(8)
+                        .background(
+                            (selectedCat == .xueqiu ? RoomTheme.paleMint : RoomTheme.paleCoral).opacity(0.65),
+                            in: Circle()
+                        )
+
+                    VStack(spacing: 4) {
+                        Text(store.displayName(for: selectedCat))
+                            .font(.system(size: 19, weight: .heavy, design: .rounded))
+                            .foregroundStyle(RoomTheme.ink)
+                        Text(GameStrings.format("catRename.defaultLabel", GameStrings.defaultCatName(selectedCat)))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(RoomTheme.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField(
+                            GameStrings.text("catRename.placeholder"),
+                            text: $draftName
+                        )
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if canSave {
+                                saveCurrentDraft()
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(RoomTheme.cream, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(RoomTheme.wood.opacity(0.8), lineWidth: 1.2)
+                        )
+                        .accessibilityIdentifier("catRenameField")
+
+                        HStack {
+                            Text(GameStrings.text("catRename.subtitle"))
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(GameStrings.format("catRename.charCount", trimmedLength, DiaryCatState.maxCustomNameLength))
+                                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(
+                                    trimmedLength > DiaryCatState.maxCustomNameLength ? RoomTheme.coralDeep : RoomTheme.secondary
+                                )
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        Button(GameStrings.text("catRename.resetDefault")) {
+                            resetCurrentCat()
+                        }
+                        .buttonStyle(SoftPaperButtonStyle())
+                        .frame(maxWidth: .infinity)
+                        .disabled(currentCustomName == nil && draftName.isEmpty)
+                        .accessibilityIdentifier("catRenameResetButton")
+
+                        Button(GameStrings.text("catRename.save")) {
+                            saveCurrentDraft()
+                        }
+                        .buttonStyle(WarmButtonStyle())
+                        .frame(maxWidth: .infinity)
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("catRenameSaveButton")
+                    }
+                }
+                .padding(18)
+                .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1.1)
+                )
+
+                if !store.hasXueqiu {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pawprint.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(RoomTheme.secondary)
+                        Text(GameStrings.text("catRename.xueqiuLockedHint"))
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(RoomTheme.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoomTheme.paper.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .padding(16)
+        }
+        .background(RoomTheme.cream.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if let notice = inlineNotice {
+                HStack(spacing: 8) {
+                    Image(systemName: "pawprint.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(RoomTheme.coral)
+                    Text(notice)
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.ink)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(WarmGlassBackground(cornerRadius: 18, tintOpacity: 0.96))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 18)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: inlineNotice)
+        .onChange(of: selectedCat) { _, next in
+            draftName = store.state.cats[next]?.customName ?? ""
+        }
+        .onDisappear {
+            inlineNoticeTask?.cancel()
+            inlineNoticeTask = nil
+        }
+    }
+
+    private func catTabButton(_ id: CatID) -> some View {
+        let active = selectedCat == id
+        return Button {
+            selectedCat = id
+        } label: {
+            Text(store.displayName(for: id))
+                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(active ? .white : RoomTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .padding(.horizontal, 10)
+                .background(
+                    active ? (id == .xueqiu ? RoomTheme.mint : RoomTheme.coral) : RoomTheme.paper,
+                    in: Capsule()
+                )
+                .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.6), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("catRenameTab_\(id.rawValue)")
+    }
+
+    private func saveCurrentDraft() {
+        guard store.renameCat(selectedCat, to: draftName) else { return }
+        draftName = store.state.cats[selectedCat]?.customName ?? ""
+        if dismissOnSave {
+            onDismiss?()
+        } else if let toast = store.notices.toast {
+            showInlineNotice(toast)
+        }
+    }
+
+    private func resetCurrentCat() {
+        draftName = ""
+        guard store.renameCat(selectedCat, to: nil) else { return }
+        if dismissOnSave {
+            onDismiss?()
+        } else if let toast = store.notices.toast {
+            showInlineNotice(toast)
+        }
+    }
+
+    private func showInlineNotice(_ message: String) {
+        inlineNoticeTask?.cancel()
+        inlineNotice = message
+        inlineNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            inlineNotice = nil
+        }
     }
 }

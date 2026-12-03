@@ -556,7 +556,7 @@ struct CompanionReportShareButton: View {
                     .controlSize(.small)
             }
         }
-        .task(id: "\(report.days)-\(GameLocalization.shared.language.rawValue)") {
+        .task(id: "\(report.days)-\(GameLocalization.shared.cacheSignature)") {
             let poster = CompanionReportPosterView(report: report, compact: false)
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.gold.opacity(0.65), lineWidth: 2).padding(8))
             let renderer = ImageRenderer(content: poster)
@@ -758,7 +758,7 @@ struct PostcardShareButton: View {
                     .controlSize(.small)
             }
         }
-        .task(id: "\(photoID)-\(GameLocalization.shared.language.rawValue)") {
+        .task(id: "\(photoID)-\(GameLocalization.shared.cacheSignature)") {
             renderPostcard()
         }
     }
@@ -1102,7 +1102,7 @@ struct FestivalCardShareButton: View {
                     .controlSize(.small)
             }
         }
-        .task(id: "\(festival.rawValue)-\(daysTogether)-\(isDuo)-\(GameLocalization.shared.language.rawValue)") {
+        .task(id: "\(festival.rawValue)-\(daysTogether)-\(isDuo)-\(GameLocalization.shared.cacheSignature)") {
             let poster = FestivalCardPosterView(festival: festival, daysTogether: daysTogether, isDuo: isDuo, compact: false)
             let renderer = ImageRenderer(content: poster)
             renderer.scale = 2.0

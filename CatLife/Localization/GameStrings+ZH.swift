@@ -975,5 +975,21 @@ extension GameStrings {
         "festival.card.share": "分享圣诞卡",
         "settings.festivalPreview": "预览圣诞活动（调试）",
         "settings.festivalPreviewDesc": "不受日期限制预览圣诞集章、圣诞小委托、飘雪星星与圣诞卡。",
+
+        // MARK: - v1.2.0 M1 Custom Cat Naming
+        "settings.row.catNames": "猫咪名字",
+        "catRename.title": "给猫咪起个名字",
+        "catRename.subtitle": "新名字会同步显示在主页、日记、月报与明信片里，随时可以改回默认名。",
+        "catRename.placeholder": "输入自定义名字",
+        "catRename.defaultLabel": "默认名字：%@",
+        "catRename.charCount": "%d / %d",
+        "catRename.save": "保存名字",
+        "catRename.resetDefault": "恢复默认",
+        "catRename.savedNotice": "以后就叫它「%@」啦",
+        "catRename.resetNotice": "已恢复默认名字「%@」",
+        "catRename.xueqiuLockedHint": "收养第二只猫后即可给它起名字",
+        "catRename.tapHint": "点一下给猫咪改名",
+        "catRename.switchOrRenameHint": "点一下切换猫咪，长按给当前猫咪改名",
+        "catRename.editButton": "改名",
     ]
 }

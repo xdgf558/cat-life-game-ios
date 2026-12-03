@@ -7,13 +7,18 @@ import CatGameCore
 final class GameLocalization {
     static let shared = GameLocalization()
     var language: GameLanguage = .preferred(in: Locale.preferredLanguages)
+    var customCatNames: [CatID: String] = [:]
+
+    var cacheSignature: String {
+        "\(language.rawValue)|\(customCatNames[.xiaoju] ?? "")|\(customCatNames[.xueqiu] ?? "")"
+    }
 
     private init() {}
 }
 
 @MainActor
 enum GameStrings {
-    static func text(_ key: String) -> String {
+    private static func rawText(_ key: String) -> String {
         let dictionary: [String: String]
         switch GameLocalization.shared.language {
         case .simplifiedChinese: dictionary = chinese
@@ -21,6 +26,73 @@ enum GameStrings {
         case .english: dictionary = english
         }
         return dictionary[key] ?? chinese[key] ?? key
+    }
+
+    private static func shouldPersonalizeCatNames(for key: String) -> Bool {
+        if key.hasPrefix("release.") || key.hasPrefix("app.") || key.hasPrefix("visitor.") {
+            return false
+        }
+        return true
+    }
+
+    static func applyCustomCatNames(
+        _ text: String,
+        xiaoju: String?,
+        xueqiu: String?,
+        defaultXiaoju: String,
+        defaultXueqiu: String
+    ) -> String {
+        var pairs: [(needle: String, replacement: String)] = []
+        if let xiaoju, !xiaoju.isEmpty, xiaoju != defaultXiaoju, !defaultXiaoju.isEmpty {
+            pairs.append((defaultXiaoju, xiaoju))
+        }
+        if let xueqiu, !xueqiu.isEmpty, xueqiu != defaultXueqiu, !defaultXueqiu.isEmpty {
+            pairs.append((defaultXueqiu, xueqiu))
+        }
+        guard !pairs.isEmpty else { return text }
+
+        var result = ""
+        result.reserveCapacity(text.count)
+        var cursor = text.startIndex
+        while cursor < text.endIndex {
+            var earliestRange: Range<String.Index>?
+            var earliestReplacement: String?
+            for pair in pairs {
+                guard let range = text.range(of: pair.needle, range: cursor..<text.endIndex) else { continue }
+                if let best = earliestRange {
+                    if range.lowerBound < best.lowerBound
+                        || (range.lowerBound == best.lowerBound && pair.needle.count > text[best].count) {
+                        earliestRange = range
+                        earliestReplacement = pair.replacement
+                    }
+                } else {
+                    earliestRange = range
+                    earliestReplacement = pair.replacement
+                }
+            }
+            guard let match = earliestRange, let replacement = earliestReplacement else {
+                result.append(contentsOf: text[cursor...])
+                break
+            }
+            result.append(contentsOf: text[cursor..<match.lowerBound])
+            result.append(replacement)
+            cursor = match.upperBound
+        }
+        return result
+    }
+
+    static func text(_ key: String) -> String {
+        let raw = rawText(key)
+        guard shouldPersonalizeCatNames(for: key), !GameLocalization.shared.customCatNames.isEmpty else {
+            return raw
+        }
+        return applyCustomCatNames(
+            raw,
+            xiaoju: GameLocalization.shared.customCatNames[.xiaoju],
+            xueqiu: GameLocalization.shared.customCatNames[.xueqiu],
+            defaultXiaoju: defaultCatName(.xiaoju),
+            defaultXueqiu: defaultCatName(.xueqiu)
+        )
     }
 
     static func format(_ key: String, _ values: CVarArg...) -> String {
@@ -51,8 +123,12 @@ enum GameStrings {
         text("skin.\(id.rawValue)")
     }
 
+    static func defaultCatName(_ id: CatID) -> String {
+        rawText("cat.\(id.rawValue)")
+    }
+
     static func catName(_ id: CatID) -> String {
-        text("cat.\(id.rawValue)")
+        GameLocalization.shared.customCatNames[id] ?? defaultCatName(id)
     }
 
     static func customerName(_ id: CustomerID) -> String {

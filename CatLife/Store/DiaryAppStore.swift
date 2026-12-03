@@ -218,6 +218,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case orderDetail(CustomerOrder)
     case basket
     case festival
+    case renameCat(CatID)
 
     var id: String {
         switch self {
@@ -227,6 +228,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .orderDetail(let order): "order-\(order.id)"
         case .basket: "basket"
         case .festival: "festival"
+        case .renameCat(let catID): "rename-\(catID.rawValue)"
         }
     }
 }
@@ -909,6 +911,7 @@ final class DiaryAppStore {
         self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: adsEnabled), calendar: calendar)
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
+        applyCatNamesPreference()
 
         resolvedAdService.onPrivacyOptionsRequirementChanged = { [weak self] required in
             self?.isAdPrivacyOptionsRequired = required
@@ -938,6 +941,7 @@ final class DiaryAppStore {
             state = loaded
             lastPersistedAt = persistedAt
             applyLanguagePreference()
+            applyCatNamesPreference()
             isLoaded = true
             loadError = nil
             if enterImmediately {
@@ -2049,6 +2053,26 @@ final class DiaryAppStore {
         applyLanguagePreference()
     }
 
+    func displayName(for catID: CatID) -> String {
+        state.cats[catID]?.customName ?? GameStrings.defaultCatName(catID)
+    }
+
+    @discardableResult
+    func renameCat(_ catID: CatID, to rawName: String?) -> Bool {
+        let out = engine.renameCat(catID, to: rawName, now: nowMs)
+        guard out.value else { return false }
+        if out.didMutate {
+            syncStateAndApply(events: out.events, save: true)
+            audio.play(.tap, userInitiated: true)
+            if let custom = state.cats[catID]?.customName {
+                notices.show(GameStrings.format("catRename.savedNotice", custom))
+            } else {
+                notices.show(GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(catID)))
+            }
+        }
+        return true
+    }
+
     func resetProgress() {
         let previousCreatedAt = state.createdAt
         userDefaults.removeObject(forKey: seenDayMilestonesStorageKey(for: previousCreatedAt))
@@ -2168,6 +2192,7 @@ final class DiaryAppStore {
             }
         }
         state = nextState
+        applyCatNamesPreference()
         if selectedCatID == .xueqiu && state.cats[.xueqiu] == nil {
             selectedCatID = .primary
         }
@@ -3053,6 +3078,18 @@ final class DiaryAppStore {
     private func applyLanguagePreference() {
         GameLocalization.shared.language = state.settings.language
             ?? GameLanguage.preferred(in: Locale.preferredLanguages)
+    }
+
+    private func applyCatNamesPreference() {
+        var names: [CatID: String] = [:]
+        for (id, cat) in state.cats {
+            if let custom = cat.customName {
+                names[id] = custom
+            }
+        }
+        if GameLocalization.shared.customCatNames != names {
+            GameLocalization.shared.customCatNames = names
+        }
     }
 
     private func reconcileAudio() {

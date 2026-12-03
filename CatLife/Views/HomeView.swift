@@ -8,6 +8,7 @@ struct HomeView: View {
     @State private var xueqiuPressed = false
     @State private var idleBreathe = false
     @State private var heartBursts: [FloatingHeart] = []
+    @State private var suppressCatPillSwitchUntil: Date = .distantPast
 
     // Decorate mode transient UI state
     @State private var selectedFurnitureID: FurnitureID?
@@ -710,8 +711,14 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 7) {
                 Button {
+                    if Date() < suppressCatPillSwitchUntil {
+                        suppressCatPillSwitchUntil = .distantPast
+                        return
+                    }
                     if store.hasXueqiu {
                         store.selectCat(store.effectiveSelectedCatID == .primary ? .xueqiu : .primary)
+                    } else if !isTutorial {
+                        store.activeSheet = .renameCat(.primary)
                     }
                 } label: {
                     HStack(spacing: 9) {
@@ -728,7 +735,8 @@ struct HomeView: View {
                                     .font(.system(size: 14.5, weight: .heavy, design: .rounded))
                                     .foregroundStyle(RoomTheme.ink)
                                     .lineLimit(1)
-                                    .fixedSize()
+                                    .minimumScaleFactor(0.75)
+                                    .frame(maxWidth: 112, alignment: .leading)
                                 Text(GameStrings.format("common.lvFormat", cat.level))
                                     .font(.system(size: 10.5, weight: .black, design: .rounded))
                                     .foregroundStyle(.white)
@@ -739,6 +747,10 @@ struct HomeView: View {
                                     .background(store.effectiveSelectedCatID == .xueqiu ? RoomTheme.mint : RoomTheme.coral, in: Capsule())
                                 if store.hasXueqiu {
                                     Image(systemName: "arrow.left.arrow.right")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(RoomTheme.secondary)
+                                } else if !isTutorial {
+                                    Image(systemName: "pencil")
                                         .font(.system(size: 9.5, weight: .bold))
                                         .foregroundStyle(RoomTheme.secondary)
                                 }
@@ -758,17 +770,31 @@ struct HomeView: View {
                                 compactGauge(symbol: "fork.knife", value: clampedGaugeValue(cat.satiety), tint: cat.satiety < 25 ? RoomTheme.coral : RoomTheme.mint)
                                 compactGauge(symbol: "sun.max.fill", value: clampedGaugeValue(cat.mood), tint: RoomTheme.gold)
                             }
+                            .fixedSize()
                         }
-                        .fixedSize()
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(WarmGlassBackground(cornerRadius: 22, tintOpacity: 0.84))
                 }
                 .buttonStyle(.plain)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.45)
+                        .onEnded { _ in
+                            guard !isTutorial else { return }
+                            suppressCatPillSwitchUntil = Date().addingTimeInterval(1.2)
+                            store.activeSheet = .renameCat(store.effectiveSelectedCatID)
+                        },
+                    isEnabled: !isTutorial && store.hasXueqiu
+                )
                 .layoutPriority(1)
                 .accessibilityElement(children: .combine)
-                .accessibilityHint(store.hasXueqiu ? GameStrings.text("home.switchCatHint") : "")
+                .accessibilityHint(
+                    isTutorial
+                        ? ""
+                        : (store.hasXueqiu ? GameStrings.text("catRename.switchOrRenameHint") : GameStrings.text("catRename.tapHint"))
+                )
+                .accessibilityIdentifier("homeCatStatusPill")
 
                 Spacer(minLength: 2)
 

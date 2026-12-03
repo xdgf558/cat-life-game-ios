@@ -270,4 +270,59 @@ final class DiarySaveRepositoryTests: XCTestCase {
         XCTAssertEqual(reloaded.updatedAt, DayClock.epochMs(actionTime))
         XCTAssertEqual(savedAfterReload, retrySaveTime)
     }
+
+    func testCustomCatNameNormalizationCompatibilityValidationAndPersistence() async throws {
+        // 1. Normalization edge cases
+        XCTAssertNil(DiaryCatState.normalizeCustomName(nil))
+        XCTAssertNil(DiaryCatState.normalizeCustomName("   \n\t  "))
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("  焦糖\n布丁  "), "焦糖 布丁")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("123456789012345"), "123456789012")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("橘座\u{0007}大王"), "橘座大王")
+
+        // 2. Old save without `customName` key decodes cleanly with customName == nil
+        let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(t0)
+        let fresh = DiaryGameState.fresh(now: nowMs)
+        let raw = try JSONEncoder().encode(fresh)
+        let decoded = try JSONDecoder().decode(DiaryGameState.self, from: raw)
+        XCTAssertNil(decoded.primaryCat.customName)
+        XCTAssertTrue(decoded.isValid)
+
+        // 3. Engine renameCat rejects unadopted Xueqiu, is idempotent, and updates adopted cats
+        let engine = DiaryGameEngine(state: fresh)
+        let rejectXueqiu = engine.renameCat(.xueqiu, to: "棉花糖", now: nowMs + 1000)
+        XCTAssertFalse(rejectXueqiu.value)
+        XCTAssertFalse(rejectXueqiu.didMutate)
+
+        let rename1 = engine.renameCat(.xiaoju, to: "  橘座大人  ", now: nowMs + 2000)
+        XCTAssertTrue(rename1.value)
+        XCTAssertTrue(rename1.didMutate)
+        XCTAssertEqual(engine.state.primaryCat.customName, "橘座大人")
+        XCTAssertEqual(rename1.events, [.catRenamed(cat: .xiaoju, customName: "橘座大人")])
+
+        let idempotent = engine.renameCat(.xiaoju, to: "橘座大人", now: nowMs + 3000)
+        XCTAssertTrue(idempotent.value)
+        XCTAssertFalse(idempotent.didMutate)
+
+        // Adopt Xueqiu and verify both custom names persist across reload
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+        var withBoth = engine.state
+        withBoth.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs + 4000, customName: "棉花糖")
+        try await repo.save(withBoth, now: t0.addingTimeInterval(600))
+
+        let reloaded = try await DiarySaveRepository(directory: dir).loadOrCreate(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(reloaded.primaryCat.customName, "橘座大人")
+        XCTAssertEqual(reloaded.cats[.xueqiu]?.customName, "棉花糖")
+
+        // 4. Corrupt save with control characters or oversized customName fails validation
+        var badControl = reloaded
+        badControl.cats[.xiaoju]?.customName = "坏\n名字"
+        XCTAssertFalse(badControl.isValid)
+
+        var badLong = reloaded
+        badLong.cats[.xiaoju]?.customName = String(repeating: "猫", count: DiaryCatState.maxCustomNameLength + 1)
+        XCTAssertFalse(badLong.isValid)
+    }
 }

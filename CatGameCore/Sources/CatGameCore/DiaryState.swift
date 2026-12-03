@@ -172,7 +172,10 @@ public struct CatFlags: Codable, Equatable, Sendable {
 }
 
 public struct DiaryCatState: Codable, Equatable, Sendable {
+    public static let maxCustomNameLength = 12
+
     public let id: CatID
+    public var customName: String?
     public var satiety: Double
     public var mood: Double
     public var xp: Int
@@ -186,8 +189,9 @@ public struct DiaryCatState: Codable, Equatable, Sendable {
     public var furnitureUsed: [FurnitureID]
     public var flags: CatFlags
 
-    public init(id: CatID, now: Int64, balance: DiaryBalance = .default) {
+    public init(id: CatID, now: Int64, balance: DiaryBalance = .default, customName: String? = nil) {
         self.id = id
+        self.customName = Self.normalizeCustomName(customName)
         self.satiety = 80
         self.mood = balance.cat.moodBaseline
         self.xp = 0
@@ -200,6 +204,32 @@ public struct DiaryCatState: Codable, Equatable, Sendable {
         self.itemsTried = []
         self.furnitureUsed = []
         self.flags = CatFlags()
+    }
+
+    /// Trims whitespace, strips control/newline characters, collapses runs of whitespace,
+    /// and clamps to `maxCustomNameLength` grapheme clusters. Empty input resolves to `nil` (default name).
+    public static func normalizeCustomName(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var scalars = String.UnicodeScalarView()
+        var previousWasSpace = false
+        for scalar in raw.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if !previousWasSpace && !scalars.isEmpty {
+                    scalars.append(" ")
+                    previousWasSpace = true
+                }
+                continue
+            }
+            if CharacterSet.controlCharacters.contains(scalar) {
+                continue
+            }
+            scalars.append(scalar)
+            previousWasSpace = false
+        }
+        let cleaned = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        let clamped = String(cleaned.prefix(maxCustomNameLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clamped.isEmpty ? nil : clamped
     }
 }
 
@@ -842,6 +872,15 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             }
             if let lastPetAt = cat.lastPetAt, !DayClock.isValidTimestamp(lastPetAt) {
                 return false
+            }
+            if let customName = cat.customName {
+                guard !customName.isEmpty,
+                      customName.count <= DiaryCatState.maxCustomNameLength,
+                      !customName.unicodeScalars.contains(where: {
+                          CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+                      }) else {
+                    return false
+                }
             }
         }
         return true
