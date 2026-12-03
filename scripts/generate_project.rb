@@ -29,8 +29,8 @@ end
 project_path = File.join(root, 'CatLife.xcodeproj')
 project = Xcodeproj::Project.new(project_path)
 project.root_object.compatibility_version = 'Xcode 14.0'
-project.root_object.development_region = 'zh_CN'
-project.root_object.known_regions = ['zh_CN', 'en', 'Base']
+project.root_object.development_region = 'zh-Hans'
+project.root_object.known_regions = ['zh-Hans', 'zh-Hant', 'en', 'Base']
 
 app = project.new_target(:application, 'CatLife', :ios, '17.0')
 preflight = app.new_shell_script_build_phase('Check Runtime Assets')
@@ -50,6 +50,12 @@ Dir.glob(File.join(root, 'CatLife', '**', '*.swift')).sort.each do |file|
 end
 app.resources_build_phase.add_file_reference(app_group.new_file('Assets.xcassets'))
 app.resources_build_phase.add_file_reference(app_group.new_file('PrivacyInfo.xcprivacy'))
+infoplist_strings = app_group.new_variant_group('InfoPlist.strings')
+%w[zh-Hans zh-Hant en].each do |lang|
+  ref = infoplist_strings.new_file("#{lang}.lproj/InfoPlist.strings")
+  ref.name = lang
+end
+app.resources_build_phase.add_file_reference(infoplist_strings)
 audio_folder = app_group.new_file('Audio')
 audio_folder.last_known_file_type = 'folder'
 app.resources_build_phase.add_file_reference(audio_folder)

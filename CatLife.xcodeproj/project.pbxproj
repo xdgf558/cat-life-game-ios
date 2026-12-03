@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0774CC7C6097748BACEBAC9C995B8946 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D3F3606CE359BA66F06C62F76D06C0D7 /* InfoPlist.strings */; };
 		0F81DA74FC178C85008E4DD8E139E50F /* AdMobRewardedAdService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */; };
 		19A6BB089EE854E0FA504FF81DFD5075 /* CatGameCore in Frameworks */ = {isa = PBXBuildFile; productRef = 15A39717F6A87D967DF75968516A6645 /* CatGameCore */; };
 		243F41E51162752F88AEC27D70F0C641 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */; };
@@ -81,6 +82,7 @@
 		6085847D9C5522C7BC610F18612EA521 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		6FEEFE4923D12B1E85FA446A80ECFD71 /* SettingsSoundPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsSoundPage.swift; path = Views/SettingsSoundPage.swift; sourceTree = "<group>"; };
 		6FF6B963AF6B1A01B9A987B057927EB2 /* CatLifeUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CatLifeUITests.swift; sourceTree = "<group>"; };
+		735BBCFDEFEBD7DCC3DC2804D951F80D /* zh-Hant */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		7B8F4C5E045C279A366063C216822577 /* Audio */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; path = Audio; sourceTree = "<group>"; };
 		7EB45096BA7E14D93D8815D3A987364D /* AdService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AdService.swift; path = Store/AdService.swift; sourceTree = "<group>"; };
 		84A104F3A1CCDCCD357958233526C85B /* ShopSheetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShopSheetView.swift; path = Views/ShopSheetView.swift; sourceTree = "<group>"; };
@@ -99,7 +101,9 @@
 		A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeView.swift; path = Views/HomeView.swift; sourceTree = "<group>"; };
 		A82F6958AAF3E03AE4241E750105C612 /* SettingsAudioControl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsAudioControl.swift; path = Views/SettingsAudioControl.swift; sourceTree = "<group>"; };
 		C343CBFD3609CE65B48AD946F67882A6 /* DiaryAppStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiaryAppStoreTests.swift; sourceTree = "<group>"; };
+		E3A758E0C381438BABBB902714E5C6E4 /* zh-Hans */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		F302CBF439641B4C1DCBEA45C06EC49E /* OrderAndAdModalsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OrderAndAdModalsView.swift; path = Views/OrderAndAdModalsView.swift; sourceTree = "<group>"; };
+		F5ED1C0223A48DC25C4DE3E47E8A9491 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		F91DB913FF95FD2DBDBCF6950DEEC310 /* GameStrings+ZH.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "GameStrings+ZH.swift"; path = "Localization/GameStrings+ZH.swift"; sourceTree = "<group>"; };
 		FC13562B126664F8C12E0FAF7AE8211A /* CoverView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CoverView.swift; path = Views/CoverView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -222,6 +226,7 @@
 				A3FA123F88090E7410A2D0DD15F0261B /* WorkshopView.swift */,
 				3E3BC292D4D67D945EDA739100FD77E3 /* Assets.xcassets */,
 				49FCCEEB04197D12EDD88AE993EABD81 /* PrivacyInfo.xcprivacy */,
+				D3F3606CE359BA66F06C62F76D06C0D7 /* InfoPlist.strings */,
 				7B8F4C5E045C279A366063C216822577 /* Audio */,
 				4FEAC05500CE33F846E9A79081159076 /* Info.plist */,
 			);
@@ -304,10 +309,11 @@
 			};
 			buildConfigurationList = C76B19088A645F6B62A305AE37B73132 /* Build configuration list for PBXProject "CatLife" */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = zh_CN;
+			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				zh_CN,
+				"zh-Hans",
+				"zh-Hant",
 				en,
 				Base,
 			);
@@ -336,6 +342,7 @@
 			files = (
 				82F9CAA949F321E5429CCD379F58CE96 /* Assets.xcassets in Resources */,
 				F871D67641BB671E25A0B5DECA6951C7 /* PrivacyInfo.xcprivacy in Resources */,
+				0774CC7C6097748BACEBAC9C995B8946 /* InfoPlist.strings in Resources */,
 				9EEA9816C9866A1A619D69FDA71C4B7A /* Audio in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -450,6 +457,19 @@
 			targetProxy = E63AEFA6D74E6766C717CA3FDD1472A9 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		D3F3606CE359BA66F06C62F76D06C0D7 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				E3A758E0C381438BABBB902714E5C6E4 /* zh-Hans */,
+				735BBCFDEFEBD7DCC3DC2804D951F80D /* zh-Hant */,
+				F5ED1C0223A48DC25C4DE3E47E8A9491 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		5EA45E36ABDDCF2B32CF577049DF2967 /* Debug */ = {

@@ -4,6 +4,7 @@ final class CatLifeUITests: XCTestCase {
     @MainActor
     func testLaunchAndNavigateBetweenHomeAndWorkshop() {
         let app = XCUIApplication()
+        app.launchArguments = ["-useMockAds"]
         app.launch()
 
         // Cover screen: the game only starts after "open the diary", and footer controls must stay on screen.

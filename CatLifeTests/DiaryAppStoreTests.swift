@@ -1,4 +1,6 @@
 import XCTest
+import UIKit
+import AppTrackingTransparency
 import CatGameCore
 @testable import CatLife
 
@@ -3282,13 +3284,58 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertFalse(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(49 * 60)))
         XCTAssertTrue(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(50 * 60)))
 
-        // 3. Bundle Info.plist ships valid AdMob test IDs, Google SKAdNetwork ID, 1.1.0 (74), and NO ATT tracking key.
+        // 3. Bundle Info.plist ships valid production AdMob IDs, Google SKAdNetwork IDs, 1.1.0 (74), and trilingual ATT description.
         let bundleInfo = try XCTUnwrap(Bundle.main.infoDictionary)
         XCTAssertEqual(bundleInfo["CFBundleShortVersionString"] as? String, "1.1.0")
         XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "74")
-        XCTAssertNil(bundleInfo["NSUserTrackingUsageDescription"], "App must not request ATT cross-app tracking permission")
+        XCTAssertTrue(
+            AdMobRewardedAdService.hasTrackingUsageDescription(in: bundleInfo),
+            "Info.plist must include a non-empty NSUserTrackingUsageDescription for ATT"
+        )
+        for lang in ["zh-Hans", "zh-Hant", "en"] {
+            let lprojPath = try XCTUnwrap(Bundle.main.path(forResource: lang, ofType: "lproj"), "Missing \(lang).lproj")
+            let lprojBundle = try XCTUnwrap(Bundle(path: lprojPath))
+            let localizedATT = lprojBundle.localizedString(forKey: "NSUserTrackingUsageDescription", value: "", table: "InfoPlist")
+            XCTAssertFalse(
+                localizedATT.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "Expected non-empty localized NSUserTrackingUsageDescription in \(lang).lproj/InfoPlist.strings"
+            )
+        }
+        XCTAssertTrue(
+            AdMobRewardedAdService.shouldRequestTrackingAuthorization(
+                status: .notDetermined,
+                applicationState: .active,
+                hasUsageDescription: true
+            )
+        )
+        XCTAssertFalse(
+            AdMobRewardedAdService.shouldRequestTrackingAuthorization(
+                status: .notDetermined,
+                applicationState: .background,
+                hasUsageDescription: true
+            )
+        )
+        XCTAssertFalse(
+            AdMobRewardedAdService.shouldRequestTrackingAuthorization(
+                status: .denied,
+                applicationState: .active,
+                hasUsageDescription: true
+            )
+        )
+        XCTAssertFalse(
+            AdMobRewardedAdService.shouldRequestTrackingAuthorization(
+                status: .notDetermined,
+                applicationState: .active,
+                hasUsageDescription: false
+            )
+        )
         let bundledAdConfig = AdMobConfiguration.resolve(infoDictionary: bundleInfo, isDebugBuild: false)
         XCTAssertTrue(bundledAdConfig.isConfigured)
+        XCTAssertFalse(bundledAdConfig.isUsingTestIDs, "Release Info.plist must ship production AdMob App/Unit IDs, not Google test IDs")
+        XCTAssertEqual(bundledAdConfig.appID, "ca-app-pub-8414435891336795~9817881239")
+        XCTAssertEqual(bundledAdConfig.unitID(for: .material), "ca-app-pub-8414435891336795/9874343676")
+        XCTAssertEqual(bundledAdConfig.unitID(for: .wage), "ca-app-pub-8414435891336795/3603826679")
+        XCTAssertNotEqual(bundledAdConfig.unitID(for: .material), bundledAdConfig.unitID(for: .wage))
         let skItems = try XCTUnwrap(bundleInfo["SKAdNetworkItems"] as? [[String: String]])
         let skIDs = Set(skItems.compactMap { $0["SKAdNetworkIdentifier"] })
         XCTAssertEqual(skItems.count, 50, "Info.plist should include the full 50-entry Google AdMob SKAdNetwork list")
@@ -3539,6 +3586,12 @@ final class DiaryAppStoreTests: XCTestCase {
         // Keep cloth cells 0 & 1 so gap is 2 (<= 4); place unrelated wood items in cells 2 & 3 to sell mid-save!
         initial.board.cells[0] = MergeItem(chain: .cloth, level: 3)
         initial.board.cells[1] = MergeItem(chain: .cloth, level: 2)
+        // Pre-populate daily moment photos so `switchScreen(to: .home)` never queues a random photo modal.
+        for photo in DiaryCatalog.catPhotos(for: .primary) {
+            if case .daily = photo.trigger {
+                initial.addPhoto(photo.id, now: nowMs)
+            }
+        }
         let sellItem1 = MergeItem(chain: .wood, level: 2)
         let sellItem2 = MergeItem(chain: .wood, level: 3)
         initial.board.cells[2] = sellItem1
@@ -3630,6 +3683,12 @@ final class DiaryAppStoreTests: XCTestCase {
         initial.orders.active = [CustomerOrder(id: "retry_ord", customer: .ajian, items: [wand], wage: 40)]
         initial.board.cells[0] = MergeItem(chain: .cloth, level: 3)
         initial.board.cells[1] = MergeItem(chain: .cloth, level: 2)
+        // Pre-populate daily moment photos so `switchScreen(to: .home)` never queues a random photo modal.
+        for photo in DiaryCatalog.catPhotos(for: .primary) {
+            if case .daily = photo.trigger {
+                initial.addPhoto(photo.id, now: nowMs)
+            }
+        }
 
         let flakyRepo = FlakySaveRepository(initialState: initial)
         let mockAd = MockRewardedAdService()
