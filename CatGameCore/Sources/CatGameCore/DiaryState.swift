@@ -172,7 +172,10 @@ public struct CatFlags: Codable, Equatable, Sendable {
 }
 
 public struct DiaryCatState: Codable, Equatable, Sendable {
+    public static let maxCustomNameLength = 12
+
     public let id: CatID
+    public var customName: String?
     public var satiety: Double
     public var mood: Double
     public var xp: Int
@@ -186,8 +189,9 @@ public struct DiaryCatState: Codable, Equatable, Sendable {
     public var furnitureUsed: [FurnitureID]
     public var flags: CatFlags
 
-    public init(id: CatID, now: Int64, balance: DiaryBalance = .default) {
+    public init(id: CatID, now: Int64, balance: DiaryBalance = .default, customName: String? = nil) {
         self.id = id
+        self.customName = Self.normalizeCustomName(customName)
         self.satiety = 80
         self.mood = balance.cat.moodBaseline
         self.xp = 0
@@ -200,6 +204,76 @@ public struct DiaryCatState: Codable, Equatable, Sendable {
         self.itemsTried = []
         self.furnitureUsed = []
         self.flags = CatFlags()
+    }
+
+    private static func isDisallowedNameScalar(_ scalar: UnicodeScalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator:
+            return true
+        case .format:
+            // Preserve ZWJ (U+200D) and emoji subdivision tags (U+E0020...U+E007F)
+            // so composite emoji like 👩‍🚀 stay a single grapheme, while stripping
+            // invisible spoofing / bidi format controls (ZWSP, RLO, BOM, etc.).
+            let value = scalar.value
+            return value != 0x200D && !(0xE0020...0xE007F).contains(value)
+        default:
+            return false
+        }
+    }
+
+    private static func sanitizeCustomNameUnclamped(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var scalars = String.UnicodeScalarView()
+        var previousWasSpace = false
+        for scalar in raw.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if !previousWasSpace && !scalars.isEmpty {
+                    scalars.append(" ")
+                    previousWasSpace = true
+                }
+                continue
+            }
+            if isDisallowedNameScalar(scalar) {
+                continue
+            }
+            scalars.append(scalar)
+            previousWasSpace = false
+        }
+        let cleaned = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty,
+              cleaned.unicodeScalars.contains(where: {
+                  !CharacterSet.whitespacesAndNewlines.contains($0)
+                      && $0.properties.generalCategory != .format
+              }) else {
+            return nil
+        }
+        return cleaned
+    }
+
+    /// Trims whitespace, collapses whitespace/newlines, strips control & bidi spoofing scalars
+    /// while preserving valid composite-emoji joiners (e.g. `👩‍🚀`), and clamps to `maxCustomNameLength`
+    /// grapheme clusters. Empty or invisible-only input resolves to `nil` (default name).
+    public static func normalizeCustomName(_ raw: String?) -> String? {
+        guard let cleaned = sanitizeCustomNameUnclamped(raw) else { return nil }
+        let clamped = String(cleaned.prefix(maxCustomNameLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clamped.isEmpty,
+              clamped.unicodeScalars.contains(where: {
+                  !CharacterSet.whitespacesAndNewlines.contains($0)
+                      && $0.properties.generalCategory != .format
+              }) else {
+            return nil
+        }
+        return clamped
+    }
+
+    /// Canonical grapheme count used by both the editor counter and persistence validator.
+    public static func sanitizedNameLength(_ raw: String) -> Int {
+        sanitizeCustomNameUnclamped(raw)?.count ?? 0
+    }
+
+    /// Validates a persisted non-nil custom name against the exact same canonical rule as `normalizeCustomName`.
+    public static func isValidStoredCustomName(_ name: String) -> Bool {
+        normalizeCustomName(name) == name
     }
 }
 
@@ -488,9 +562,9 @@ public enum TutorialStep: String, Equatable, Sendable {
 
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
-    /// v4 adds the generic festival framework, Christmas limited furniture/treasure/photos, `festival`, and `festivalCards`.
-    /// Bumping from 3 → 4 ensures older shipped builds throw `unsupportedSchemaVersion` instead of overwriting v4 saves with stale backups.
-    public static let currentSchemaVersion = 4
+    /// v5 adds optional per-cat `customName` on `DiaryCatState`.
+    /// Bumping from 4 → 5 ensures 1.1.0 (schema v4) throws `unsupportedSchemaVersion` instead of silently dropping `customName` on downgrade.
+    public static let currentSchemaVersion = 5
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -842,6 +916,11 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             }
             if let lastPetAt = cat.lastPetAt, !DayClock.isValidTimestamp(lastPetAt) {
                 return false
+            }
+            if let customName = cat.customName {
+                guard DiaryCatState.isValidStoredCustomName(customName) else {
+                    return false
+                }
             }
         }
         return true

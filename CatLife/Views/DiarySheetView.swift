@@ -23,6 +23,7 @@ struct DiarySheetView: View {
     @State private var selectedAlbumTier: AlbumTier?
     @State private var inspectingPhoto: InspectingPhotoItem?
     @State private var inspectingTreasure: TreasureDef?
+    @State private var showingRenameSheet = false
 
     private var filteredCorePhotos: [PhotoDef] {
         guard let category = selectedCategory else { return DiaryCatalog.photos }
@@ -90,11 +91,27 @@ struct DiarySheetView: View {
             .navigationTitle(GameStrings.text("diary.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingRenameSheet = true
+                    } label: {
+                        Label(GameStrings.text("catRename.editButton"), systemImage: "pencil")
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(RoomTheme.coralDeep)
+                    }
+                    .accessibilityLabel(GameStrings.text("catRename.title"))
+                    .accessibilityIdentifier("diaryRenameCatButton")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(GameStrings.text("common.done")) { dismiss() }
                         .fontWeight(.bold)
                         .foregroundStyle(RoomTheme.coralDeep)
+                        .accessibilityIdentifier("diaryDoneButton")
                 }
+            }
+            .sheet(isPresented: $showingRenameSheet) {
+                CatRenameSheetView(store: store, initialCat: store.effectiveSelectedCatID)
             }
             .sheet(item: $inspectingPhoto) { item in
                 PhotoDetailSheet(

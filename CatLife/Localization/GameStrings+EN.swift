@@ -943,5 +943,21 @@ extension GameStrings {
         "festival.card.share": "Share Christmas Card",
         "settings.festivalPreview": "Preview Christmas Event (Debug)",
         "settings.festivalPreviewDesc": "Preview the Christmas stamp card, holiday orders, window snow/stars, and Christmas card regardless of date.",
+
+        // MARK: - v1.2.0 M1 Custom Cat Naming
+        "settings.row.catNames": "Cat Names",
+        "catRename.title": "Name Your Cat",
+        "catRename.subtitle": "Your custom name appears across Home, Diary, Reports, and Postcards. You can restore the default anytime.",
+        "catRename.placeholder": "Enter a custom name",
+        "catRename.defaultLabel": "Default: %@",
+        "catRename.charCount": "%d / %d",
+        "catRename.save": "Save Name",
+        "catRename.resetDefault": "Use Default",
+        "catRename.savedNotice": "From now on, it's \"%@\"!",
+        "catRename.resetNotice": "Restored default name \"%@\"",
+        "catRename.xueqiuLockedHint": "Adopt the second cat to give her a custom name",
+        "catRename.tapHint": "Tap to rename your cat",
+        "catRename.switchOrRenameHint": "Tap to switch cats, or long-press to rename",
+        "catRename.editButton": "Rename",
     ]
 }

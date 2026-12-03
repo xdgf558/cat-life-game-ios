@@ -270,4 +270,75 @@ final class DiarySaveRepositoryTests: XCTestCase {
         XCTAssertEqual(reloaded.updatedAt, DayClock.epochMs(actionTime))
         XCTAssertEqual(savedAfterReload, retrySaveTime)
     }
+
+    func testCustomCatNameNormalizationCompatibilityValidationAndPersistence() async throws {
+        // 1. Normalization edge cases (including composite ZWJ emoji & invisible bidi/ZWSP controls)
+        XCTAssertNil(DiaryCatState.normalizeCustomName(nil))
+        XCTAssertNil(DiaryCatState.normalizeCustomName("   \n\t  "))
+        XCTAssertNil(DiaryCatState.normalizeCustomName("\u{200B}\u{200D}\u{FEFF}"))
+        XCTAssertEqual(DiaryCatState.sanitizedNameLength("   "), 0)
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("  焦糖\n布丁  "), "焦糖 布丁")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("123456789012345"), "123456789012")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("橘座\u{0007}大王"), "橘座大王")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("\u{202E}猫"), "猫")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("👩‍🚀"), "👩‍🚀")
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("👩‍🚀")?.count, 1)
+        XCTAssertEqual(DiaryCatState.sanitizedNameLength("👩‍🚀"), 1)
+        XCTAssertTrue(DiaryCatState.isValidStoredCustomName("👩‍🚀"))
+        XCTAssertEqual(DiaryCatState.normalizeCustomName("👨‍👩‍👧‍👦小猫"), "👨‍👩‍👧‍👦小猫")
+        XCTAssertEqual(DiaryCatState.sanitizedNameLength("👨‍👩‍👧‍👦小猫"), 3)
+
+        // 2. Existing 1.1.0 (schemaVersion == 4) save without `customName` migrates losslessly to schemaVersion == 5,
+        //    and persists schemaVersion == 5 (> 4) so downgrading to 1.1.0 cannot silently drop `customName`.
+        XCTAssertEqual(DiaryGameState.currentSchemaVersion, 5)
+        let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(t0)
+        let fresh = DiaryGameState.fresh(now: nowMs)
+        let rawFresh = try JSONEncoder().encode(fresh)
+        var v4JSON = try XCTUnwrap(JSONSerialization.jsonObject(with: rawFresh) as? [String: Any])
+        v4JSON["schemaVersion"] = 4
+        let v4Data = try JSONSerialization.data(withJSONObject: v4JSON)
+        let decoded = try JSONDecoder().decode(DiaryGameState.self, from: v4Data)
+        XCTAssertEqual(decoded.schemaVersion, DiaryGameState.currentSchemaVersion)
+        XCTAssertNil(decoded.primaryCat.customName)
+        XCTAssertTrue(decoded.isValid)
+
+        // 3. Engine renameCat rejects unadopted Xueqiu, is idempotent, and updates adopted cats
+        let engine = DiaryGameEngine(state: decoded)
+        let rejectXueqiu = engine.renameCat(.xueqiu, to: "棉花糖", now: nowMs + 1000)
+        XCTAssertFalse(rejectXueqiu.value)
+        XCTAssertFalse(rejectXueqiu.didMutate)
+
+        let rename1 = engine.renameCat(.xiaoju, to: "  橘座大人  ", now: nowMs + 2000)
+        XCTAssertTrue(rename1.value)
+        XCTAssertTrue(rename1.didMutate)
+        XCTAssertEqual(engine.state.primaryCat.customName, "橘座大人")
+        XCTAssertEqual(rename1.events, [.catRenamed(cat: .xiaoju, customName: "橘座大人")])
+
+        let idempotent = engine.renameCat(.xiaoju, to: "橘座大人", now: nowMs + 3000)
+        XCTAssertTrue(idempotent.value)
+        XCTAssertFalse(idempotent.didMutate)
+
+        // Adopt Xueqiu and verify both custom names & schemaVersion == 5 persist across reload
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+        var withBoth = engine.state
+        withBoth.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs + 4000, customName: "👩‍🚀")
+        try await repo.save(withBoth, now: t0.addingTimeInterval(600))
+
+        let savedDiskJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: repo.saveURL)) as? [String: Any])
+        XCTAssertEqual(savedDiskJSON["schemaVersion"] as? Int, 5)
+
+        let reloaded = try await DiarySaveRepository(directory: dir).loadOrCreate(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(reloaded.primaryCat.customName, "橘座大人")
+        XCTAssertEqual(reloaded.cats[.xueqiu]?.customName, "👩‍🚀")
+
+        // 4. Corrupt saves with whitespace-only, untrimmed, control chars, invisible ZWSP, or oversized customName fail validation
+        for bad in ["   ", " 焦糖 ", "坏\n名字", "猫\u{200B}", String(repeating: "猫", count: DiaryCatState.maxCustomNameLength + 1)] {
+            var badState = reloaded
+            badState.cats[.xiaoju]?.customName = bad
+            XCTAssertFalse(badState.isValid, "Expected invalid customName: \(bad.debugDescription)")
+        }
+    }
 }

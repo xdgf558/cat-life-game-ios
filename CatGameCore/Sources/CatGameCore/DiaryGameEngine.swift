@@ -16,6 +16,7 @@ public enum DiaryGameEvent: Equatable, Sendable {
     case catPlayed(cat: CatID, item: MergeItem, wornOut: Bool)
     case catFed(cat: CatID, item: MergeItem)
     case catPetted(cat: CatID)
+    case catRenamed(cat: CatID, customName: String?)
     case furnitureFirstUse(cat: CatID, furniture: FurnitureID)
     case homeVisited(offlineNoteID: String?)
     case catDeparted(spot: OutingSpot, packedItem: MergeItem?)
@@ -589,6 +590,23 @@ public final class DiaryGameEngine {
             DiaryWishEngine.ensureDailyWish(&state, balance: balance)
             DiaryFestival.syncFestival(&state, now: now, calendar: calendar, balance: balance, override: festivalOverride)
             events.append(.tutorialFinished)
+        }
+    }
+
+    public func renameCat(_ catID: CatID, to rawName: String?, now: Int64) -> EngineCommandOutput<Bool> {
+        guard let existing = state.cats[catID] else {
+            return EngineCommandOutput(value: false, events: [], didMutate: false)
+        }
+        let normalized = DiaryCatState.normalizeCustomName(rawName)
+        guard existing.customName != normalized else {
+            return EngineCommandOutput(value: true, events: [], didMutate: false)
+        }
+        return run(now: now) { events in
+            guard var cat = state.cats[catID] else { return false }
+            cat.customName = normalized
+            state.cats[catID] = cat
+            events.append(.catRenamed(cat: catID, customName: normalized))
+            return true
         }
     }
 

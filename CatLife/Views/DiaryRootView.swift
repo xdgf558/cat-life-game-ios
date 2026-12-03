@@ -206,6 +206,8 @@ struct DiaryRootView: View {
                 BasketSheetView(store: store)
             case .festival:
                 FestivalSheetView(store: store)
+            case .renameCat(let catID):
+                CatRenameSheetView(store: store, initialCat: catID)
             }
         }
         .task {

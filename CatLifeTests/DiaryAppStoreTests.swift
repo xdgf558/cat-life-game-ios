@@ -3504,6 +3504,408 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(store.state.orders.rerollsUsedToday, 1)
     }
 
+    func testCustomCatNamingPersonalizesTrilingualCopyAvoidsSwapDoubleReplaceAndPersists() async throws {
+        // 1. Single-pass token replacement prevents double replacement when swapping Xiaoju <-> Xueqiu names.
+        let swapped = GameStrings.applyCustomCatNames(
+            "家里从小橘一只猫，变成了小橘和雪球一起等你回家。",
+            xiaoju: "雪球",
+            xueqiu: "小橘",
+            defaultXiaoju: "小橘",
+            defaultXueqiu: "雪球"
+        )
+        XCTAssertEqual(swapped, "家里从雪球一只猫，变成了雪球和小橘一起等你回家。")
+
+        // 2. Store rename persists, updates trilingual strings, preserves release notes, and clears on reset.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs)
+        let diskRepo = DiarySaveRepository(directory: dir)
+        try await diskRepo.save(initial, now: baseDate)
+
+        let store = DiaryAppStore(
+            repository: diskRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "小橘")
+        XCTAssertEqual(GameStrings.catName(.xueqiu), "雪球")
+
+        XCTAssertTrue(store.renameCat(.xiaoju, to: "焦糖"))
+        XCTAssertTrue(store.renameCat(.xueqiu, to: "糯米"))
+        try await waitUntil { !store.isSaving }
+
+        XCTAssertEqual(store.displayName(for: .xiaoju), "焦糖")
+        XCTAssertEqual(store.displayName(for: .xueqiu), "糯米")
+        XCTAssertEqual(GameStrings.text("diary.title"), "焦糖的日记")
+        XCTAssertEqual(GameStrings.text("report.titleDuo"), "《焦糖与糯米的小家月报》")
+        XCTAssertTrue(GameStrings.customerStoryText(customer: .petshop, index: 3).contains("焦糖和糯米"))
+        XCTAssertTrue(GameStrings.text("release.73.body").contains("小橘与雪球"), "Historical release notes must stay untouched")
+
+        // Switch language to English and Traditional Chinese — custom names carry over cleanly.
+        store.updateLanguage(.english)
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "焦糖")
+        XCTAssertEqual(GameStrings.text("report.titleSolo"), "焦糖's Monthly Gazette")
+        XCTAssertEqual(GameStrings.defaultCatName(.xiaoju), "Marmalade")
+
+        store.updateLanguage(.traditionalChinese)
+        XCTAssertEqual(GameStrings.text("diary.title"), "焦糖的日記")
+        XCTAssertEqual(GameStrings.defaultCatName(.xueqiu), "雪球")
+
+        // Cold reload restores custom names into GameLocalization automatically.
+        try await waitUntil { !store.isSaving }
+        let reloadedStore = DiaryAppStore(
+            repository: DiarySaveRepository(directory: dir),
+            adService: MockRewardedAdService(),
+            clock: { clock.now.addingTimeInterval(60) },
+            calendar: utcCal
+        )
+        try await bootstrapReady(reloadedStore)
+        XCTAssertEqual(reloadedStore.displayName(for: .xiaoju), "焦糖")
+        XCTAssertEqual(reloadedStore.displayName(for: .xueqiu), "糯米")
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "焦糖")
+
+        // Resetting default name on Xiaoju restores localized default while keeping Xueqiu's name.
+        XCTAssertTrue(reloadedStore.renameCat(.xiaoju, to: "   "))
+        XCTAssertNil(reloadedStore.state.primaryCat.customName)
+        XCTAssertEqual(GameStrings.catName(.xiaoju), "小橘")
+        XCTAssertEqual(GameStrings.catName(.xueqiu), "糯米")
+
+        // Resetting progress clears custom names back to defaults.
+        reloadedStore.resetProgress()
+        XCTAssertEqual(GameLocalization.shared.customCatNames, [:])
+        XCTAssertEqual(reloadedStore.displayName(for: .xiaoju), "小橘")
+    }
+
+    func testCustomCatNamePercentSpecifiersStayLiteralAndSaveFailureDoesNotShowSuccessNotice() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskBacking = DiarySaveRepository(directory: dir)
+        try await diskBacking.save(initial, now: baseDate)
+        let flakyRepo = GatedDiskSaveRepository(backing: diskBacking)
+        let store = DiaryAppStore(
+            repository: flakyRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        // P2: When disk persistence fails, saveCatRename returns false and MUST NOT emit a success notice.
+        await flakyRepo.setFailuresRemaining(1)
+        store.notices.dismiss()
+        let firstAttempt = await store.saveCatRename(.xiaoju, to: "100%@%d%s")
+        XCTAssertFalse(firstAttempt)
+        XCTAssertNotNil(store.saveError)
+        XCTAssertNil(store.notices.toast, "Failed disk save must not display a rename success toast")
+
+        // Retrying once disk is healthy succeeds and emits the persisted success toast.
+        let retryAttempt = await store.saveCatRename(.xiaoju, to: "100%@%d%s")
+        XCTAssertTrue(retryAttempt)
+        XCTAssertNil(store.saveError)
+        XCTAssertEqual(store.notices.toast, GameStrings.format("catRename.savedNotice", "100%@%d%s"))
+
+        // P1: Percent format specifiers inside custom names must NEVER be interpreted by String(format:),
+        //     and `%@` arguments (such as defaultCatName) must not be rewritten.
+        let secondSaved = await store.saveCatRename(.xueqiu, to: "50%雪球")
+        XCTAssertTrue(secondSaved)
+        XCTAssertEqual(GameStrings.text("diary.title"), "100%@%d%s的日记")
+        XCTAssertEqual(GameStrings.format("diary.daysTogether", 7), "和100%@%d%s在一起的第 7 天")
+        XCTAssertEqual(GameStrings.format("shop.boughtNotice", "猫爬架"), "买下了猫爬架，100%@%d%s立刻去试用了！")
+        XCTAssertEqual(GameStrings.format("catRename.defaultLabel", GameStrings.defaultCatName(.xiaoju)), "默认名字：小橘")
+        XCTAssertEqual(
+            GameStrings.format("festival.card.christmas.duo", 12),
+            "和你在一起的第 12 天。家里从100%@%d%s一只猫，变成了100%@%d%s和50%雪球一起等你回家。谢谢你给了我们这么暖的家。"
+        )
+    }
+
+    func testCatRenamePersistenceIsIsolatedFromConcurrentSavesResetAndPreservesInFlightDraftEdits() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskBacking = DiarySaveRepository(directory: dir)
+        try await diskBacking.save(initial, now: baseDate)
+        let flakyRepo = GatedDiskSaveRepository(backing: diskBacking)
+        let store = DiaryAppStore(
+            repository: flakyRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        // Case 1a (P2): Rename persists on save #1, while a concurrent follow-up save (#2 from petCat) fails.
+        // `saveCatRename` must still resolve `true` and emit the rename notice because the rename itself hit disk.
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let renameTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "焦糖")
+        }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        // Queue a follow-up unrelated save while save #1 is in flight.
+        store.petCat(.primary)
+        // Release save #1 (contains "焦糖") while keeping save #2 paused.
+        await flakyRepo.releaseWaitingAndStayPaused()
+        let renameSucceeded = await renameTask.value
+        XCTAssertTrue(renameSucceeded, "Persisted rename must report true even if a follow-up unrelated save fails")
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertTrue(store.notices.toast?.contains(GameStrings.format("catRename.savedNotice", "焦糖")) == true)
+
+        // Now fail the follow-up save #2 and verify an unrelated saveError does NOT falsely fail a no-op rename check.
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        await flakyRepo.setFailuresRemaining(1)
+        await flakyRepo.setPaused(false)
+        try await waitUntil { !store.isSaving }
+        XCTAssertNotNil(store.saveError)
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+        let alreadyPersisted = await store.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(alreadyPersisted)
+
+        // Case 1b (P2): An older in-flight save (without the rename) succeeds, then the rename's own write fails ->
+        // `saveCatRename` must return `false`, keep `hasUnpersistedCatName == true`, and NOT emit a success notice.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        store.retrySaveNow() // starts save #1 containing "焦糖" (NOT "团子")
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        let failedRenameTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "团子")
+        }
+        // Let save #1 succeed (still "焦糖"), keep save #2 ("团子") paused then fail it.
+        await flakyRepo.releaseWaitingAndStayPaused()
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        await flakyRepo.setFailuresRemaining(1)
+        await flakyRepo.setPaused(false)
+        let failedRenameResult = await failedRenameTask.value
+        XCTAssertFalse(failedRenameResult, "Rename whose own snapshot failed to persist must return false")
+        XCTAssertTrue(store.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertNil(store.notices.toast, "Failed rename must not emit a success notice")
+
+        // Case 2 (P2): resetProgress() during an in-flight rename must resolve the old rename as `false`,
+        // even when resetProgress()'s own write succeeds with saveError == nil.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let resetInterruptedTask = Task { @MainActor in
+            await store.saveCatRename(.xiaoju, to: "布丁")
+        }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        store.resetProgress()
+        await flakyRepo.setPaused(false)
+        let interruptedResult = await resetInterruptedTask.value
+        XCTAssertFalse(interruptedResult, "Rename wiped by resetProgress() must not report success")
+        try await waitUntil { !store.isSaving }
+        XCTAssertNil(store.state.primaryCat.customName)
+        XCTAssertEqual(store.notices.toast, GameStrings.text("settings.resetDone"))
+
+        // Case 3 (P3): Continuing to type while a rename is saving must NOT overwrite the newer draft or auto-dismiss.
+        let keptTyping = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "焦糖",
+            currentDraft: "焦糖布丁",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true
+        )
+        XCTAssertEqual(keptTyping.nextDraft, "焦糖布丁")
+        XCTAssertFalse(keptTyping.shouldDismiss)
+
+        let unchanged = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "  焦糖  ",
+            currentDraft: "  焦糖  ",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true
+        )
+        XCTAssertEqual(unchanged.nextDraft, "焦糖")
+        XCTAssertTrue(unchanged.shouldDismiss)
+
+        // Case 4 (P2): A dismissed/disappeared sheet instance must never trigger dismiss on a reopened sheet.
+        let disappeared = CatRenameDraftResolution.resolveAfterSave(
+            submitted: "焦糖",
+            currentDraft: "焦糖",
+            selectedCat: .xiaoju,
+            targetCat: .xiaoju,
+            persistedName: "焦糖",
+            saved: true,
+            dismissOnSave: true,
+            isViewActive: false
+        )
+        XCTAssertFalse(disappeared.shouldDismiss)
+
+        // Case 5 (P3 #1 + Round-4 P3): Duplicate concurrent submissions of the exact same nickname
+        // must BOTH resolve true AND share the single in-flight write without triggering a redundant second write.
+        await flakyRepo.setFailuresRemaining(0)
+        await flakyRepo.setPaused(true)
+        store.notices.dismiss()
+        let startsBeforeDup = await flakyRepo.totalSaveStarts
+        let dup1 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
+        try await waitUntil { await flakyRepo.inFlightSaves == 1 }
+        let dup2 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
+        await Task.yield()
+        await flakyRepo.setPaused(false)
+        let dupRes1 = await dup1.value
+        let dupRes2 = await dup2.value
+        try await waitUntil { !store.isSaving }
+        let startsAfterDup = await flakyRepo.totalSaveStarts
+        XCTAssertTrue(dupRes1, "First caller submitting the same nickname must not falsely fail")
+        XCTAssertTrue(dupRes2, "Second caller joining the same in-flight nickname must also succeed")
+        XCTAssertEqual(startsAfterDup, startsBeforeDup + 1, "Joining an identical in-flight rename must not trigger a second disk write")
+        XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
+
+        // Case 6 (P3 #2): After a failed rename from default (nil -> "花生" fails on disk),
+        // reverting back to default (nil) while disk is still failing must succeed immediately because disk already holds nil.
+        let freshDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: freshDir) }
+        let freshDisk = DiarySaveRepository(directory: freshDir)
+        try await freshDisk.save(initial, now: baseDate)
+        let freshGated = GatedDiskSaveRepository(backing: freshDisk)
+        let revertStore = DiaryAppStore(
+            repository: freshGated,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(revertStore)
+        await freshGated.setFailuresRemaining(5)
+        revertStore.notices.dismiss()
+        let failedFirst = await revertStore.saveCatRename(.xiaoju, to: "花生")
+        XCTAssertFalse(failedFirst)
+        XCTAssertTrue(revertStore.hasUnpersistedCatName(for: .xiaoju))
+
+        // Storage is still failing (4 failures left), yet reverting back to default (nil) matches disk -> succeeds!
+        let reverted = await revertStore.saveCatRename(.xiaoju, to: nil)
+        XCTAssertTrue(reverted, "Reverting an unpersisted failed rename back to disk's name must succeed")
+        XCTAssertNil(revertStore.state.primaryCat.customName)
+        XCTAssertFalse(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertEqual(revertStore.notices.toast, GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(.xiaoju)))
+
+        // Case 7 (Round-4 P2): Reusing an old nickname after a failed resetProgress() must NOT falsely report
+        // the new progress as saved (disk still holds the pre-reset save from the previous generation!).
+        await freshGated.setFailuresRemaining(0)
+        let savedPreReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(savedPreReset)
+        let preResetCreatedAt = revertStore.state.createdAt
+
+        clock.now = clock.now.addingTimeInterval(120)
+        await freshGated.setFailuresRemaining(5)
+        revertStore.resetProgress()
+        try await waitUntil { !revertStore.isSaving }
+        let postResetCreatedAt = revertStore.state.createdAt
+        XCTAssertNotEqual(postResetCreatedAt, preResetCreatedAt)
+        revertStore.notices.dismiss()
+
+        let reusedAfterFailedReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertFalse(reusedAfterFailedReset, "Reusing old nickname while new post-reset progress failed to save must return false")
+        XCTAssertTrue(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertNil(revertStore.notices.toast, "Must not emit rename success toast before post-reset save reaches disk")
+
+        // Once disk recovers, saving persists the new post-reset progress with "焦糖" on disk.
+        await freshGated.setFailuresRemaining(0)
+        let savedPostReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(savedPostReset)
+        XCTAssertFalse(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        let diskAfterPostReset = try await DiarySaveRepository(directory: freshDir).loadOrCreate(now: clock.now)
+        XCTAssertEqual(diskAfterPostReset.createdAt, postResetCreatedAt)
+        XCTAssertEqual(diskAfterPostReset.primaryCat.customName, "焦糖")
+
+        // Case 8 (Round-5 P2): Newly adopted Xueqiu whose adoption save failed on disk MUST NOT treat
+        // reverting to default (nil) as already persisted on disk (because disk doesn't have Xueqiu yet!).
+        let adoptDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: adoptDir) }
+        var preAdopt = DiaryGameState.fresh(now: DayClock.epochMs(clock.now), calendar: utcCal)
+        preAdopt.tutorialActive = false
+        preAdopt.primaryCat.level = 7
+        preAdopt.primaryCat.satiety = 90
+        preAdopt.home.stray = StrayState(
+            trust: DiaryBalance.default.adoption.trustToAdopt - 1,
+            lastSeenAt: DayClock.epochMs(clock.now),
+            present: true,
+            ate: MergeItem(chain: .food, level: 4)
+        )
+        let adoptDisk = DiarySaveRepository(directory: adoptDir)
+        try await adoptDisk.save(preAdopt, now: clock.now)
+        let adoptGated = GatedDiskSaveRepository(backing: adoptDisk)
+        let adoptStore = DiaryAppStore(
+            repository: adoptGated,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(adoptStore)
+        adoptStore.selectRoom(.entrance)
+        await adoptGated.setFailuresRemaining(5)
+        adoptStore.meetStray() // adopts Xueqiu in memory, but adoption save fails on disk!
+        try await waitUntil { !adoptStore.isSaving }
+        XCTAssertTrue(adoptStore.hasXueqiu)
+        XCTAssertTrue(adoptStore.hasUnpersistedCatName(for: .xueqiu), "Unpersisted adopted Xueqiu must not be treated as persisted")
+
+        adoptStore.notices.dismiss()
+        let xqRenameFailed = await adoptStore.saveCatRename(.xueqiu, to: "糯米")
+        XCTAssertFalse(xqRenameFailed)
+        let xqResetWhileUnpersisted = await adoptStore.saveCatRename(.xueqiu, to: nil)
+        XCTAssertFalse(xqResetWhileUnpersisted, "Resetting unpersisted Xueqiu to default must fail while disk still lacks Xueqiu")
+        XCTAssertNil(adoptStore.notices.toast)
+
+        // Once storage recovers, saving default name persists adopted Xueqiu cleanly to disk.
+        await adoptGated.setFailuresRemaining(0)
+        let xqPersisted = await adoptStore.saveCatRename(.xueqiu, to: nil)
+        XCTAssertTrue(xqPersisted)
+        XCTAssertFalse(adoptStore.hasUnpersistedCatName(for: .xueqiu))
+        let diskWithXueqiu = try await DiarySaveRepository(directory: adoptDir).loadOrCreate(now: clock.now)
+        XCTAssertNotNil(diskWithXueqiu.cats[.xueqiu], "Adopted Xueqiu must exist on disk after saveCatRename returns true")
+    }
+
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
