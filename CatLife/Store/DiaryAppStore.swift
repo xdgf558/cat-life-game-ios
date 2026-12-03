@@ -477,6 +477,7 @@ final class DiaryAppStore {
     @ObservationIgnored private var pendingFestivalCard: FestivalID?
     @ObservationIgnored private var pendingCatRenames: [PendingCatRename] = []
     private var lastPersistedCatNames: [CatID: String] = [:]
+    private var lastPersistedGeneration = 0
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
     @ObservationIgnored private var stateGeneration = 0
     @ObservationIgnored private var skinSelectionRevision = 0
@@ -922,6 +923,7 @@ final class DiaryAppStore {
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
         self.lastPersistedCatNames = Self.customCatNames(in: initial)
+        self.lastPersistedGeneration = self.stateGeneration
         applyCatNamesPreference()
 
         resolvedAdService.onPrivacyOptionsRequirementChanged = { [weak self] required in
@@ -952,6 +954,7 @@ final class DiaryAppStore {
             state = loaded
             lastPersistedAt = persistedAt
             lastPersistedCatNames = Self.customCatNames(in: loaded)
+            lastPersistedGeneration = stateGeneration
             applyLanguagePreference()
             applyCatNamesPreference()
             isLoaded = true
@@ -2069,9 +2072,13 @@ final class DiaryAppStore {
         state.cats[catID]?.customName ?? GameStrings.defaultCatName(catID)
     }
 
+    private func isCatNamePersisted(for catID: CatID, expected: String?) -> Bool {
+        lastPersistedGeneration == stateGeneration && lastPersistedCatNames[catID] == expected
+    }
+
     func hasUnpersistedCatName(for catID: CatID) -> Bool {
         guard state.cats[catID] != nil else { return false }
-        return lastPersistedCatNames[catID] != state.cats[catID]?.customName
+        return !isCatNamePersisted(for: catID, expected: state.cats[catID]?.customName)
     }
 
     private func enqueueCatRename(
@@ -2084,10 +2091,10 @@ final class DiaryAppStore {
         if out.didMutate {
             cancelPendingCatRenames(for: catID)
             syncStateAndApply(events: out.events, save: false)
-            // If no disk write is in flight and disk already holds `targetName`
-            // (e.g., reverting a failed rename back to the persisted default or previous name),
+            // If no disk write is in flight and disk already holds the current generation with `targetName`
+            // (e.g., reverting a failed rename back to the persisted default or previous name in the same save),
             // disk is already consistent even if storage is currently failing.
-            if !isSaving && lastPersistedCatNames[catID] == targetName {
+            if !isSaving && isCatNamePersisted(for: catID, expected: targetName) {
                 emitCatRenameNotice(catID: catID, customName: targetName)
                 return (true, false, nil)
             }
@@ -2101,7 +2108,9 @@ final class DiaryAppStore {
         if let existing = pendingCatRenames.first(where: {
             $0.catID == catID && $0.targetName == targetName && $0.generation == stateGeneration
         }) {
-            scheduleSave(force: true, resetBackoff: true)
+            if saveTask == nil {
+                scheduleSave(force: true, resetBackoff: true)
+            }
             return (true, true, existing.id)
         }
         if hasUnpersistedCatName(for: catID) {
@@ -2128,11 +2137,11 @@ final class DiaryAppStore {
         guard result.needsPersistence, let requestID = result.requestID else { return true }
         // Fast path if the save loop already persisted synchronously or was superseded.
         guard pendingCatRenames.contains(where: { $0.id == requestID }) else {
-            return lastPersistedCatNames[catID] == state.cats[catID]?.customName
+            return isCatNamePersisted(for: catID, expected: state.cats[catID]?.customName)
         }
         return await withCheckedContinuation { continuation in
             guard let idx = pendingCatRenames.firstIndex(where: { $0.id == requestID }) else {
-                continuation.resume(returning: lastPersistedCatNames[catID] == state.cats[catID]?.customName)
+                continuation.resume(returning: isCatNamePersisted(for: catID, expected: state.cats[catID]?.customName))
                 return
             }
             pendingCatRenames[idx].continuations.append(continuation)
@@ -2373,6 +2382,7 @@ final class DiaryAppStore {
         if stateGeneration == generation {
             lastPersistedAt = savedAt
             lastPersistedCatNames = Self.customCatNames(in: snapshot)
+            lastPersistedGeneration = generation
             fulfillPersistedCatRenames(in: snapshot, generation: generation)
         }
     }
@@ -3244,7 +3254,8 @@ final class DiaryAppStore {
             if !entry.continuations.isEmpty {
                 let waiting = entry.continuations
                 entry.continuations.removeAll()
-                let persisted = state.cats[entry.catID] != nil && lastPersistedCatNames[entry.catID] == entry.targetName
+                let persisted = state.cats[entry.catID] != nil
+                    && isCatNamePersisted(for: entry.catID, expected: entry.targetName)
                 for cont in waiting {
                     cont.resume(returning: persisted)
                 }

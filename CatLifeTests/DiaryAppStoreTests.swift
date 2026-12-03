@@ -3781,10 +3781,12 @@ final class DiaryAppStoreTests: XCTestCase {
         )
         XCTAssertFalse(disappeared.shouldDismiss)
 
-        // Case 5 (P3 #1): Duplicate concurrent submissions of the exact same nickname must BOTH resolve true.
+        // Case 5 (P3 #1 + Round-4 P3): Duplicate concurrent submissions of the exact same nickname
+        // must BOTH resolve true AND share the single in-flight write without triggering a redundant second write.
         await flakyRepo.setFailuresRemaining(0)
         await flakyRepo.setPaused(true)
         store.notices.dismiss()
+        let startsBeforeDup = await flakyRepo.totalSaveStarts
         let dup1 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
         try await waitUntil { await flakyRepo.inFlightSaves == 1 }
         let dup2 = Task { @MainActor in await store.saveCatRename(.xiaoju, to: "奶糖") }
@@ -3792,8 +3794,11 @@ final class DiaryAppStoreTests: XCTestCase {
         await flakyRepo.setPaused(false)
         let dupRes1 = await dup1.value
         let dupRes2 = await dup2.value
+        try await waitUntil { !store.isSaving }
+        let startsAfterDup = await flakyRepo.totalSaveStarts
         XCTAssertTrue(dupRes1, "First caller submitting the same nickname must not falsely fail")
         XCTAssertTrue(dupRes2, "Second caller joining the same in-flight nickname must also succeed")
+        XCTAssertEqual(startsAfterDup, startsBeforeDup + 1, "Joining an identical in-flight rename must not trigger a second disk write")
         XCTAssertFalse(store.hasUnpersistedCatName(for: .xiaoju))
 
         // Case 6 (P3 #2): After a failed rename from default (nil -> "花生" fails on disk),
@@ -3823,6 +3828,35 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertNil(revertStore.state.primaryCat.customName)
         XCTAssertFalse(revertStore.hasUnpersistedCatName(for: .xiaoju))
         XCTAssertEqual(revertStore.notices.toast, GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(.xiaoju)))
+
+        // Case 7 (Round-4 P2): Reusing an old nickname after a failed resetProgress() must NOT falsely report
+        // the new progress as saved (disk still holds the pre-reset save from the previous generation!).
+        await freshGated.setFailuresRemaining(0)
+        let savedPreReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(savedPreReset)
+        let preResetCreatedAt = revertStore.state.createdAt
+
+        clock.now = clock.now.addingTimeInterval(120)
+        await freshGated.setFailuresRemaining(5)
+        revertStore.resetProgress()
+        try await waitUntil { !revertStore.isSaving }
+        let postResetCreatedAt = revertStore.state.createdAt
+        XCTAssertNotEqual(postResetCreatedAt, preResetCreatedAt)
+        revertStore.notices.dismiss()
+
+        let reusedAfterFailedReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertFalse(reusedAfterFailedReset, "Reusing old nickname while new post-reset progress failed to save must return false")
+        XCTAssertTrue(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        XCTAssertNil(revertStore.notices.toast, "Must not emit rename success toast before post-reset save reaches disk")
+
+        // Once disk recovers, saving persists the new post-reset progress with "焦糖" on disk.
+        await freshGated.setFailuresRemaining(0)
+        let savedPostReset = await revertStore.saveCatRename(.xiaoju, to: "焦糖")
+        XCTAssertTrue(savedPostReset)
+        XCTAssertFalse(revertStore.hasUnpersistedCatName(for: .xiaoju))
+        let diskAfterPostReset = try await DiarySaveRepository(directory: freshDir).loadOrCreate(now: clock.now)
+        XCTAssertEqual(diskAfterPostReset.createdAt, postResetCreatedAt)
+        XCTAssertEqual(diskAfterPostReset.primaryCat.customName, "焦糖")
     }
 
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
