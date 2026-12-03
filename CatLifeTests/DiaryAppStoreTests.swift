@@ -1694,16 +1694,16 @@ final class DiaryAppStoreTests: XCTestCase {
         let store = DiaryAppStore(repository: diskRepo, adService: MockRewardedAdService(), clock: { now })
         try await bootstrapReady(store)
 
-        XCTAssertEqual(store.state.schemaVersion, 2)
+        XCTAssertEqual(store.state.schemaVersion, DiaryGameState.currentSchemaVersion)
         XCTAssertEqual(store.state.coins, 550, "100 base + 450 retroactive story backpay")
         XCTAssertEqual(store.state.orders.storyBackpay, 0)
         XCTAssertEqual(store.state.orders.storiesSeen, ["ajian:10", "ajian:20", "ajian:35", "ajian:50"])
         XCTAssertEqual(store.notices.toast, GameStrings.format("story.backpayNotice", 450))
 
-        // Second relaunch must NOT pay backpay a second time, and disk schemaVersion must be 2!
+        // Second relaunch must NOT pay backpay a second time, and disk schemaVersion must be current!
         let rawOnDisk = try Data(contentsOf: dir.appendingPathComponent("cat-diary-save-v1.json"))
         let onDiskJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: rawOnDisk) as? [String: Any])
-        XCTAssertEqual(onDiskJSON["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(onDiskJSON["schemaVersion"] as? Int, DiaryGameState.currentSchemaVersion)
 
         let relaunched = DiaryAppStore(repository: diskRepo, adService: MockRewardedAdService(), clock: { now })
         try await bootstrapReady(relaunched)
@@ -1852,7 +1852,7 @@ final class DiaryAppStoreTests: XCTestCase {
         let diskAfterRetry = try await diskRepo.loadOrCreate(now: noon, calendar: utcCal)
         XCTAssertEqual(diskAfterRetry.coins, 200)
         XCTAssertEqual(diskAfterRetry.home.activeSkin, .honey)
-        XCTAssertEqual(diskAfterRetry.schemaVersion, 2)
+        XCTAssertEqual(diskAfterRetry.schemaVersion, DiaryGameState.currentSchemaVersion)
     }
 
     func testExpiredWeekendTargetDoesNotTriggerMaterialAdOnMonday() async throws {
@@ -3351,12 +3351,33 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(store.seasonTreasureCount, 1)
         XCTAssertEqual(store.allTreasureCount, 2)
 
-        // Newest-first storage & theme set batch place/store.
+        // Newest-first storage & theme set batch place/store (preserving custom room/position/flip!).
         XCTAssertEqual(store.storedFurnitureIDs(group: .winter), [.winterLamp, .winterKotatsu])
         XCTAssertEqual(store.placeThemeSet(.winter), 2)
         XCTAssertTrue(store.storedFurnitureIDs(group: .winter).isEmpty)
+        XCTAssertTrue(store.placeFurniture(.winterKotatsu, room: .livingroom, x: 0.28, bottom: 0.74, flip: true))
         XCTAssertEqual(store.storeThemeSet(.winter), 2)
         XCTAssertEqual(store.storedFurnitureIDs(group: .winter).count, 2)
+        XCTAssertEqual(store.placeThemeSet(.winter), 2)
+        let restoredKotatsu = DiaryLayout.placement(of: .winterKotatsu, in: store.state)
+        XCTAssertEqual(restoredKotatsu?.x ?? -1, 0.28, accuracy: 0.0001)
+        XCTAssertEqual(restoredKotatsu?.flip, true)
+
+        // Single seasonal theme ownership still exposes one-tap theme batch actions in decorate dock.
+        let basicOnly = HomeView.resolveDecorateDockBar(ownedGroups: [.basic], selectedGroup: nil)
+        XCTAssertFalse(basicOnly.showBar)
+        XCTAssertNil(basicOnly.batchTheme)
+
+        let winterOnly = HomeView.resolveDecorateDockBar(ownedGroups: [.winter], selectedGroup: nil)
+        XCTAssertTrue(winterOnly.showBar)
+        XCTAssertEqual(winterOnly.activeGroup, .winter)
+        XCTAssertFalse(winterOnly.showsAllChip)
+        XCTAssertEqual(winterOnly.batchTheme, .winter)
+
+        let multiGroups = HomeView.resolveDecorateDockBar(ownedGroups: [.basic, .winter], selectedGroup: .winter)
+        XCTAssertTrue(multiGroups.showBar)
+        XCTAssertTrue(multiGroups.showsAllChip)
+        XCTAssertEqual(multiGroups.batchTheme, .winter)
 
         // Garden generator unlocked at level 8 produces a garden item.
         store.switchScreen(to: .workshop)

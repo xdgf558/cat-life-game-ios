@@ -379,7 +379,8 @@ public enum DiaryCompanionReport {
         let cats = CatID.allCases.compactMap { state.cats[$0] }
         let feeds = cats.reduce(0) { $0 + max(0, $1.feedCount) }
         let pets = cats.reduce(0) { $0 + max(0, $1.petCount) }
-        let outings = DiaryCatalog.allTreasures.reduce(0) { $0 + DiaryOuting.treasureTimes(state, id: $1.id) }
+        let treasureOutings = DiaryCatalog.allTreasures.reduce(0) { $0 + DiaryOuting.treasureTimes(state, id: $1.id) }
+        let outings = max(state.home.outingsTotal, treasureOutings)
 
         var bestTreasure: (id: TreasureID, count: Int, at: Int64)?
         for def in DiaryCatalog.allTreasures {

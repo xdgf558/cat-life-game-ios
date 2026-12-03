@@ -867,19 +867,40 @@ struct HomeView: View {
         }
     }
 
+    static func resolveDecorateDockBar(
+        ownedGroups: [FurnitureTheme],
+        selectedGroup: FurnitureTheme?
+    ) -> (showBar: Bool, activeGroup: FurnitureTheme?, showsAllChip: Bool, batchTheme: FurnitureTheme?) {
+        let hasSeasonal = ownedGroups.contains { $0 != .basic }
+        let showBar = ownedGroups.count > 1 || hasSeasonal
+        let activeGroup: FurnitureTheme?
+        if ownedGroups.count == 1, let sole = ownedGroups.first, sole != .basic {
+            activeGroup = sole
+        } else if let g = selectedGroup, ownedGroups.contains(g) {
+            activeGroup = g
+        } else {
+            activeGroup = nil
+        }
+        let batchTheme = (activeGroup != nil && activeGroup != .basic) ? activeGroup : nil
+        return (showBar, activeGroup, ownedGroups.count > 1, batchTheme)
+    }
+
     private var decorateStorageDock: some View {
         let ownedGroups = store.ownedFurnitureGroups
-        let activeGroup: FurnitureTheme? = if let g = decorateGroup, ownedGroups.contains(g) { g } else { nil }
+        let dockBar = Self.resolveDecorateDockBar(ownedGroups: ownedGroups, selectedGroup: decorateGroup)
+        let activeGroup = dockBar.activeGroup
         let stored = store.storedFurnitureIDs(group: activeGroup)
         let armed = resetArmedRoom == store.activeRoom
 
         return VStack(spacing: 8) {
-            if ownedGroups.count > 1 {
+            if dockBar.showBar {
                 HStack(spacing: 6) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
-                            decorateGroupChip(title: GameStrings.text("decorate.group.all"), active: activeGroup == nil) {
-                                decorateGroup = nil
+                            if dockBar.showsAllChip {
+                                decorateGroupChip(title: GameStrings.text("decorate.group.all"), active: activeGroup == nil) {
+                                    decorateGroup = nil
+                                }
                             }
                             ForEach(ownedGroups, id: \.self) { group in
                                 decorateGroupChip(title: decorateGroupTitle(group), active: activeGroup == group) {
@@ -889,7 +910,7 @@ struct HomeView: View {
                         }
                     }
 
-                    if let theme = activeGroup, theme != .basic {
+                    if let theme = dockBar.batchTheme {
                         Button(GameStrings.text("decorate.placeSet")) {
                             store.placeThemeSet(theme)
                         }

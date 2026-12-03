@@ -330,6 +330,9 @@ public struct HomeState: Codable, Equatable, Sendable {
     public var recallUsedToday: Bool
     public var awaySatiety: Double?
     public var awayMood: Double?
+    // v3 additions (decoded with safe defaults for v1/v2 saves)
+    public var outingsTotal: Int
+    public var storedPlacements: [PlacedFurniture]
 
     public init(
         toys: [OwnedToy],
@@ -350,7 +353,9 @@ public struct HomeState: Codable, Equatable, Sendable {
         outingsDay: Int = 0,
         recallUsedToday: Bool = false,
         awaySatiety: Double? = nil,
-        awayMood: Double? = nil
+        awayMood: Double? = nil,
+        outingsTotal: Int = 0,
+        storedPlacements: [PlacedFurniture] = []
     ) {
         self.toys = toys
         self.food = food
@@ -371,6 +376,8 @@ public struct HomeState: Codable, Equatable, Sendable {
         self.recallUsedToday = recallUsedToday
         self.awaySatiety = awaySatiety
         self.awayMood = awayMood
+        self.outingsTotal = outingsTotal
+        self.storedPlacements = storedPlacements
     }
 
     enum CodingKeys: String, CodingKey {
@@ -378,6 +385,7 @@ public struct HomeState: Codable, Equatable, Sendable {
         case stray, skinsOwned, activeSkin
         case basket, outing, pendingArrival, treasures, outingsToday, outingsDay, recallUsedToday
         case awaySatiety, awayMood
+        case outingsTotal, storedPlacements
     }
 
     public init(from decoder: Decoder) throws {
@@ -401,6 +409,12 @@ public struct HomeState: Codable, Equatable, Sendable {
         recallUsedToday = try c.decodeIfPresent(Bool.self, forKey: .recallUsedToday) ?? false
         awaySatiety = try c.decodeIfPresent(Double.self, forKey: .awaySatiety)
         awayMood = try c.decodeIfPresent(Double.self, forKey: .awayMood)
+        let inferredOutings = max(
+            outingsToday,
+            treasures.values.reduce(0) { $0 + max(1, $1.count) }
+        )
+        outingsTotal = try c.decodeIfPresent(Int.self, forKey: .outingsTotal) ?? inferredOutings
+        storedPlacements = try c.decodeIfPresent([PlacedFurniture].self, forKey: .storedPlacements) ?? []
     }
 }
 
@@ -447,7 +461,9 @@ public enum TutorialStep: String, Equatable, Sendable {
 
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
-    public static let currentSchemaVersion = 2
+    /// v3 adds the garden merge chain, 12 seasonal treasures, `home.outingsTotal`, and `home.storedPlacements`.
+    /// Bumping from 2 → 3 ensures older 1.0.0 builds throw `unsupportedSchemaVersion` instead of overwriting newer saves with stale backups.
+    public static let currentSchemaVersion = 3
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -542,6 +558,18 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
                         in: c,
                         debugDescription: "Missing \(requiredHomeKey.rawValue) in schemaVersion \(rawVersion)"
                     )
+                }
+            }
+            if rawVersion >= 3 {
+                for requiredV3Key: HomeState.CodingKeys in [.outingsTotal, .storedPlacements] {
+                    guard homeContainer.contains(requiredV3Key),
+                          !(try homeContainer.decodeNil(forKey: requiredV3Key)) else {
+                        throw DecodingError.dataCorruptedError(
+                            forKey: .home,
+                            in: c,
+                            debugDescription: "Missing \(requiredV3Key.rawValue) in schemaVersion \(rawVersion)"
+                        )
+                    }
                 }
             }
         }
@@ -686,6 +714,7 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             if let lastAt = record.lastAt, !DayClock.isValidTimestamp(lastAt) { return false }
         }
         guard home.outingsToday >= 0,
+              home.outingsTotal >= 0,
               (home.outingsDay == 0 || DayClock.isValidDayKey(home.outingsDay)) else {
             return false
         }
@@ -717,6 +746,13 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             guard ownedSet.contains(placed.id),
                   placed.x.isFinite, (0.0...1.0).contains(placed.x),
                   placed.bottom.isFinite, (0.0...1.0).contains(placed.bottom) else {
+                return false
+            }
+        }
+        for saved in home.storedPlacements {
+            guard ownedSet.contains(saved.id),
+                  saved.x.isFinite, (0.0...1.0).contains(saved.x),
+                  saved.bottom.isFinite, (0.0...1.0).contains(saved.bottom) else {
                 return false
             }
         }
