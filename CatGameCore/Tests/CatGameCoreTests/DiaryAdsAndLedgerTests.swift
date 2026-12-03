@@ -211,4 +211,33 @@ final class DiaryAdsAndLedgerTests: XCTestCase {
         let afterCooldown = t0 + AdRemoteConfig.default.minOfferIntervalMs
         XCTAssertNil(DiaryAds.quotaBlock(state, slot: .material, config: .default, now: afterCooldown))
     }
+
+    func testClearMaterialOfferShownAndRetryableOfferRevalidateConditions() {
+        var state = readyState()
+        let wand = MergeItem(chain: .cloth, level: 4)
+        state.orders.active = [CustomerOrder(id: "o_retry", customer: .ajian, items: [wand], wage: 35)]
+        state.board.cells[0] = MergeItem(chain: .cloth, level: 3)
+        state.board.cells[1] = MergeItem(chain: .cloth, level: 2)
+        // gap = 8 - (4 + 2) = 2
+        let engine = DiaryGameEngine(state: state, adConfig: .default, rng: SeededRNG(seed: 1))
+        guard let initialOffer = engine.materialOfferFor(chain: .cloth, now: t0).value else {
+            return XCTFail("Expected initial material offer")
+        }
+        _ = engine.offerShown(.material(initialOffer), now: t0)
+        // Marked shown -> normal lookup after cooldown still returns nil until released.
+        let afterCooldown = t0 + AdRemoteConfig.default.minOfferIntervalMs
+        XCTAssertNil(engine.materialOfferFor(chain: .cloth, now: afterCooldown).value)
+
+        // Release failed offer markers -> retryableOffer succeeds immediately AND normal lookup succeeds after cooldown.
+        _ = engine.releaseFailedOffer(.material(initialOffer), now: t0 + 1_000)
+        let retry = engine.validateRetryableAdOffer(.material(initialOffer), now: t0 + 1_000).value
+        XCTAssertNotNil(retry)
+        XCTAssertNotNil(engine.materialOfferFor(chain: .cloth, now: afterCooldown).value)
+
+        // If the order disappears before recovery, retryableOffer must return nil.
+        var withoutOrder = engine.state
+        withoutOrder.orders.active = []
+        let updatedEngine = DiaryGameEngine(state: withoutOrder, adConfig: .default, rng: SeededRNG(seed: 1))
+        XCTAssertNil(updatedEngine.validateRetryableAdOffer(.material(initialOffer), now: t0 + 2_000).value)
+    }
 }

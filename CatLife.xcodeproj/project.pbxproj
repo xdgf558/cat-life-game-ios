@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0F81DA74FC178C85008E4DD8E139E50F /* AdMobRewardedAdService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */; };
 		19A6BB089EE854E0FA504FF81DFD5075 /* CatGameCore in Frameworks */ = {isa = PBXBuildFile; productRef = 15A39717F6A87D967DF75968516A6645 /* CatGameCore */; };
 		243F41E51162752F88AEC27D70F0C641 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */; };
 		2E3C14209EB703D6DC7CE8426EA40147 /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F9F0C88903D53D607D36409CD8AFC2F /* SettingsSheetView.swift */; };
@@ -30,8 +31,10 @@
 		96B0B944B72CB2B994BAD0D6E84F8CBB /* DiarySheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A539702452EE43AD3E67CF806EAE6EA /* DiarySheetView.swift */; };
 		9C80135EA3C2C95615381442CBD9A9A3 /* CatGameCore in Frameworks */ = {isa = PBXBuildFile; productRef = CBC52FC000F5EE42F0ECBF8A99FDE313 /* CatGameCore */; };
 		9EEA9816C9866A1A619D69FDA71C4B7A /* Audio in Resources */ = {isa = PBXBuildFile; fileRef = 7B8F4C5E045C279A366063C216822577 /* Audio */; };
+		AE8495541A9822FACD84FF62C1272604 /* AdMobConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */; };
 		B319A78FAF322D5A486FCD6F603DB894 /* WorkshopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3FA123F88090E7410A2D0DD15F0261B /* WorkshopView.swift */; };
 		BF5B1BF295531A569CD090A1BF555981 /* GameAudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C6D23348444E1E727998045E292E0E /* GameAudioController.swift */; };
+		C667AECD41EFB35BC88F1AA2A5D3BEEE /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 2EC117399267DD1792247799BF420CEB /* GoogleMobileAds */; };
 		CE5F9BCCF36CA4697CF9B52F471F7AF9 /* SettingsAudioControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F6958AAF3E03AE4241E750105C612 /* SettingsAudioControl.swift */; };
 		D3E739EFF681C1DA00C5A1CF2FB54C89 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6085847D9C5522C7BC610F18612EA521 /* Foundation.framework */; };
 		DF8265F3B260E3C4434F943C2F0BC5AC /* AdService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB45096BA7E14D93D8815D3A987364D /* AdService.swift */; };
@@ -64,6 +67,7 @@
 /* Begin PBXFileReference section */
 		019FAB478C84B36E53A8933BAEDEC0FB /* M2ModalsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = M2ModalsView.swift; path = Views/M2ModalsView.swift; sourceTree = "<group>"; };
 		143D85698597B854A83EA426D300E803 /* GameAudioContent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameAudioContent.swift; path = AudioRuntime/GameAudioContent.swift; sourceTree = "<group>"; };
+		1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AdMobRewardedAdService.swift; path = Store/AdMobRewardedAdService.swift; sourceTree = "<group>"; };
 		20C6D23348444E1E727998045E292E0E /* GameAudioController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameAudioController.swift; path = AudioRuntime/GameAudioController.swift; sourceTree = "<group>"; };
 		289FEEC54AC32F6E96A3002B352D58EE /* GameAudioPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GameAudioPolicyTests.swift; sourceTree = "<group>"; };
 		2A539702452EE43AD3E67CF806EAE6EA /* DiarySheetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DiarySheetView.swift; path = Views/DiarySheetView.swift; sourceTree = "<group>"; };
@@ -82,6 +86,7 @@
 		84A104F3A1CCDCCD357958233526C85B /* ShopSheetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShopSheetView.swift; path = Views/ShopSheetView.swift; sourceTree = "<group>"; };
 		861AEBCE8D52368291BEF87A95A5FE7C /* RoomTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RoomTheme.swift; path = Views/RoomTheme.swift; sourceTree = "<group>"; };
 		8AFAD04BFD3083852B34E21A1AA84F16 /* CatLifeApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CatLifeApp.swift; path = App/CatLifeApp.swift; sourceTree = "<group>"; };
+		8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AdMobConfiguration.swift; path = Store/AdMobConfiguration.swift; sourceTree = "<group>"; };
 		8DA18E08BDBE858EFAFEDF6F3ADF7FEF /* GameStrings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameStrings.swift; path = Localization/GameStrings.swift; sourceTree = "<group>"; };
 		8FE6908265204FA97119F74C94517EF5 /* CatLifeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		900F683012A44D5B101A8CFCC1FA12F8 /* CatLifeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -114,6 +119,7 @@
 			files = (
 				D3E739EFF681C1DA00C5A1CF2FB54C89 /* Foundation.framework in Frameworks */,
 				9C80135EA3C2C95615381442CBD9A9A3 /* CatGameCore in Frameworks */,
+				C667AECD41EFB35BC88F1AA2A5D3BEEE /* GoogleMobileAds in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +201,8 @@
 				F91DB913FF95FD2DBDBCF6950DEEC310 /* GameStrings+ZH.swift */,
 				97E6E1ABE310825953CA6ECAB921D447 /* GameStrings+ZHT.swift */,
 				8DA18E08BDBE858EFAFEDF6F3ADF7FEF /* GameStrings.swift */,
+				8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */,
+				1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */,
 				7EB45096BA7E14D93D8815D3A987364D /* AdService.swift */,
 				A6048D5C345FA2A0D230CBF04F17E866 /* DiaryAppStore.swift */,
 				995443E8CA5D25CD1CB9790CF897E845 /* GameNoticeCenter.swift */,
@@ -258,6 +266,7 @@
 			name = CatLife;
 			packageProductDependencies = (
 				CBC52FC000F5EE42F0ECBF8A99FDE313 /* CatGameCore */,
+				2EC117399267DD1792247799BF420CEB /* GoogleMobileAds */,
 			);
 			productName = CatLife;
 			productReference = 9E1C0B25B45DF1D8F3A368A113C4D4AC /* CatLife.app */;
@@ -306,6 +315,7 @@
 			minimizedProjectReferenceProxies = 0;
 			packageReferences = (
 				DFB101A672CE7DF9027BC60AA1E531A5 /* XCLocalSwiftPackageReference "CatGameCore" */,
+				A63313508F2D89E3E0BFBC0AE89E632B /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 289762D3BFE3CD2E0BA177A1DA785AE3 /* Products */;
@@ -394,6 +404,8 @@
 				79312016265F2164EDF91CEB17CFA882 /* GameStrings+ZH.swift in Sources */,
 				389441D2651691726BA30403BDCEA076 /* GameStrings+ZHT.swift in Sources */,
 				889F5C7A12A0FB7DD7EFAABFEB85BC12 /* GameStrings.swift in Sources */,
+				AE8495541A9822FACD84FF62C1272604 /* AdMobConfiguration.swift in Sources */,
+				0F81DA74FC178C85008E4DD8E139E50F /* AdMobRewardedAdService.swift in Sources */,
 				DF8265F3B260E3C4434F943C2F0BC5AC /* AdService.swift in Sources */,
 				89C4B8E9638E5CED1F5A95D8E423AD8D /* DiaryAppStore.swift in Sources */,
 				F6033FC1F49A0148AA4354DADB9E60DB /* GameNoticeCenter.swift in Sources */,
@@ -531,6 +543,10 @@
 				INFOPLIST_FILE = CatLife/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.stationcat.catlife.native;
 				PRODUCT_NAME = CatLife;
 				SDKROOT = iphoneos;
@@ -661,6 +677,10 @@
 				INFOPLIST_FILE = CatLife/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.stationcat.catlife.native;
 				PRODUCT_NAME = CatLife;
 				SDKROOT = iphoneos;
@@ -720,11 +740,27 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A63313508F2D89E3E0BFBC0AE89E632B /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		15A39717F6A87D967DF75968516A6645 /* CatGameCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = DFB101A672CE7DF9027BC60AA1E531A5 /* XCLocalSwiftPackageReference "CatGameCore" */;
 			productName = CatGameCore;
+		};
+		2EC117399267DD1792247799BF420CEB /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A63313508F2D89E3E0BFBC0AE89E632B /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
 		};
 		CBC52FC000F5EE42F0ECBF8A99FDE313 /* CatGameCore */ = {
 			isa = XCSwiftPackageProductDependency;

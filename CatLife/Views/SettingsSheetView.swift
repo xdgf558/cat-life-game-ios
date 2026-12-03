@@ -17,6 +17,7 @@ struct SettingsSheetView: View {
     @State private var path: [Page] = []
     @State private var audioDraft: AudioSettings = AudioSettings()
     @State private var confirmReset = false
+    @State private var openingAdPrivacy = false
 
     static let supportEmail = URL(string: "mailto:brodstem@protonmail.com")!
 
@@ -58,6 +59,23 @@ struct SettingsSheetView: View {
                         navRow(.privacy, symbol: "hand.raised.fill", tint: RoomTheme.mint,
                                title: GameStrings.text("privacy.title"), value: nil,
                                id: "settingsPrivacyRow")
+                        if store.isAdPrivacyOptionsRequired {
+                            Button {
+                                guard !openingAdPrivacy else { return }
+                                openingAdPrivacy = true
+                                Task {
+                                    await store.openAdPrivacyOptions()
+                                    openingAdPrivacy = false
+                                }
+                            } label: {
+                                rowLabel(symbol: "slider.horizontal.3", tint: RoomTheme.sky,
+                                         title: GameStrings.text("settings.row.adPrivacy"), value: nil,
+                                         danger: false, chevron: true)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(openingAdPrivacy)
+                            .accessibilityIdentifier("settingsAdPrivacyRow")
+                        }
                         Link(destination: Self.supportEmail) {
                             rowLabel(symbol: "envelope.fill", tint: RoomTheme.lilac,
                                      title: GameStrings.text("settings.row.contact"), value: nil, danger: false, chevron: true)
@@ -68,7 +86,7 @@ struct SettingsSheetView: View {
                     #if DEBUG
                     group(GameStrings.text("settings.group.test")) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Toggle(isOn: $store.mockAdsEnabled) {
+                            Toggle(isOn: $store.adsEnabled) {
                                 HStack(spacing: 12) {
                                     GameIconTile(symbol: "play.rectangle.fill", tint: RoomTheme.secondary,
                                                  background: RoomTheme.secondary.opacity(0.14), size: 32)

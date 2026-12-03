@@ -66,12 +66,25 @@ build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
 build_file.product_ref = dependency
 app.frameworks_build_phase.files << build_file
 
+admob_package = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+admob_package.repositoryURL = 'https://github.com/googleads/swift-package-manager-google-mobile-ads.git'
+admob_package.requirement = { 'kind' => 'upToNextMajorVersion', 'minimumVersion' => '13.0.0' }
+project.root_object.package_references << admob_package
+admob_dependency = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+admob_dependency.package = admob_package
+admob_dependency.product_name = 'GoogleMobileAds'
+app.package_product_dependencies << admob_dependency
+admob_build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+admob_build_file.product_ref = admob_dependency
+app.frameworks_build_phase.files << admob_build_file
+
 app.build_configurations.each do |config|
   config.build_settings.merge!({
     'PRODUCT_BUNDLE_IDENTIFIER' => 'com.stationcat.catlife.native',
     'PRODUCT_NAME' => 'CatLife',
     'INFOPLIST_FILE' => 'CatLife/Info.plist',
     'GENERATE_INFOPLIST_FILE' => 'NO',
+    'OTHER_LDFLAGS' => '$(inherited) -ObjC',
     'SWIFT_VERSION' => '6.0',
     'SWIFT_STRICT_CONCURRENCY' => 'complete',
     'TARGETED_DEVICE_FAMILY' => '1,2',

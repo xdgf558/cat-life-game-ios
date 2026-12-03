@@ -689,6 +689,34 @@ public final class DiaryGameEngine {
         }
     }
 
+    public func releaseFailedOffer(_ offer: AdOffer, now: Int64) -> EngineCommandOutput<Void> {
+        run(now: now) { _ in
+            if case .material(let m) = offer {
+                DiaryAds.clearMaterialOfferShown(&state, offer: m)
+            }
+        }
+    }
+
+    public func validateRetryableAdOffer(
+        _ offer: AdOffer,
+        now: Int64,
+        reservedCells: Set<Int> = [],
+        excludedOrderIDs: Set<String> = []
+    ) -> EngineCommandOutput<AdOffer?> {
+        run(now: now) { _ in
+            DiaryAds.retryableOffer(
+                state,
+                offer: offer,
+                config: adConfig,
+                now: now,
+                calendar: calendar,
+                balance: balance,
+                reservedCells: reservedCells,
+                excludedOrderIDs: excludedOrderIDs
+            )
+        }
+    }
+
     public func refuseAd(slot: AdSlot, now: Int64) -> EngineCommandOutput<Void> {
         run(now: now) { events in
             DiaryAds.recordRefusal(&state, slot: slot, config: adConfig)
