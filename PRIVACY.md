@@ -1,14 +1,22 @@
 # 养猫日记本：iPhone 和 iPad 版隐私政策
 
-生效日期：2026 年 11 月 29 日
+生效日期：2026 年 12 月 2 日
 
 本政策适用于 Station Cat 通过 App Store 提供的《养猫日记本》iPhone 和 iPad 版。隐私和支持联系邮箱：[brodstem@protonmail.com](mailto:brodstem@protonmail.com)。
 
 ## 本机数据
 
-游戏进度、猫咪记录及游戏设置仅保存在设备本机（当前版本不提供游戏内手动导入或导出存档功能）。游戏不要求注册或登录账号，也不将这些数据上传给 Station Cat；游戏不集成广告、分析或跨 App 跟踪 SDK，游戏内不含广告。如果你启用了 Apple 设备备份，系统备份可能包含本机游戏数据，具体取决于你的设备设置。
+游戏进度、猫咪记录及游戏设置仅保存在设备本机（当前版本不提供游戏内手动导入或导出存档功能）。游戏不要求注册或登录账号，也不将这些游戏数据上传给 Station Cat。如果你启用了 Apple 设备备份，系统备份可能包含本机游戏数据，具体取决于你的设备设置。
 
-当你使用「分享明信片」时，系统分享面板只会把你主动选择的图片与文案交给你选择的目标 App 处理。
+当你使用「分享明信片」或「分享节日贺卡」时，系统分享面板只会把你主动选择的图片与文案交给你选择的目标 App 处理。
+
+## 可选激励视频广告（Google AdMob）
+
+本游戏免费提供，仅在你主动点击观看激励视频以换取额外合成材料或订单双倍金币时展示全屏激励广告，不会弹出强制插屏广告或横幅广告。广告由 Google Mobile Ads（AdMob）SDK 提供，并启用全年龄（G 级）内容过滤；本应用不请求 Apple 跨 App 跟踪透明度（ATT）权限，不获取 IDFA 用于跨 App 跟踪。
+
+为加载、展示广告、衡量广告效果及防范作弊，Google Mobile Ads SDK 与 Google User Messaging Platform（UMP）可能按 Google 隐私政策处理粗略位置（基于 IP 地址）、设备标识符与诊断/性能数据、以及广告互动记录。详见 [Google 隐私政策](https://policies.google.com/privacy)。
+
+在欧盟/欧洲经济区、英国及适用隐私法规地区，首次使用前会由 Google UMP 征询你的广告隐私选择；之后你可随时在游戏内「设置 › 广告隐私设置」中查看或修改偏好。
 
 ## 删除与保留
 
@@ -26,15 +34,23 @@
 
 # 養貓日記本：iPhone 和 iPad 版隱私政策
 
-生效日期：2026 年 11 月 29 日
+生效日期：2026 年 12 月 2 日
 
 本政策適用於 Station Cat 透過 App Store 提供的《養貓日記本》iPhone 和 iPad 版。隱私及支援聯絡信箱：[brodstem@protonmail.com](mailto:brodstem@protonmail.com)。
 
 ## 本機資料
 
-遊戲進度、貓咪紀錄及遊戲設定僅儲存在裝置本機（目前版本不提供遊戲內手動匯入或匯出存檔功能）。遊戲不要求註冊或登入帳號，也不會將這些資料上傳至 Station Cat；遊戲不整合廣告、分析或跨 App 追蹤 SDK，遊戲內不含廣告。如果你啟用了 Apple 裝置備份，系統備份可能包含本機遊戲資料，具體取決於你的裝置設定。
+遊戲進度、貓咪紀錄及遊戲設定僅儲存在裝置本機（目前版本不提供遊戲內手動匯入或匯出存檔功能）。遊戲不要求註冊或登入帳號，也不會將這些遊戲資料上傳至 Station Cat。如果你啟用了 Apple 裝置備份，系統備份可能包含本機遊戲資料，具體取決於你的裝置設定。
 
-當你使用「分享明信片」時，系統分享面板只會把你主動選擇的圖片與文案交給你選擇的目標 App 處理。
+當你使用「分享明信片」或「分享節日賀卡」時，系統分享面板只會把你主動選擇的圖片與文案交給你選擇的目標 App 處理。
+
+## 可選激勵影片廣告（Google AdMob）
+
+本遊戲免費提供，僅在你主動點擊觀看激勵影片以換取額外合成材料或訂單雙倍金幣時顯示全螢幕激勵廣告，不會彈出強制插頁廣告或橫幅廣告。廣告由 Google Mobile Ads（AdMob）SDK 提供，並啟用全年齡（G 級）內容過濾；本應用程式不請求 Apple 跨 App 追蹤透明度（ATT）權限，不存取 IDFA 用於跨 App 追蹤。
+
+為載入、顯示廣告、衡量廣告效果及防範作弊，Google Mobile Ads SDK 與 Google User Messaging Platform（UMP）可能依 Google 隱私權政策處理約略位置（依 IP 位址）、裝置識別碼與診斷／效能資料，以及廣告互動紀錄。詳見 [Google 隱私權政策](https://policies.google.com/privacy)。
+
+在歐盟／歐洲經濟區、英國及適用隱私法規地區，首次使用前會由 Google UMP 徵詢你的廣告隱私選擇；之後你可隨時在遊戲內「設定 › 廣告隱私設定」中檢視或修改偏好。
 
 ## 刪除與保留
 
@@ -52,15 +68,23 @@
 
 # Cat Diary for iPhone and iPad: Privacy Policy
 
-Effective date: November 29, 2026
+Effective date: December 2, 2026
 
 This policy applies to Cat Diary for iPhone and iPad, provided by Station Cat through the App Store. For privacy or support questions, contact [brodstem@protonmail.com](mailto:brodstem@protonmail.com).
 
 ## Data on your device
 
-Game progress, cat records, and game settings are stored only on your device (the current version does not include in-app manual save export or import). The game does not require an account or login and does not upload this data to Station Cat. It does not integrate advertising, analytics, or cross-app tracking SDKs, and contains no ads. If you enable Apple device backups, a system backup may include local game data depending on your device settings.
+Game progress, cat records, and game settings are stored only on your device (the current version does not include in-app manual save export or import). The game does not require an account or login and does not upload your game save data to Station Cat. If you enable Apple device backups, a system backup may include local game data depending on your device settings.
 
-When you use Share Postcard, the iOS share sheet sends only the image and text you choose to the app or destination you select.
+When you use Share Postcard or Share Holiday Card, the iOS share sheet sends only the image and text you choose to the app or destination you select.
+
+## Optional Rewarded Video Ads (Google AdMob)
+
+Cat Diary is free to play and shows optional full-screen rewarded video ads only when you choose to watch for bonus workshop materials or extra order coins. There are no forced interstitial or banner ads. Ads are served through the Google Mobile Ads (AdMob) SDK configured with general-audience (G-rated) content filtering. The app does not request Apple App Tracking Transparency (ATT) permission and does not access IDFA for cross-app tracking.
+
+To load, deliver, measure, and protect ads from fraud, Google Mobile Ads and Google User Messaging Platform (UMP) may process approximate location (derived from IP address), device identifiers, diagnostic and performance telemetry, and ad interaction data under the [Google Privacy Policy](https://policies.google.com/privacy).
+
+In regions where consent is required (such as the EEA, UK, or applicable US states), Google UMP presents a consent prompt before requesting ads, and you can review or update your choices at any time in **Settings › Ad Privacy Options**.
 
 ## Retention and deletion
 

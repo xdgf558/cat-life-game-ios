@@ -1,0 +1,304 @@
+import Foundation
+import UIKit
+import CatGameCore
+import GoogleMobileAds
+import UserMessagingPlatform
+
+/// Production Google AdMob rewarded video adapter with UMP consent & G-rated ad filtering.
+///
+/// Lifecycle:
+/// 1. `startIfNeeded()` runs Google UMP consent check (`ConsentInformation` + `ConsentForm`).
+/// 2. Once `ConsentInformation.shared.canRequestAds` is true, configures `maxAdContentRating = .general`
+///    and disables SDK coarse location collection, starts `MobileAds.shared`, and preloads rewarded slots.
+/// 3. `play(slot:)` presents the preloaded `RewardedAd` and resolves only after full-screen dismissal
+///    (`.ended` if reward earned, `.closed` if dismissed early, `.failed` on presentation failure).
+@MainActor
+final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenContentDelegate {
+    private struct CachedAd {
+        let ad: RewardedAd
+        let loadedAt: Date
+    }
+
+    private struct ActivePlayback {
+        let slot: AdSlot
+        let ad: RewardedAd
+        var earnedReward: Bool
+        var continuation: CheckedContinuation<AdPlayResult, Never>?
+    }
+
+    static let retryDelaysSeconds: [UInt64] = [5, 15, 45, 120]
+    /// AdMob rewarded ads expire ~60 minutes after load; proactively refresh after 50 minutes.
+    static let adExpirationInterval: TimeInterval = 50 * 60
+
+    static func isCachedAdExpired(loadedAt: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(loadedAt) >= adExpirationInterval
+    }
+
+    let configuration: AdMobConfiguration
+    private(set) var privacyOptionsRequired: Bool = false
+    var onPrivacyOptionsRequirementChanged: ((Bool) -> Void)?
+
+    private var consentFlowInFlight = false
+    private var mobileAdsStarted = false
+    private var mobileAdsStarting = false
+    private var cachedAds: [AdSlot: CachedAd] = [:]
+    private var loadingSlots: Set<AdSlot> = []
+    private var retryAttempts: [AdSlot: Int] = [:]
+    private var retryTasks: [AdSlot: Task<Void, Never>] = [:]
+    private var activePlayback: ActivePlayback?
+
+    init(configuration: AdMobConfiguration = .current) {
+        self.configuration = configuration
+        super.init()
+    }
+
+    func startIfNeeded() {
+        guard configuration.isConfigured else { return }
+        if mobileAdsStarted {
+            if ConsentInformation.shared.canRequestAds {
+                resetBackoffAndPreloadMissing()
+            } else {
+                clearCachedAdsAndRetries()
+            }
+            return
+        }
+        guard !consentFlowInFlight else { return }
+        consentFlowInFlight = true
+        Task { @MainActor [weak self] in
+            await self?.runConsentAndStartFlow()
+        }
+    }
+
+    func isReady(slot: AdSlot) -> Bool {
+        guard configuration.unitID(for: slot) != nil else { return false }
+        guard mobileAdsStarted, activePlayback == nil, ConsentInformation.shared.canRequestAds else {
+            return false
+        }
+        if let cached = cachedAds[slot] {
+            if !Self.isCachedAdExpired(loadedAt: cached.loadedAt) {
+                return true
+            }
+            cachedAds.removeValue(forKey: slot)
+        }
+        if !loadingSlots.contains(slot), retryTasks[slot] == nil {
+            preload(slot: slot)
+        }
+        return false
+    }
+
+    func play(slot: AdSlot) async -> AdPlayResult {
+        guard activePlayback == nil,
+              mobileAdsStarted,
+              ConsentInformation.shared.canRequestAds,
+              let cached = cachedAds.removeValue(forKey: slot) else {
+            preload(slot: slot)
+            return .failed
+        }
+        guard !Self.isCachedAdExpired(loadedAt: cached.loadedAt) else {
+            preload(slot: slot)
+            return .failed
+        }
+        let ad = cached.ad
+        guard let presenter = Self.topViewController() else {
+            // Re-cache if UI temporarily had no active presenter window.
+            cachedAds[slot] = cached
+            return .failed
+        }
+        do {
+            try ad.canPresent(from: presenter)
+        } catch {
+            preload(slot: slot)
+            return .failed
+        }
+
+        ad.fullScreenContentDelegate = self
+        return await withCheckedContinuation { continuation in
+            activePlayback = ActivePlayback(
+                slot: slot,
+                ad: ad,
+                earnedReward: false,
+                continuation: continuation
+            )
+            ad.present(from: presenter) { [weak self] in
+                self?.activePlayback?.earnedReward = true
+            }
+        }
+    }
+
+    func presentPrivacyOptionsForm() async -> Bool {
+        guard configuration.isConfigured, privacyOptionsRequired else { return false }
+        guard let presenter = Self.topViewController() else { return false }
+        do {
+            try await ConsentForm.presentPrivacyOptionsForm(from: presenter)
+            refreshPrivacyOptionsStatus()
+            // Drop any ads cached under prior consent choices before re-preloading.
+            clearCachedAdsAndRetries()
+            if ConsentInformation.shared.canRequestAds {
+                await startMobileAdsIfNeeded()
+                if mobileAdsStarted {
+                    resetBackoffAndPreloadMissing()
+                }
+            }
+            return true
+        } catch {
+            refreshPrivacyOptionsStatus()
+            return false
+        }
+    }
+
+    // MARK: - FullScreenContentDelegate
+
+    func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        finishActivePlayback(matching: ad, result: .failed)
+    }
+
+    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        let earned = activePlayback?.earnedReward ?? false
+        finishActivePlayback(matching: ad, result: earned ? .ended : .closed)
+    }
+
+    // MARK: - Consent & SDK Bootstrap
+
+    private func runConsentAndStartFlow() async {
+        defer { consentFlowInFlight = false }
+
+        let parameters = RequestParameters()
+        parameters.isTaggedForUnderAgeOfConsent = false
+
+        do {
+            try await ConsentInformation.shared.requestConsentInfoUpdate(with: parameters)
+            if let presenter = Self.topViewController() {
+                try await ConsentForm.loadAndPresentIfRequired(from: presenter)
+            } else {
+                try await ConsentForm.loadAndPresentIfRequired(from: nil)
+            }
+        } catch {
+            // Offline or unconfigured UMP messages fall through to Google's persisted `canRequestAds` check below.
+        }
+
+        refreshPrivacyOptionsStatus()
+
+        if ConsentInformation.shared.canRequestAds {
+            await startMobileAdsIfNeeded()
+        }
+    }
+
+    private func refreshPrivacyOptionsStatus() {
+        let required = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+        if required != privacyOptionsRequired {
+            privacyOptionsRequired = required
+            onPrivacyOptionsRequirementChanged?(required)
+        }
+    }
+
+    private func startMobileAdsIfNeeded() async {
+        guard !mobileAdsStarted, !mobileAdsStarting else { return }
+        mobileAdsStarting = true
+        defer { mobileAdsStarting = false }
+
+        let requestConfig = MobileAds.shared.requestConfiguration
+        requestConfig.maxAdContentRating = .general
+        requestConfig.coarseLocationCollectionEnabled = false
+        requestConfig.publisherPrivacyPersonalizationState = .default
+
+        _ = await MobileAds.shared.start()
+        mobileAdsStarted = true
+        resetBackoffAndPreloadMissing()
+    }
+
+    // MARK: - Preloading & Backoff
+
+    private func clearCachedAdsAndRetries() {
+        cachedAds.removeAll()
+        for task in retryTasks.values {
+            task.cancel()
+        }
+        retryTasks.removeAll()
+        retryAttempts.removeAll()
+    }
+
+    private func resetBackoffAndPreloadMissing() {
+        guard ConsentInformation.shared.canRequestAds else {
+            clearCachedAdsAndRetries()
+            return
+        }
+        for slot in AdSlot.allCases {
+            retryTasks[slot]?.cancel()
+            retryTasks[slot] = nil
+            retryAttempts[slot] = 0
+            if let cached = cachedAds[slot], Self.isCachedAdExpired(loadedAt: cached.loadedAt) {
+                cachedAds.removeValue(forKey: slot)
+            }
+            preload(slot: slot)
+        }
+    }
+
+    private func preload(slot: AdSlot) {
+        guard mobileAdsStarted,
+              ConsentInformation.shared.canRequestAds,
+              cachedAds[slot] == nil,
+              !loadingSlots.contains(slot),
+              let unitID = configuration.unitID(for: slot) else {
+            return
+        }
+        retryTasks[slot]?.cancel()
+        retryTasks[slot] = nil
+        loadingSlots.insert(slot)
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let ad = try await RewardedAd.load(with: unitID, request: Request())
+                self.loadingSlots.remove(slot)
+                self.retryAttempts[slot] = 0
+                if ConsentInformation.shared.canRequestAds {
+                    self.cachedAds[slot] = CachedAd(ad: ad, loadedAt: Date())
+                }
+            } catch {
+                self.loadingSlots.remove(slot)
+                self.scheduleRetry(for: slot)
+            }
+        }
+    }
+
+    private func scheduleRetry(for slot: AdSlot) {
+        guard mobileAdsStarted, ConsentInformation.shared.canRequestAds, cachedAds[slot] == nil else { return }
+        let attempt = retryAttempts[slot] ?? 0
+        let delayIndex = min(attempt, Self.retryDelaysSeconds.count - 1)
+        let delaySeconds = Self.retryDelaysSeconds[delayIndex]
+        retryAttempts[slot] = attempt + 1
+
+        retryTasks[slot]?.cancel()
+        retryTasks[slot] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard let self, !Task.isCancelled else { return }
+            self.retryTasks[slot] = nil
+            self.preload(slot: slot)
+        }
+    }
+
+    private func finishActivePlayback(matching ad: FullScreenPresentingAd, result: AdPlayResult) {
+        guard let current = activePlayback, (current.ad as AnyObject) === (ad as AnyObject) else {
+            return
+        }
+        activePlayback = nil
+        current.ad.fullScreenContentDelegate = nil
+        current.continuation?.resume(returning: result)
+        preload(slot: current.slot)
+    }
+
+    // MARK: - Presenter Resolution
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+            ?? scenes.first
+        let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
+    }
+}

@@ -90,13 +90,13 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
-    func testAppReleaseIncludesBuild73AndPreservesHistoricalBuilds() {
-        XCTAssertEqual(AppVersion.current.version, "1.0.0")
-        XCTAssertEqual(AppVersion.current.buildNumber, 73)
-        XCTAssertEqual(AppRelease.recent.map(\.build), [73])
-        XCTAssertEqual(AppRelease.recent.first?.version, "1.0.0")
+    func testAppReleaseIncludesBuild74AndPreservesHistoricalBuilds() {
+        XCTAssertEqual(AppVersion.current.version, "1.1.0")
+        XCTAssertEqual(AppVersion.current.buildNumber, 74)
+        XCTAssertEqual(AppRelease.recent.map(\.build), [74, 73])
+        XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
         let allBuilds = Set(AppRelease.history.map(\.build))
-        XCTAssertTrue(allBuilds.isSuperset(of: [73, 72, 71, 70, 69]))
+        XCTAssertTrue(allBuilds.isSuperset(of: [74, 73, 72, 71, 70, 69]))
     }
 
     func testRelaunchAtTutorialFinishRequeuesTutorialPhotoModal() async throws {
@@ -614,16 +614,16 @@ final class DiaryAppStoreTests: XCTestCase {
         store.deliverOrder("o1")
         try await waitUntil { await repo.inFlightSaves == 1 }
 
-        // User turns off mock ads in Settings while o1's save is in flight.
-        store.mockAdsEnabled = false
+        // User turns off ads in Settings while o1's save is in flight.
+        store.adsEnabled = false
 
         await repo.setSavePaused(false)
         try await waitUntil { !store.isSaving && store.pendingOrderDeliveries.isEmpty }
 
-        XCTAssertFalse(store.mockAdsEnabled)
-        XCTAssertNil(store.activeAdOffer, "Wage ad offer must not appear after user disabled mock ads")
+        XCTAssertFalse(store.adsEnabled)
+        XCTAssertNil(store.activeAdOffer, "Wage ad offer must not appear after user disabled ads")
 
-        // Subsequent zero-energy generator tap must ALSO respect mockAdsEnabled == false!
+        // Subsequent zero-energy generator tap must ALSO respect adsEnabled == false!
         store.tapGenerator(.cloth)
         XCTAssertNil(store.activeAdOffer, "Engine adConfig.adEnabled must remain false after commit")
     }
@@ -3245,15 +3245,61 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(multiStore.xiaojuWalk?.room, .livingroom)
     }
 
-    func testZeroAdReleaseModeSuppressesOffersAndPrivacyCopyMatchesAdFreeLaunch() async throws {
-        // Verify Release build default turns mock ads off (while Debug keeps them on for local tests).
-        XCTAssertFalse(DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: false))
-        XCTAssertTrue(DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: true))
-        let releaseAdService = DisabledRewardedAdService()
-        XCTAssertFalse(releaseAdService.isReady(slot: .material))
-        XCTAssertFalse(releaseAdService.isReady(slot: .wage))
-        let releasePlayResult = await releaseAdService.play(slot: .material)
-        XCTAssertEqual(releasePlayResult, .failed)
+    func testAdMobReleaseConfigurationPrivacyOptionsAndCopyMatchRewardedAdLaunch() async throws {
+        // 1. AdMobConfiguration resolution: Debug always forces official Google test unit ID;
+        //    Release reads Info.plist IDs and gracefully disables if GADApplicationIdentifier is missing/malformed.
+        let prodPlist: [String: Any] = [
+            AdMobConfiguration.appIDInfoKey: "ca-app-pub-1234567890123456~1111111111",
+            AdMobConfiguration.materialUnitIDInfoKey: "ca-app-pub-1234567890123456/2222222222",
+            AdMobConfiguration.wageUnitIDInfoKey: "ca-app-pub-1234567890123456/3333333333",
+        ]
+        let debugResolved = AdMobConfiguration.resolve(infoDictionary: prodPlist, isDebugBuild: true)
+        XCTAssertTrue(debugResolved.isConfigured)
+        XCTAssertTrue(debugResolved.isUsingTestIDs)
+        XCTAssertEqual(debugResolved.unitID(for: .material), AdMobConfiguration.officialTestRewardedUnitID)
+        XCTAssertEqual(debugResolved.unitID(for: .wage), AdMobConfiguration.officialTestRewardedUnitID)
+
+        let releaseResolved = AdMobConfiguration.resolve(infoDictionary: prodPlist, isDebugBuild: false)
+        XCTAssertTrue(releaseResolved.isConfigured)
+        XCTAssertFalse(releaseResolved.isUsingTestIDs)
+        XCTAssertEqual(releaseResolved.unitID(for: .material), "ca-app-pub-1234567890123456/2222222222")
+        XCTAssertEqual(releaseResolved.unitID(for: .wage), "ca-app-pub-1234567890123456/3333333333")
+
+        let invalidResolved = AdMobConfiguration.resolve(
+            infoDictionary: [AdMobConfiguration.appIDInfoKey: "not-a-valid-id"],
+            isDebugBuild: false
+        )
+        XCTAssertFalse(invalidResolved.isConfigured)
+        XCTAssertNil(invalidResolved.unitID(for: .material))
+        XCTAssertNil(invalidResolved.unitID(for: .wage))
+
+        // 2. Release build defaults: enabled + AdMobRewardedAdService when configured; disabled when misconfigured.
+        XCTAssertTrue(DiaryAppStore.defaultAdsEnabled(isDebugBuild: false, adConfiguration: releaseResolved))
+        XCTAssertFalse(DiaryAppStore.defaultAdsEnabled(isDebugBuild: false, adConfiguration: invalidResolved))
+        XCTAssertTrue(DiaryAppStore.makeDefaultAdService(isDebugBuild: false, isUnitTestHost: false, launchArguments: [], adConfiguration: releaseResolved) is AdMobRewardedAdService)
+        XCTAssertTrue(DiaryAppStore.makeDefaultAdService(isDebugBuild: false, isUnitTestHost: false, launchArguments: [], adConfiguration: invalidResolved) is DisabledRewardedAdService)
+        let loadTime = Date(timeIntervalSince1970: 1_760_000_000)
+        XCTAssertFalse(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(49 * 60)))
+        XCTAssertTrue(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(50 * 60)))
+
+        // 3. Bundle Info.plist ships valid AdMob test IDs, Google SKAdNetwork ID, 1.1.0 (74), and NO ATT tracking key.
+        let bundleInfo = try XCTUnwrap(Bundle.main.infoDictionary)
+        XCTAssertEqual(bundleInfo["CFBundleShortVersionString"] as? String, "1.1.0")
+        XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "74")
+        XCTAssertNil(bundleInfo["NSUserTrackingUsageDescription"], "App must not request ATT cross-app tracking permission")
+        let bundledAdConfig = AdMobConfiguration.resolve(infoDictionary: bundleInfo, isDebugBuild: false)
+        XCTAssertTrue(bundledAdConfig.isConfigured)
+        let skItems = try XCTUnwrap(bundleInfo["SKAdNetworkItems"] as? [[String: String]])
+        XCTAssertTrue(skItems.contains { $0["SKAdNetworkIdentifier"] == "cstr6suwn9.skadnetwork" })
+        XCTAssertEqual(AppRelease.recent.first?.build, 74)
+        XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
+
+        // 4. Disabled ad mode still cleanly suppresses both material & wage offers.
+        let disabledAdService = DisabledRewardedAdService()
+        XCTAssertFalse(disabledAdService.isReady(slot: .material))
+        XCTAssertFalse(disabledAdService.isReady(slot: .wage))
+        let disabledPlayResult = await disabledAdService.play(slot: .material)
+        XCTAssertEqual(disabledPlayResult, .failed)
 
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
@@ -3272,30 +3318,49 @@ final class DiaryAppStoreTests: XCTestCase {
 
         let store = DiaryAppStore(
             repository: FlakySaveRepository(initialState: initial),
-            adService: releaseAdService,
+            adService: disabledAdService,
             clock: { noon },
             calendar: utcCal,
-            mockAdsEnabled: DiaryAppStore.defaultMockAdsEnabled(isDebugBuild: false)
+            adsEnabled: false
         )
         try await bootstrapReady(store)
-        XCTAssertFalse(store.mockAdsEnabled)
+        XCTAssertFalse(store.adsEnabled)
 
-        // 0 energy generator tap shows the normal no-energy notice and never presents a material ad offer.
         store.switchScreen(to: .workshop)
         store.tapGenerator(.cloth)
         XCTAssertNil(store.activeAdOffer)
         XCTAssertEqual(store.notices.toast, GameStrings.text("workshop.noEnergyNotice"))
 
-        // Delivering an eligible order credits coins without presenting a wage ad offer or recording ad cooldown.
         store.deliverOrder(order.id)
         try await waitUntil { !store.isSaving && store.pendingOrderDeliveries.isEmpty }
         XCTAssertEqual(store.state.coins, 35)
         XCTAssertNil(store.activeAdOffer)
         XCTAssertNil(store.state.ads.lastOfferAt)
 
-        // Official launch privacy & sound copy across all three languages must not describe beta/simulated ads or playing ads.
+        // 5. UMP Privacy Options requirement propagates live to DiaryAppStore and updates toast on invoke.
+        let mockAd = MockRewardedAdService()
+        let privacyStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: mockAd,
+            clock: { noon },
+            calendar: utcCal
+        )
+        try await bootstrapReady(privacyStore)
+        XCTAssertFalse(privacyStore.isAdPrivacyOptionsRequired)
+        mockAd.mockPrivacyOptionsRequired = true
+        XCTAssertTrue(privacyStore.isAdPrivacyOptionsRequired)
+        await privacyStore.openAdPrivacyOptions()
+        XCTAssertEqual(privacyStore.notices.toast, GameStrings.text("settings.adPrivacyUpdated"))
+        mockAd.mockPrivacyOptionsRequired = false
+        XCTAssertFalse(privacyStore.isAdPrivacyOptionsRequired)
+        privacyStore.notices.dismiss()
+        await privacyStore.openAdPrivacyOptions()
+        XCTAssertEqual(privacyStore.notices.toast, GameStrings.text("settings.adPrivacyUnavailable"))
+
+        // 6. Trilingual privacy, audio, and release 74 copy accurately match AdMob rewarded ad launch with no beta leftovers.
         for table in [GameStrings.chinese, GameStrings.traditionalChinese, GameStrings.english] {
             let p2 = try XCTUnwrap(table["privacy.p2"]).lowercased()
+            XCTAssertTrue(p2.contains("admob"), "Privacy summary must disclose Google AdMob")
             XCTAssertFalse(p2.contains("测试版"))
             XCTAssertFalse(p2.contains("測試版"))
             XCTAssertFalse(p2.contains("beta"))
@@ -3304,9 +3369,13 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTAssertFalse(p2.contains("simulation"))
 
             let soundHint = try XCTUnwrap(table["audio.systemHint"]).lowercased()
-            XCTAssertFalse(soundHint.contains("广告"))
-            XCTAssertFalse(soundHint.contains("廣告"))
-            XCTAssertFalse(soundHint.contains("ads"))
+            XCTAssertTrue(
+                soundHint.contains("激励") || soundHint.contains("激勵") || soundHint.contains("rewarded"),
+                "Audio hint must explain pausing during optional rewarded video ads"
+            )
+            XCTAssertNotNil(table["settings.row.adPrivacy"])
+            XCTAssertNotNil(table["release.74.title"])
+            XCTAssertNotNil(table["release.74.body"])
         }
     }
 
@@ -3338,7 +3407,7 @@ final class DiaryAppStoreTests: XCTestCase {
             clock: { winterNoon },
             calendar: utcCal,
             userDefaults: defaults,
-            mockAdsEnabled: false
+            adsEnabled: false
         )
         await store.bootstrap()
         try await waitUntil { !store.isSaving }
@@ -3463,7 +3532,7 @@ final class DiaryAppStoreTests: XCTestCase {
             adService: MockRewardedAdService(),
             clock: { clock.now },
             calendar: utcCal,
-            mockAdsEnabled: true
+            adsEnabled: true
         )
         try await bootstrapReady(store2)
         let coinsBefore = store2.state.coins

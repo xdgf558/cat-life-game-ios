@@ -379,23 +379,51 @@ final class DiaryAppStore {
     static let isDebugBuild = false
     #endif
 
-    static func defaultMockAdsEnabled(isDebugBuild: Bool) -> Bool {
-        isDebugBuild
+    static func defaultAdsEnabled(
+        isDebugBuild: Bool,
+        adConfiguration: AdMobConfiguration = .current
+    ) -> Bool {
+        if isDebugBuild { return true }
+        return adConfiguration.isConfigured
     }
 
-    static var defaultMockAdsEnabled: Bool {
-        defaultMockAdsEnabled(isDebugBuild: isDebugBuild)
+    static var defaultAdsEnabled: Bool {
+        defaultAdsEnabled(isDebugBuild: isDebugBuild, adConfiguration: .current)
     }
 
-    // Debug / testing toggles (exposed in Settings only in DEBUG builds)
-    var mockAdsEnabled: Bool = DiaryAppStore.defaultMockAdsEnabled {
+    static func makeDefaultAdService(
+        isDebugBuild: Bool,
+        isUnitTestHost: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil,
+        launchArguments: [String] = ProcessInfo.processInfo.arguments,
+        adConfiguration: AdMobConfiguration = .current
+    ) -> any RewardedAdService {
+        #if DEBUG
+        if isDebugBuild && (isUnitTestHost || launchArguments.contains("-useMockAds") || launchArguments.contains("-uiTestMultiRoom")) {
+            return MockRewardedAdService()
+        }
+        #endif
+        if adConfiguration.isConfigured {
+            return AdMobRewardedAdService(configuration: adConfiguration)
+        }
+        return DisabledRewardedAdService()
+    }
+
+    // Enabled automatically in Release when AdMob is configured; toggleable in DEBUG Settings.
+    var adsEnabled: Bool = DiaryAppStore.defaultAdsEnabled {
         didSet {
-            engine.adConfig.adEnabled = mockAdsEnabled
-            if !mockAdsEnabled {
+            engine.adConfig.adEnabled = adsEnabled
+            if adsEnabled {
+                if isLoaded && hasEntered {
+                    adService.startIfNeeded()
+                }
+            } else {
                 activeAdOffer = nil
             }
         }
     }
+
+    private(set) var isAdPrivacyOptionsRequired: Bool = false
+    private(set) var isPlayingAd: Bool = false
 
     #if DEBUG
     var debugFestivalPreview: Bool = false {
@@ -412,7 +440,7 @@ final class DiaryAppStore {
     let audio = GameAudioController()
     let notices = GameNoticeCenter()
     #if DEBUG
-    let mockAdService: MockRewardedAdService
+    let mockAdService: MockRewardedAdService?
     #endif
 
     @ObservationIgnored private let adService: any RewardedAdService
@@ -474,11 +502,12 @@ final class DiaryAppStore {
         return .saved
     }
 
-    private var isPlayingMockAd: Bool {
+    private var isAdPlaybackActive: Bool {
+        if isPlayingAd { return true }
         #if DEBUG
-        playingMockAdSlot != nil
+        return playingMockAdSlot != nil
         #else
-        false
+        return false
         #endif
     }
 
@@ -494,7 +523,7 @@ final class DiaryAppStore {
             && arrivalModal == nil
             && currentStoryModal == nil
             && festivalCardModal == nil
-            && !isPlayingMockAd
+            && !isAdPlaybackActive
     }
 
     // AdOfferOverlayView is hidden behind cover, overlay reveal delay, sheets, decorate mode, or higher-priority modals in DiaryRootView.
@@ -512,7 +541,7 @@ final class DiaryAppStore {
             && !showingAdoptionModal
             && milestoneModal == nil
             && festivalCardModal == nil
-            && !isPlayingMockAd
+            && !isAdPlaybackActive
     }
 
     var reservedBoardCells: Set<Int> { Set(pendingOrderDeliveries.flatMap(\.reservedCells)) }
@@ -828,13 +857,13 @@ final class DiaryAppStore {
         calendar: Calendar = .current,
         userDefaults: UserDefaults = .standard,
         saveRetryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(60)],
-        mockAdsEnabled: Bool = DiaryAppStore.defaultMockAdsEnabled
+        adsEnabled: Bool = DiaryAppStore.defaultAdsEnabled
     ) {
         self.clock = clock
         self.calendar = calendar
         self.userDefaults = userDefaults
         self.saveRetryDelays = saveRetryDelays.isEmpty ? [.seconds(2)] : saveRetryDelays
-        self.mockAdsEnabled = mockAdsEnabled
+        self.adsEnabled = adsEnabled
         let resolvedRepo: any GameSaveRepository
         if let repository {
             resolvedRepo = repository
@@ -845,22 +874,24 @@ final class DiaryAppStore {
         }
         self.repository = resolvedRepo
 
+        let resolvedAdService = adService ?? Self.makeDefaultAdService(isDebugBuild: Self.isDebugBuild)
+        self.adService = resolvedAdService
+        self.isAdPrivacyOptionsRequired = resolvedAdService.privacyOptionsRequired
         #if DEBUG
-        let mock = (adService as? MockRewardedAdService) ?? MockRewardedAdService()
-        self.mockAdService = mock
-        self.adService = adService ?? mock
-        #else
-        self.adService = adService ?? DisabledRewardedAdService()
+        self.mockAdService = resolvedAdService as? MockRewardedAdService
         #endif
 
         let initial = DiaryGameState.fresh(now: DayClock.epochMs(clock()), calendar: calendar)
         self.state = initial
-        self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: mockAdsEnabled), calendar: calendar)
+        self.engine = DiaryGameEngine(state: initial, adConfig: AdRemoteConfig(adEnabled: adsEnabled), calendar: calendar)
         self.homeTrack = GameMusicTrack.homeTracks.randomElement() ?? .home
         self.workshopTrack = GameMusicTrack.workshopTracks.randomElement() ?? .work
 
+        resolvedAdService.onPrivacyOptionsRequirementChanged = { [weak self] required in
+            self?.isAdPrivacyOptionsRequired = required
+        }
         #if DEBUG
-        self.mockAdService.onRequestPlayback = { [weak self] slot in
+        self.mockAdService?.onRequestPlayback = { [weak self] slot in
             self?.playingMockAdSlot = slot
         }
         #endif
@@ -877,7 +908,7 @@ final class DiaryAppStore {
             let persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: loaded.updatedAt)
             engine = DiaryGameEngine(
                 state: loaded,
-                adConfig: AdRemoteConfig(adEnabled: mockAdsEnabled),
+                adConfig: AdRemoteConfig(adEnabled: adsEnabled),
                 festivalOverride: activeFestivalOverride,
                 calendar: calendar
             )
@@ -923,6 +954,9 @@ final class DiaryAppStore {
             showingOfflineNote = true
         }
         reconcileAudio()
+        if adsEnabled {
+            adService.startIfNeeded()
+        }
         if revealOverlaysImmediately {
             completeOverlayReveal()
         }
@@ -1005,6 +1039,9 @@ final class DiaryAppStore {
                     showingOfflineNote = true
                 }
                 checkDayMilestoneIfNeeded()
+            }
+            if adsEnabled {
+                adService.startIfNeeded()
             }
         }
         reconcileAudio()
@@ -1752,7 +1789,7 @@ final class DiaryAppStore {
     // MARK: - Ads
 
     private func tryPresentMaterialAd(for chain: MergeChain) {
-        guard mockAdsEnabled else {
+        guard adsEnabled else {
             notices.show(GameStrings.text("workshop.noEnergyNotice"))
             return
         }
@@ -1803,16 +1840,18 @@ final class DiaryAppStore {
             return
         }
         syncStateAndApply(events: startOut.events, save: true)
+        isPlayingAd = true
         audio.setAdPaused(true)
         let generation = stateGeneration
         Task { [weak self] in
             guard let self else { return }
             let result = await self.adService.play(slot: offer.slot)
-            guard self.stateGeneration == generation else { return }
+            self.isPlayingAd = false
             #if DEBUG
             self.playingMockAdSlot = nil
             #endif
             self.audio.setAdPaused(false)
+            guard self.stateGeneration == generation else { return }
             self.checkDayMilestoneIfNeeded()
             if result == .ended {
                 self.pendingAdCompletions.append(
@@ -1831,9 +1870,15 @@ final class DiaryAppStore {
         }
     }
 
+    func openAdPrivacyOptions() async {
+        let updated = await adService.presentPrivacyOptionsForm()
+        isAdPrivacyOptionsRequired = adService.privacyOptionsRequired
+        notices.show(GameStrings.text(updated ? "settings.adPrivacyUpdated" : "settings.adPrivacyUnavailable"))
+    }
+
     #if DEBUG
     func finishMockAdPlayback(with result: AdPlayResult) {
-        mockAdService.complete(with: result)
+        mockAdService?.complete(with: result)
     }
     #endif
 
@@ -2632,7 +2677,7 @@ final class DiaryAppStore {
             attempts += 1
             guard self.stateGeneration == generation,
                   self.canPresentAdOfferOverlay,
-                  self.mockAdsEnabled,
+                  self.adsEnabled,
                   self.activeAdOffer == nil,
                   self.pendingAdCompletions.isEmpty,
                   self.adService.isReady(slot: .wage) else {
@@ -2662,7 +2707,7 @@ final class DiaryAppStore {
             }
             guard self.stateGeneration == generation,
                   self.canPresentAdOfferOverlay,
-                  self.mockAdsEnabled,
+                  self.adsEnabled,
                   self.activeAdOffer == nil,
                   self.pendingAdCompletions.isEmpty,
                   self.adService.isReady(slot: .wage) else {
