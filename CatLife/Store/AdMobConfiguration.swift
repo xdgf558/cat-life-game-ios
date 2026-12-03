@@ -3,8 +3,7 @@ import CatGameCore
 
 /// Google AdMob App ID & Rewarded Ad Unit ID resolution.
 ///
-/// Defaults in `Info.plist` are pre-filled with Google's official iOS test IDs.
-/// To switch to production ads before App Store submission, replace the three values in `CatLife/Info.plist`:
+/// Production IDs are configured in `CatLife/Info.plist`:
 /// - `GADApplicationIdentifier` (`ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX`)
 /// - `CatLifeAdMobMaterialUnitID` (`ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX`)
 /// - `CatLifeAdMobWageUnitID` (`ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX`)

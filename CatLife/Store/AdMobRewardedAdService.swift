@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AppTrackingTransparency
 import CatGameCore
 import GoogleMobileAds
 import UserMessagingPlatform
@@ -130,6 +131,21 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         return now.timeIntervalSince(lastAttemptAt) >= minInterval
     }
 
+    static func hasTrackingUsageDescription(in infoDictionary: [String: Any]?) -> Bool {
+        guard let raw = infoDictionary?["NSUserTrackingUsageDescription"] as? String else {
+            return false
+        }
+        return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func shouldRequestTrackingAuthorization(
+        status: ATTrackingManager.AuthorizationStatus,
+        applicationState: UIApplication.State,
+        hasUsageDescription: Bool
+    ) -> Bool {
+        status == .notDetermined && applicationState == .active && hasUsageDescription
+    }
+
     let configuration: AdMobConfiguration
     private(set) var privacyOptionsRequired: Bool = false
     var onPrivacyOptionsRequirementChanged: ((Bool) -> Void)?
@@ -247,9 +263,11 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
             // Invalidate BOTH cached ads and any in-flight loads started under the prior privacy choice.
             invalidateForPrivacyChange()
             if ConsentInformation.shared.canRequestAds {
-                await startMobileAdsIfNeeded()
-                if mobileAdsStarted {
-                    resetBackoffAndPreloadMissing()
+                if await requestTrackingAuthorizationIfNeeded() {
+                    await startMobileAdsIfNeeded()
+                    if mobileAdsStarted {
+                        resetBackoffAndPreloadMissing()
+                    }
                 }
             }
             return true
@@ -306,10 +324,41 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
             consentRetryAttempts = 0
             consentRetryTask?.cancel()
             consentRetryTask = nil
-            await startMobileAdsIfNeeded()
+            if await requestTrackingAuthorizationIfNeeded() {
+                await startMobileAdsIfNeeded()
+            }
         } else if !consentUpdateSucceeded {
             scheduleConsentRetry()
         }
+    }
+
+    /// Requests native iOS App Tracking Transparency (ATT) permission once after UMP consent finishes
+    /// and before starting Google Mobile Ads. Returns `true` when tracking authorization is resolved
+    /// (or unavailable/not configured) and SDK startup may proceed; returns `false` if the app is not
+    /// currently `.active` so ATT can be presented cleanly on the next foreground activation.
+    private func requestTrackingAuthorizationIfNeeded() async -> Bool {
+        guard Self.hasTrackingUsageDescription(in: Bundle.main.infoDictionary) else {
+            return true
+        }
+        guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined else {
+            return true
+        }
+        // Allow any just-dismissed cover transition or UMP modal to settle before presenting the system ATT alert.
+        try? await Task.sleep(for: .milliseconds(250))
+        var attempts = 0
+        while UIApplication.shared.applicationState == .inactive && attempts < 10 {
+            try? await Task.sleep(for: .milliseconds(100))
+            attempts += 1
+        }
+        guard Self.shouldRequestTrackingAuthorization(
+            status: ATTrackingManager.trackingAuthorizationStatus,
+            applicationState: UIApplication.shared.applicationState,
+            hasUsageDescription: true
+        ) else {
+            return ATTrackingManager.trackingAuthorizationStatus != .notDetermined
+        }
+        let finalStatus = await ATTrackingManager.requestTrackingAuthorization()
+        return finalStatus != .notDetermined
     }
 
     private func scheduleConsentRetry() {

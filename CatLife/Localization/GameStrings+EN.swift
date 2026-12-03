@@ -365,7 +365,7 @@ extension GameStrings {
         "cover.retry": "Try Again",
         "privacy.title": "Privacy",
         "privacy.p1": "Your progress, cats, and settings are stored only on this device. No sign-up or login is required, and nothing is uploaded to our servers.",
-        "privacy.p2": "The game is free to play and shows optional, general-audience (G-rated) rewarded video ads via Google AdMob only when you choose to watch for extra workshop items or bonus order coins. There are no forced pop-up ads and no cross-app tracking (ATT) prompt; Google AdMob processes limited device, approximate IP location, and ad-interaction data solely to deliver, measure, and protect ads.",
+        "privacy.p2": "The game is free to play and shows optional, general-audience (G-rated) rewarded video ads via Google AdMob only when you choose to watch for extra workshop items or bonus order coins. There are no forced pop-up ads. Before ads initialize, iOS asks for App Tracking Transparency (ATT) permission; you can decline and still play normally with non-personalized ads, or change your choice anytime in iOS Settings › Privacy & Security › Tracking.",
         "privacy.p3": "When you share a postcard or holiday card, only the image and text you choose are sent, handled by the app you pick.",
         "privacy.p4": "Deleting the app also deletes your local progress. Where required, you can review choices in Settings › Ad Privacy Options. Questions? Email us from Settings › Contact Us.",
         "privacy.fullPolicy": "Read the Full Privacy Policy",

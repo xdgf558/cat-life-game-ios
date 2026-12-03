@@ -12,11 +12,13 @@
 
 ## 可选激励视频广告（Google AdMob）
 
-本游戏免费提供，仅在你主动点击观看激励视频以换取额外合成材料或订单双倍金币时展示全屏激励广告，不会弹出强制插屏广告或横幅广告。广告由 Google Mobile Ads（AdMob）SDK 提供，并启用全年龄（G 级）内容过滤；本应用不请求 Apple 跨 App 跟踪透明度（ATT）权限，不获取 IDFA 用于跨 App 跟踪。
+本游戏免费提供，仅在你主动点击观看激励视频以换取额外合成材料或订单双倍金币时展示全屏激励广告，不会弹出强制插屏广告或横幅广告。广告由 Google Mobile Ads（AdMob）SDK 提供，并启用全年龄（G 级）内容过滤。
 
-为加载、展示广告、衡量广告效果及防范作弊，Google Mobile Ads SDK 与 Google User Messaging Platform（UMP）可能按 Google 隐私政策处理粗略位置（基于 IP 地址）、设备标识符与诊断/性能数据、以及广告互动记录。详见 [Google 隐私政策](https://policies.google.com/privacy)。
+在初始化广告前，本应用会通过 Apple 跨 App 跟踪透明度（ATT）系统弹窗征询你的授权，以决定是否允许使用设备广告标识符（IDFA）提供更贴合你的广告并衡量广告效果。如果你选择拒绝，应用不会读取 IDFA，你仍可正常游玩并观看非个性化激励广告；你也可随时在系统「设置 › 隐私与安全性 › 跟踪」中修改该选择。
 
-在欧盟/欧洲经济区、英国及适用隐私法规地区，首次使用前会由 Google UMP 征询你的广告隐私选择；之后你可随时在游戏内「设置 › 广告隐私设置」中查看或修改偏好。
+为加载、展示广告、衡量广告效果及防范作弊，Google Mobile Ads SDK 与 Google User Messaging Platform（UMP）可能按 Google 隐私政策处理设备标识符（在你授权 ATT 时包含 IDFA）、粗略位置（基于 IP 地址）、诊断与性能数据、以及广告与产品互动记录。详见 [Google 隐私政策](https://policies.google.com/privacy)。
+
+在欧盟/欧洲经济区、英国及适用隐私法规地区，首次使用前还会由 Google UMP 征询你的广告隐私选择；之后你可随时在游戏内「设置 › 广告隐私设置」中查看或修改偏好。
 
 ## 删除与保留
 
@@ -46,11 +48,13 @@
 
 ## 可選激勵影片廣告（Google AdMob）
 
-本遊戲免費提供，僅在你主動點擊觀看激勵影片以換取額外合成材料或訂單雙倍金幣時顯示全螢幕激勵廣告，不會彈出強制插頁廣告或橫幅廣告。廣告由 Google Mobile Ads（AdMob）SDK 提供，並啟用全年齡（G 級）內容過濾；本應用程式不請求 Apple 跨 App 追蹤透明度（ATT）權限，不存取 IDFA 用於跨 App 追蹤。
+本遊戲免費提供，僅在你主動點擊觀看激勵影片以換取額外合成材料或訂單雙倍金幣時顯示全螢幕激勵廣告，不會彈出強制插頁廣告或橫幅廣告。廣告由 Google Mobile Ads（AdMob）SDK 提供，並啟用全年齡（G 級）內容過濾。
 
-為載入、顯示廣告、衡量廣告效果及防範作弊，Google Mobile Ads SDK 與 Google User Messaging Platform（UMP）可能依 Google 隱私權政策處理約略位置（依 IP 位址）、裝置識別碼與診斷／效能資料，以及廣告互動紀錄。詳見 [Google 隱私權政策](https://policies.google.com/privacy)。
+在初始化廣告前，本應用程式會透過 Apple 跨 App 追蹤透明度（ATT）系統彈窗徵詢你的授權，以決定是否允許使用裝置廣告識別碼（IDFA）顯示更貼近你的廣告並衡量廣告成效。如果你選擇拒絕，應用程式不會存取 IDFA，你仍可正常遊玩並觀看非個人化激勵廣告；你也可隨時在系統「設定 › 隱私權與安全性 › 追蹤」中變更此選擇。
 
-在歐盟／歐洲經濟區、英國及適用隱私法規地區，首次使用前會由 Google UMP 徵詢你的廣告隱私選擇；之後你可隨時在遊戲內「設定 › 廣告隱私設定」中檢視或修改偏好。
+為載入、顯示廣告、衡量廣告效果及防範作弊，Google Mobile Ads SDK 與 Google User Messaging Platform（UMP）可能依 Google 隱私權政策處理裝置識別碼（在你授權 ATT 時包含 IDFA）、約略位置（依 IP 位址）、診斷與效能資料，以及廣告與產品互動紀錄。詳見 [Google 隱私權政策](https://policies.google.com/privacy)。
+
+在歐盟／歐洲經濟區、英國及適用隱私法規地區，首次使用前還會由 Google UMP 徵詢你的廣告隱私選擇；之後你可隨時在遊戲內「設定 › 廣告隱私設定」中檢視或修改偏好。
 
 ## 刪除與保留
 
@@ -80,11 +84,13 @@ When you use Share Postcard or Share Holiday Card, the iOS share sheet sends onl
 
 ## Optional Rewarded Video Ads (Google AdMob)
 
-Cat Diary is free to play and shows optional full-screen rewarded video ads only when you choose to watch for bonus workshop materials or extra order coins. There are no forced interstitial or banner ads. Ads are served through the Google Mobile Ads (AdMob) SDK configured with general-audience (G-rated) content filtering. The app does not request Apple App Tracking Transparency (ATT) permission and does not access IDFA for cross-app tracking.
+Cat Diary is free to play and shows optional full-screen rewarded video ads only when you choose to watch for bonus workshop materials or extra order coins. There are no forced interstitial or banner ads. Ads are served through the Google Mobile Ads (AdMob) SDK configured with general-audience (G-rated) content filtering.
 
-To load, deliver, measure, and protect ads from fraud, Google Mobile Ads and Google User Messaging Platform (UMP) may process approximate location (derived from IP address), device identifiers, diagnostic and performance telemetry, and ad interaction data under the [Google Privacy Policy](https://policies.google.com/privacy).
+Before initializing ads, the app displays Apple's App Tracking Transparency (ATT) permission prompt to ask whether you allow using your device's advertising identifier (IDFA) for more relevant ads and ad measurement. If you decline, IDFA is not accessed and you can still play normally and watch non-personalized rewarded ads. You can change this choice at any time in iOS **Settings › Privacy & Security › Tracking**.
 
-In regions where consent is required (such as the EEA, UK, or applicable US states), Google UMP presents a consent prompt before requesting ads, and you can review or update your choices at any time in **Settings › Ad Privacy Options**.
+To load, deliver, measure, and protect ads from fraud, Google Mobile Ads and Google User Messaging Platform (UMP) may process device identifiers (including IDFA if you grant ATT permission), approximate location (derived from IP address), diagnostic and performance telemetry, and ad/product interaction data under the [Google Privacy Policy](https://policies.google.com/privacy).
+
+In regions where consent is required (such as the EEA, UK, or applicable US states), Google UMP also presents a consent prompt before requesting ads, and you can review or update your choices at any time in **Settings › Ad Privacy Options**.
 
 ## Retention and deletion
 

@@ -27,11 +27,13 @@
 		<string>en</string>
 	</array>
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>ca-app-pub-8414435891336795~9817881239</string>
 	<key>CatLifeAdMobMaterialUnitID</key>
-	<string>ca-app-pub-3940256099942544/1712485313</string>
+	<string>ca-app-pub-8414435891336795/9874343676</string>
 	<key>CatLifeAdMobWageUnitID</key>
-	<string>ca-app-pub-3940256099942544/1712485313</string>
+	<string>ca-app-pub-8414435891336795/3603826679</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>用于通过 Google AdMob 展示更贴合你的可选激励视频广告，并衡量广告效果。你拒绝后仍可正常游玩并观看非个性化激励广告。</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>
