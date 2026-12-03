@@ -195,6 +195,7 @@ extension GameStrings {
         "ad.closedEarly": "未完整观看广告，不消耗今日次数",
         "ad.playFailed": "广告加载失败，本次不消耗次数",
         "ad.unavailable": "当前暂不可领取广告奖励",
+        "ad.saveFailedGuard": "当前存档尚未保存成功，请先点击重试保存再观看广告。",
 
         // Settings & Audio
         "settings.title": "设置",

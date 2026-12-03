@@ -183,6 +183,7 @@ extension GameStrings {
         "ad.closedEarly": "未完整觀看廣告，不消耗今日次數",
         "ad.playFailed": "廣告載入失敗，本次不消耗次數",
         "ad.unavailable": "目前暫不可領取廣告獎勵",
+        "ad.saveFailedGuard": "目前存檔尚未儲存成功，請先點擊重試儲存再觀看廣告。",
 
         "settings.title": "設定",
         "settings.sound": "聲音與震動",

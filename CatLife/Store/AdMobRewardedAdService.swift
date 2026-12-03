@@ -4,29 +4,111 @@ import CatGameCore
 import GoogleMobileAds
 import UserMessagingPlatform
 
-/// Production Google AdMob rewarded video adapter with UMP consent & G-rated ad filtering.
-///
-/// Lifecycle:
-/// 1. `startIfNeeded()` runs Google UMP consent check (`ConsentInformation` + `ConsentForm`).
-/// 2. Once `ConsentInformation.shared.canRequestAds` is true, configures `maxAdContentRating = .general`
-///    and disables SDK coarse location collection, starts `MobileAds.shared`, and preloads rewarded slots.
-/// 3. `play(slot:)` presents the preloaded `RewardedAd` and resolves only after full-screen dismissal
-///    (`.ended` if reward earned, `.closed` if dismissed early, `.failed` on presentation failure).
-@MainActor
-final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenContentDelegate {
-    private struct CachedAd {
-        let ad: RewardedAd
+/// Pure, testable cache & privacy-generation state machine for preloaded rewarded ads.
+/// Ensures that changing UMP privacy options invalidates BOTH already-cached ads AND any
+/// in-flight `RewardedAd.load` requests started under the previous privacy generation.
+struct AdSlotCacheState<Ad> {
+    struct Entry {
+        let ad: Ad
         let loadedAt: Date
     }
 
+    private(set) var privacyGeneration: Int = 0
+    private(set) var loadingSlots: Set<AdSlot> = []
+    private var entries: [AdSlot: Entry] = [:]
+
+    func hasValidAd(for slot: AdSlot, now: Date, ttl: TimeInterval) -> Bool {
+        guard let entry = entries[slot] else { return false }
+        return now.timeIntervalSince(entry.loadedAt) < ttl
+    }
+
+    mutating func evictIfExpired(slot: AdSlot, now: Date, ttl: TimeInterval) {
+        if let entry = entries[slot], now.timeIntervalSince(entry.loadedAt) >= ttl {
+            entries.removeValue(forKey: slot)
+        }
+    }
+
+    mutating func takeValidAd(for slot: AdSlot, now: Date, ttl: TimeInterval) -> Entry? {
+        guard let entry = entries.removeValue(forKey: slot) else { return nil }
+        guard now.timeIntervalSince(entry.loadedAt) < ttl else { return nil }
+        return entry
+    }
+
+    mutating func restore(_ entry: Entry, for slot: AdSlot, generation: Int) {
+        guard generation == privacyGeneration, entries[slot] == nil else { return }
+        entries[slot] = entry
+    }
+
+    /// Starts loading `slot` if neither cached nor already loading in the current privacy generation.
+    /// Returns the captured `privacyGeneration` token for this load request, or `nil` if skipped.
+    mutating func beginLoad(for slot: AdSlot) -> Int? {
+        guard entries[slot] == nil, !loadingSlots.contains(slot) else { return nil }
+        loadingSlots.insert(slot)
+        return privacyGeneration
+    }
+
+    /// Accepts a completed load ONLY if `requestGeneration` still matches `privacyGeneration` and `canRequestAds` is true.
+    /// Stale-generation completions are discarded without disturbing newer loads or cache entries.
+    @discardableResult
+    mutating func finishLoad(
+        slot: AdSlot,
+        requestGeneration: Int,
+        ad: Ad,
+        loadedAt: Date,
+        canRequestAds: Bool
+    ) -> Bool {
+        guard requestGeneration == privacyGeneration else { return false }
+        loadingSlots.remove(slot)
+        guard canRequestAds else { return false }
+        entries[slot] = Entry(ad: ad, loadedAt: loadedAt)
+        return true
+    }
+
+    /// Records a failed load ONLY if `requestGeneration` still matches `privacyGeneration`.
+    /// Returns `true` when the caller should schedule a backoff retry for the current generation.
+    @discardableResult
+    mutating func failLoad(slot: AdSlot, requestGeneration: Int) -> Bool {
+        guard requestGeneration == privacyGeneration else { return false }
+        loadingSlots.remove(slot)
+        return true
+    }
+
+    /// Bumps the privacy generation, discarding all cached ads and orphaning any in-flight load requests
+    /// so fresh requests under the updated privacy choice can start immediately.
+    mutating func invalidateForPrivacyChange() {
+        privacyGeneration &+= 1
+        loadingSlots.removeAll()
+        entries.removeAll()
+    }
+
+    mutating func clearCachedAds() {
+        entries.removeAll()
+    }
+}
+
+/// Production Google AdMob rewarded video adapter with UMP consent & G-rated ad filtering.
+///
+/// Lifecycle:
+/// 1. `startIfNeeded()` runs Google UMP consent check (`ConsentInformation` + `ConsentForm`) with
+///    automatic backoff retry when offline and foreground probe retry when players tap an ad entry.
+/// 2. Once `ConsentInformation.shared.canRequestAds` is true, configures `maxAdContentRating = .general`
+///    and disables SDK coarse location collection, starts `MobileAds.shared`, and preloads rewarded slots.
+/// 3. `play(slot:onRewardEarned:)` invokes `onRewardEarned` immediately when Google signals reward
+///    completion (so rewards persist to disk even if the app exits before ad dismissal), while resolving
+///    the `async` return value only after full-screen dismissal to restore UI/audio cleanly.
+@MainActor
+final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenContentDelegate {
     private struct ActivePlayback {
         let slot: AdSlot
         let ad: RewardedAd
         var earnedReward: Bool
+        var onRewardEarned: (@MainActor () -> Void)?
         var continuation: CheckedContinuation<AdPlayResult, Never>?
     }
 
     static let retryDelaysSeconds: [UInt64] = [5, 15, 45, 120]
+    static let consentRetryDelaysSeconds: [UInt64] = [10, 30, 60, 120]
+    static let consentProbeMinInterval: TimeInterval = 10
     /// AdMob rewarded ads expire ~60 minutes after load; proactively refresh after 50 minutes.
     static let adExpirationInterval: TimeInterval = 50 * 60
 
@@ -34,15 +116,31 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         now.timeIntervalSince(loadedAt) >= adExpirationInterval
     }
 
+    static func consentRetryDelay(forAttempt attempt: Int) -> UInt64 {
+        let idx = max(0, min(attempt, consentRetryDelaysSeconds.count - 1))
+        return consentRetryDelaysSeconds[idx]
+    }
+
+    static func shouldRetryConsentOnProbe(
+        lastAttemptAt: Date?,
+        now: Date = Date(),
+        minInterval: TimeInterval = consentProbeMinInterval
+    ) -> Bool {
+        guard let lastAttemptAt else { return true }
+        return now.timeIntervalSince(lastAttemptAt) >= minInterval
+    }
+
     let configuration: AdMobConfiguration
     private(set) var privacyOptionsRequired: Bool = false
     var onPrivacyOptionsRequirementChanged: ((Bool) -> Void)?
 
     private var consentFlowInFlight = false
+    private var consentRetryAttempts = 0
+    private var consentRetryTask: Task<Void, Never>?
+    private var lastConsentAttemptAt: Date?
     private var mobileAdsStarted = false
     private var mobileAdsStarting = false
-    private var cachedAds: [AdSlot: CachedAd] = [:]
-    private var loadingSlots: Set<AdSlot> = []
+    private var cacheState = AdSlotCacheState<RewardedAd>()
     private var retryAttempts: [AdSlot: Int] = [:]
     private var retryTasks: [AdSlot: Task<Void, Never>] = [:]
     private var activePlayback: ActivePlayback?
@@ -58,50 +156,59 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
             if ConsentInformation.shared.canRequestAds {
                 resetBackoffAndPreloadMissing()
             } else {
-                clearCachedAdsAndRetries()
+                invalidateForPrivacyChange()
             }
             return
         }
-        guard !consentFlowInFlight else { return }
-        consentFlowInFlight = true
-        Task { @MainActor [weak self] in
-            await self?.runConsentAndStartFlow()
-        }
+        consentRetryTask?.cancel()
+        consentRetryTask = nil
+        consentRetryAttempts = 0
+        startConsentFlowIfIdle()
     }
 
     func isReady(slot: AdSlot) -> Bool {
         guard configuration.unitID(for: slot) != nil else { return false }
-        guard mobileAdsStarted, activePlayback == nil, ConsentInformation.shared.canRequestAds else {
+        guard activePlayback == nil else { return false }
+
+        if !mobileAdsStarted {
+            // If initial startup failed while offline, retry consent/SDK init on player demand (rate-limited).
+            if configuration.isConfigured,
+               !consentFlowInFlight,
+               Self.shouldRetryConsentOnProbe(lastAttemptAt: lastConsentAttemptAt) {
+                consentRetryTask?.cancel()
+                consentRetryTask = nil
+                startConsentFlowIfIdle()
+            }
             return false
         }
-        if let cached = cachedAds[slot] {
-            if !Self.isCachedAdExpired(loadedAt: cached.loadedAt) {
-                return true
-            }
-            cachedAds.removeValue(forKey: slot)
+
+        guard ConsentInformation.shared.canRequestAds else {
+            return false
         }
-        if !loadingSlots.contains(slot), retryTasks[slot] == nil {
+        let now = Date()
+        cacheState.evictIfExpired(slot: slot, now: now, ttl: Self.adExpirationInterval)
+        if cacheState.hasValidAd(for: slot, now: now, ttl: Self.adExpirationInterval) {
+            return true
+        }
+        if !cacheState.loadingSlots.contains(slot), retryTasks[slot] == nil {
             preload(slot: slot)
         }
         return false
     }
 
-    func play(slot: AdSlot) async -> AdPlayResult {
+    func play(slot: AdSlot, onRewardEarned: (@MainActor () -> Void)? = nil) async -> AdPlayResult {
+        let generationAtStart = cacheState.privacyGeneration
         guard activePlayback == nil,
               mobileAdsStarted,
               ConsentInformation.shared.canRequestAds,
-              let cached = cachedAds.removeValue(forKey: slot) else {
-            preload(slot: slot)
-            return .failed
-        }
-        guard !Self.isCachedAdExpired(loadedAt: cached.loadedAt) else {
+              let cached = cacheState.takeValidAd(for: slot, now: Date(), ttl: Self.adExpirationInterval) else {
             preload(slot: slot)
             return .failed
         }
         let ad = cached.ad
         guard let presenter = Self.topViewController() else {
-            // Re-cache if UI temporarily had no active presenter window.
-            cachedAds[slot] = cached
+            // Re-cache if UI temporarily had no active presenter window and privacy generation hasn't changed.
+            cacheState.restore(cached, for: slot, generation: generationAtStart)
             return .failed
         }
         do {
@@ -117,10 +224,16 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
                 slot: slot,
                 ad: ad,
                 earnedReward: false,
+                onRewardEarned: onRewardEarned,
                 continuation: continuation
             )
             ad.present(from: presenter) { [weak self] in
-                self?.activePlayback?.earnedReward = true
+                guard let self, var current = self.activePlayback, !current.earnedReward else { return }
+                current.earnedReward = true
+                let rewardHandler = current.onRewardEarned
+                current.onRewardEarned = nil
+                self.activePlayback = current
+                rewardHandler?()
             }
         }
     }
@@ -131,8 +244,8 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         do {
             try await ConsentForm.presentPrivacyOptionsForm(from: presenter)
             refreshPrivacyOptionsStatus()
-            // Drop any ads cached under prior consent choices before re-preloading.
-            clearCachedAdsAndRetries()
+            // Invalidate BOTH cached ads and any in-flight loads started under the prior privacy choice.
+            invalidateForPrivacyChange()
             if ConsentInformation.shared.canRequestAds {
                 await startMobileAdsIfNeeded()
                 if mobileAdsStarted {
@@ -159,12 +272,22 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
 
     // MARK: - Consent & SDK Bootstrap
 
+    private func startConsentFlowIfIdle() {
+        guard configuration.isConfigured, !mobileAdsStarted, !consentFlowInFlight else { return }
+        consentFlowInFlight = true
+        lastConsentAttemptAt = Date()
+        Task { @MainActor [weak self] in
+            await self?.runConsentAndStartFlow()
+        }
+    }
+
     private func runConsentAndStartFlow() async {
         defer { consentFlowInFlight = false }
 
         let parameters = RequestParameters()
         parameters.isTaggedForUnderAgeOfConsent = false
 
+        var consentUpdateSucceeded = false
         do {
             try await ConsentInformation.shared.requestConsentInfoUpdate(with: parameters)
             if let presenter = Self.topViewController() {
@@ -172,6 +295,7 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
             } else {
                 try await ConsentForm.loadAndPresentIfRequired(from: nil)
             }
+            consentUpdateSucceeded = true
         } catch {
             // Offline or unconfigured UMP messages fall through to Google's persisted `canRequestAds` check below.
         }
@@ -179,7 +303,26 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         refreshPrivacyOptionsStatus()
 
         if ConsentInformation.shared.canRequestAds {
+            consentRetryAttempts = 0
+            consentRetryTask?.cancel()
+            consentRetryTask = nil
             await startMobileAdsIfNeeded()
+        } else if !consentUpdateSucceeded {
+            scheduleConsentRetry()
+        }
+    }
+
+    private func scheduleConsentRetry() {
+        guard configuration.isConfigured, !mobileAdsStarted else { return }
+        let delaySeconds = Self.consentRetryDelay(forAttempt: consentRetryAttempts)
+        consentRetryAttempts += 1
+
+        consentRetryTask?.cancel()
+        consentRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard let self, !Task.isCancelled else { return }
+            self.consentRetryTask = nil
+            self.startConsentFlowIfIdle()
         }
     }
 
@@ -208,8 +351,7 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
 
     // MARK: - Preloading & Backoff
 
-    private func clearCachedAdsAndRetries() {
-        cachedAds.removeAll()
+    private func cancelSlotRetries() {
         for task in retryTasks.values {
             task.cancel()
         }
@@ -217,18 +359,22 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         retryAttempts.removeAll()
     }
 
+    private func invalidateForPrivacyChange() {
+        cacheState.invalidateForPrivacyChange()
+        cancelSlotRetries()
+    }
+
     private func resetBackoffAndPreloadMissing() {
         guard ConsentInformation.shared.canRequestAds else {
-            clearCachedAdsAndRetries()
+            invalidateForPrivacyChange()
             return
         }
+        let now = Date()
         for slot in AdSlot.allCases {
             retryTasks[slot]?.cancel()
             retryTasks[slot] = nil
             retryAttempts[slot] = 0
-            if let cached = cachedAds[slot], Self.isCachedAdExpired(loadedAt: cached.loadedAt) {
-                cachedAds.removeValue(forKey: slot)
-            }
+            cacheState.evictIfExpired(slot: slot, now: now, ttl: Self.adExpirationInterval)
             preload(slot: slot)
         }
     }
@@ -236,33 +382,42 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
     private func preload(slot: AdSlot) {
         guard mobileAdsStarted,
               ConsentInformation.shared.canRequestAds,
-              cachedAds[slot] == nil,
-              !loadingSlots.contains(slot),
-              let unitID = configuration.unitID(for: slot) else {
+              let unitID = configuration.unitID(for: slot),
+              let requestGeneration = cacheState.beginLoad(for: slot) else {
             return
         }
         retryTasks[slot]?.cancel()
         retryTasks[slot] = nil
-        loadingSlots.insert(slot)
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 let ad = try await RewardedAd.load(with: unitID, request: Request())
-                self.loadingSlots.remove(slot)
-                self.retryAttempts[slot] = 0
-                if ConsentInformation.shared.canRequestAds {
-                    self.cachedAds[slot] = CachedAd(ad: ad, loadedAt: Date())
+                let accepted = self.cacheState.finishLoad(
+                    slot: slot,
+                    requestGeneration: requestGeneration,
+                    ad: ad,
+                    loadedAt: Date(),
+                    canRequestAds: ConsentInformation.shared.canRequestAds
+                )
+                if accepted {
+                    self.retryAttempts[slot] = 0
                 }
             } catch {
-                self.loadingSlots.remove(slot)
-                self.scheduleRetry(for: slot)
+                if self.cacheState.failLoad(slot: slot, requestGeneration: requestGeneration) {
+                    self.scheduleRetry(for: slot, generation: requestGeneration)
+                }
             }
         }
     }
 
-    private func scheduleRetry(for slot: AdSlot) {
-        guard mobileAdsStarted, ConsentInformation.shared.canRequestAds, cachedAds[slot] == nil else { return }
+    private func scheduleRetry(for slot: AdSlot, generation: Int) {
+        guard mobileAdsStarted,
+              generation == cacheState.privacyGeneration,
+              ConsentInformation.shared.canRequestAds,
+              !cacheState.hasValidAd(for: slot, now: Date(), ttl: Self.adExpirationInterval) else {
+            return
+        }
         let attempt = retryAttempts[slot] ?? 0
         let delayIndex = min(attempt, Self.retryDelaysSeconds.count - 1)
         let delaySeconds = Self.retryDelaysSeconds[delayIndex]
@@ -271,7 +426,7 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         retryTasks[slot]?.cancel()
         retryTasks[slot] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delaySeconds))
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.cacheState.privacyGeneration == generation else { return }
             self.retryTasks[slot] = nil
             self.preload(slot: slot)
         }

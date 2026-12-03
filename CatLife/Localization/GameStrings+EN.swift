@@ -183,6 +183,7 @@ extension GameStrings {
         "ad.closedEarly": "Ad closed early—daily limit unchanged",
         "ad.playFailed": "Ad unavailable—daily limit unchanged",
         "ad.unavailable": "Ad reward is currently unavailable",
+        "ad.saveFailedGuard": "Progress couldn't be saved yet—tap Retry Save before watching an ad.",
 
         "settings.title": "Settings",
         "settings.sound": "Sound & Haptics",

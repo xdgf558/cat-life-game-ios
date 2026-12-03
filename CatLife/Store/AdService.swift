@@ -9,7 +9,7 @@ protocol RewardedAdService: AnyObject {
     var onPrivacyOptionsRequirementChanged: ((Bool) -> Void)? { get set }
     func startIfNeeded()
     func isReady(slot: AdSlot) -> Bool
-    func play(slot: AdSlot) async -> AdPlayResult
+    func play(slot: AdSlot, onRewardEarned: (@MainActor () -> Void)?) async -> AdPlayResult
     func presentPrivacyOptionsForm() async -> Bool
 }
 
@@ -20,6 +20,9 @@ extension RewardedAdService {
         set {}
     }
     func startIfNeeded() {}
+    func play(slot: AdSlot) async -> AdPlayResult {
+        await play(slot: slot, onRewardEarned: nil)
+    }
     func presentPrivacyOptionsForm() async -> Bool { false }
 }
 
@@ -27,7 +30,7 @@ extension RewardedAdService {
 @MainActor
 final class DisabledRewardedAdService: RewardedAdService {
     func isReady(slot: AdSlot) -> Bool { false }
-    func play(slot: AdSlot) async -> AdPlayResult { .failed }
+    func play(slot: AdSlot, onRewardEarned: (@MainActor () -> Void)?) async -> AdPlayResult { .failed }
 }
 
 #if DEBUG
@@ -50,6 +53,7 @@ final class MockRewardedAdService: RewardedAdService {
     var privacyOptionsRequired: Bool { mockPrivacyOptionsRequired }
     var onPrivacyOptionsRequirementChanged: ((Bool) -> Void)?
     private var continuation: CheckedContinuation<AdPlayResult, Never>?
+    private var pendingRewardHandler: (@MainActor () -> Void)?
 
     init(immediateOutcome: AdPlayResult? = nil) {
         self.immediateOutcome = immediateOutcome
@@ -59,13 +63,26 @@ final class MockRewardedAdService: RewardedAdService {
         readySlots.contains(slot)
     }
 
-    func play(slot: AdSlot) async -> AdPlayResult {
+    func play(slot: AdSlot, onRewardEarned: (@MainActor () -> Void)?) async -> AdPlayResult {
         guard isReady(slot: slot) else { return .failed }
-        if let outcome = immediateOutcome { return outcome }
+        if let outcome = immediateOutcome {
+            if outcome == .ended {
+                onRewardEarned?()
+            }
+            return outcome
+        }
+        pendingRewardHandler = onRewardEarned
         onRequestPlayback?(slot)
         return await withCheckedContinuation { cont in
             continuation = cont
         }
+    }
+
+    /// Simulates Google AdMob's `userDidEarnRewardHandler` firing BEFORE full-screen ad dismissal.
+    func triggerRewardEarned() {
+        let handler = pendingRewardHandler
+        pendingRewardHandler = nil
+        handler?()
     }
 
     func presentPrivacyOptionsForm() async -> Bool {
@@ -74,6 +91,11 @@ final class MockRewardedAdService: RewardedAdService {
     }
 
     func complete(with result: AdPlayResult) {
+        if result == .ended {
+            triggerRewardEarned()
+        } else {
+            pendingRewardHandler = nil
+        }
         let cont = continuation
         continuation = nil
         cont?.resume(returning: result)

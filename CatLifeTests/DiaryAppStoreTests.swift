@@ -3290,7 +3290,11 @@ final class DiaryAppStoreTests: XCTestCase {
         let bundledAdConfig = AdMobConfiguration.resolve(infoDictionary: bundleInfo, isDebugBuild: false)
         XCTAssertTrue(bundledAdConfig.isConfigured)
         let skItems = try XCTUnwrap(bundleInfo["SKAdNetworkItems"] as? [[String: String]])
-        XCTAssertTrue(skItems.contains { $0["SKAdNetworkIdentifier"] == "cstr6suwn9.skadnetwork" })
+        let skIDs = Set(skItems.compactMap { $0["SKAdNetworkIdentifier"] })
+        XCTAssertEqual(skItems.count, 50, "Info.plist should include the full 50-entry Google AdMob SKAdNetwork list")
+        XCTAssertEqual(skIDs.count, 50, "SKAdNetworkItems must not contain duplicates")
+        XCTAssertTrue(skIDs.contains("cstr6suwn9.skadnetwork"))
+        XCTAssertTrue(skIDs.contains("3qcr597p9d.skadnetwork"))
         XCTAssertEqual(AppRelease.recent.first?.build, 74)
         XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
 
@@ -3374,9 +3378,143 @@ final class DiaryAppStoreTests: XCTestCase {
                 "Audio hint must explain pausing during optional rewarded video ads"
             )
             XCTAssertNotNil(table["settings.row.adPrivacy"])
+            XCTAssertNotNil(table["ad.saveFailedGuard"])
             XCTAssertNotNil(table["release.74.title"])
             XCTAssertNotNil(table["release.74.body"])
         }
+    }
+
+    func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+
+        // 1. P2 #1: Reward earned callback MUST persist reward to disk BEFORE full-screen ad dismissal,
+        //    so process termination prior to closing the ad never loses the earned reward; dismissal then
+        //    shows feedback once without double-granting.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskRepo = DiarySaveRepository(directory: dir)
+        let item = MergeItem(chain: .cloth, level: 3)
+        let order = CustomerOrder(id: "earn_before_close", customer: .grandma, items: [item], wage: 50)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.coins = 100
+        initial.orders.completedTotal = 4
+        initial.orders.active = [order]
+        initial.board.cells[0] = item
+        try await diskRepo.save(initial, now: noon)
+
+        let mockAd = MockRewardedAdService()
+        let store = DiaryAppStore(
+            repository: diskRepo,
+            adService: mockAd,
+            clock: { noon },
+            calendar: utcCal,
+            adsEnabled: true
+        )
+        try await bootstrapReady(store)
+        store.deliverOrder(order.id)
+        try await waitUntil { !store.isSaving && store.state.coins == 150 && store.activeAdOffer != nil }
+
+        store.watchActiveAd()
+        try await waitUntil { store.playingMockAdSlot == .wage && store.isPlayingAd && !store.isSaving }
+        store.notices.dismiss()
+
+        // Fire AdMob's reward-earned callback while the ad is STILL open on screen!
+        mockAd.triggerRewardEarned()
+        try await waitUntil { !store.isSaving && store.state.coins == 200 }
+        XCTAssertTrue(store.isPlayingAd, "Full-screen ad is still open")
+        XCTAssertNil(store.notices.toast, "Reward toast must wait until the full-screen ad dismisses")
+
+        // Simulate OS killing the app before the player ever closes the ad: disk MUST already contain the 200 coins + granted claim!
+        let crashedReload = try await diskRepo.loadOrCreate(now: noon.addingTimeInterval(5), calendar: utcCal)
+        XCTAssertEqual(crashedReload.coins, 200, "Reward must survive app termination after earn callback and before ad dismissal")
+        XCTAssertTrue(crashedReload.ads.ledger.allSatisfy { $0.status == .granted })
+
+        // Now dismiss the ad in the live store: toast appears cleanly, coins stay 200 (zero double-grant!).
+        mockAd.complete(with: .ended)
+        try await waitUntil { !store.isPlayingAd && store.playingMockAdSlot == nil }
+        XCTAssertEqual(store.state.coins, 200)
+        XCTAssertEqual(store.notices.toast, GameStrings.format("ad.rewardCoins", 50))
+
+        // 2. P2 #2 (Path A & B): Failing save prevents triggering material ad AND blocks watchActiveAd() if pending claim cannot be persisted.
+        var failInit = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        failInit.tutorialActive = false
+        failInit.energy.current = 0
+        failInit.energy.updatedAt = nowMs
+        failInit.orders.completedTotal = 4
+        failInit.orders.active = [CustomerOrder(id: "mat_guard", customer: .ajian, items: [MergeItem(chain: .cloth, level: 4)], wage: 40)]
+        let flakyRepo = FlakySaveRepository(initialState: failInit)
+        let guardAd = MockRewardedAdService()
+        let guardStore = DiaryAppStore(
+            repository: flakyRepo,
+            adService: guardAd,
+            clock: { noon },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)],
+            adsEnabled: true
+        )
+        try await bootstrapReady(guardStore)
+        guardStore.switchScreen(to: .workshop)
+
+        // Path B: Material offer shown while disk is healthy, then disk fails before watchActiveAd persists pending claim!
+        guardStore.tapGenerator(.cloth)
+        try await waitUntil { !guardStore.isSaving && guardStore.activeAdOffer != nil }
+        await flakyRepo.setFailuresRemaining(10)
+        guardStore.notices.dismiss()
+        guardStore.watchActiveAd()
+        try await waitUntil { !guardStore.isSaving && guardStore.saveError != nil }
+        XCTAssertNil(guardStore.playingMockAdSlot, "Ad must NEVER start when pending claim failed to save")
+        XCTAssertFalse(guardStore.isPlayingAd)
+        XCTAssertTrue(guardStore.state.ads.ledger.isEmpty, "Failed pre-play save must not leave an unpersisted pending claim")
+        XCTAssertTrue(guardStore.notices.toast?.contains(GameStrings.text("ad.saveFailedGuard")) == true)
+
+        // Path A: With saveError already visible, tapping 0-energy generator must NOT open an ad offer and must prompt retry save!
+        guardStore.notices.dismiss()
+        guardStore.tapGenerator(.cloth)
+        XCTAssertNil(guardStore.activeAdOffer, "Material ad offer must be suppressed while saveError is active")
+        XCTAssertEqual(guardStore.notices.toast, GameStrings.text("ad.saveFailedGuard"))
+
+        // 3. P2 #3: Privacy generation invalidates BOTH cached ads AND in-flight load completions from prior generation.
+        var cache = AdSlotCacheState<String>()
+        let gen0 = try XCTUnwrap(cache.beginLoad(for: .material))
+        XCTAssertEqual(gen0, 0)
+        XCTAssertTrue(cache.loadingSlots.contains(.material))
+
+        // User changes privacy options while gen0 load is still in flight -> bumps to gen1 and frees slot for new request!
+        cache.invalidateForPrivacyChange()
+        XCTAssertEqual(cache.privacyGeneration, 1)
+        XCTAssertFalse(cache.loadingSlots.contains(.material))
+
+        let gen1 = try XCTUnwrap(cache.beginLoad(for: .material))
+        XCTAssertEqual(gen1, 1)
+
+        // Stale gen0 request finishes first even though canRequestAds is still true -> MUST be rejected without clearing gen1 load!
+        let staleAccepted = cache.finishLoad(slot: .material, requestGeneration: gen0, ad: "stale_ad", loadedAt: noon, canRequestAds: true)
+        XCTAssertFalse(staleAccepted)
+        XCTAssertFalse(cache.hasValidAd(for: .material, now: noon, ttl: AdMobRewardedAdService.adExpirationInterval))
+        XCTAssertTrue(cache.loadingSlots.contains(.material), "Stale gen0 completion must not disturb in-flight gen1 load")
+
+        // Stale gen0 failure must also be ignored cleanly.
+        XCTAssertFalse(cache.failLoad(slot: .material, requestGeneration: gen0))
+        XCTAssertTrue(cache.loadingSlots.contains(.material))
+
+        // Fresh gen1 request finishes -> accepted and cached!
+        let freshAccepted = cache.finishLoad(slot: .material, requestGeneration: gen1, ad: "fresh_ad", loadedAt: noon, canRequestAds: true)
+        XCTAssertTrue(freshAccepted)
+        XCTAssertEqual(cache.takeValidAd(for: .material, now: noon, ttl: AdMobRewardedAdService.adExpirationInterval)?.ad, "fresh_ad")
+
+        // 4. P3 #1: Offline consent retry backoff & foreground probe rate-limit.
+        XCTAssertEqual(AdMobRewardedAdService.consentRetryDelay(forAttempt: 0), 10)
+        XCTAssertEqual(AdMobRewardedAdService.consentRetryDelay(forAttempt: 1), 30)
+        XCTAssertEqual(AdMobRewardedAdService.consentRetryDelay(forAttempt: 2), 60)
+        XCTAssertEqual(AdMobRewardedAdService.consentRetryDelay(forAttempt: 3), 120)
+        XCTAssertEqual(AdMobRewardedAdService.consentRetryDelay(forAttempt: 9), 120)
+        XCTAssertTrue(AdMobRewardedAdService.shouldRetryConsentOnProbe(lastAttemptAt: nil, now: noon))
+        XCTAssertFalse(AdMobRewardedAdService.shouldRetryConsentOnProbe(lastAttemptAt: noon, now: noon.addingTimeInterval(5)))
+        XCTAssertTrue(AdMobRewardedAdService.shouldRetryConsentOnProbe(lastAttemptAt: noon, now: noon.addingTimeInterval(10)))
     }
 
     func testGardenSeasonsMonthlyReportAndDecorateDrawerStoreFlow() async throws {
