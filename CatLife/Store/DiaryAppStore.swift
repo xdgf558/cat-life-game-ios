@@ -113,11 +113,12 @@ struct CatSpot: Equatable, Sendable {
 }
 
 struct CatWalkMotion: Equatable, Sendable {
-    static let speed: Double = 0.30
-    static let minDuration: TimeInterval = 0.65
-    static let maxDuration: TimeInterval = 1.50
+    static let speed: Double = 0.42
+    static let minDuration: TimeInterval = 0.85
+    static let maxDuration: TimeInterval = 1.65
     static let frameDuration: TimeInterval = 0.13
-    static let roomEntryDX: Double = 0.22
+    static let roomEntryLeftX: Double = -0.10
+    static let roomEntryRightX: Double = 1.10
 
     let id: UUID
     let room: RoomID
@@ -813,6 +814,17 @@ final class DiaryAppStore {
         return selectUnreservedCells(for: order.items, excluding: reservedBoardCells) != nil
     }
 
+    /// Returns the first currently deliverable order (festival, weekend, or standard) that requires `item`.
+    func deliverableOrder(usingItem item: MergeItem) -> CustomerOrder? {
+        if let fest = displayedFestivalOrder, fest.items.contains(item), canDeliverOrder(fest) {
+            return fest
+        }
+        if let weekend = displayedWeekendOrder, weekend.items.contains(item), canDeliverOrder(weekend) {
+            return weekend
+        }
+        return state.orders.active.first { $0.items.contains(item) && canDeliverOrder($0) }
+    }
+
     func orderCardStatus(for order: CustomerOrder) -> OrderCardStatus {
         if isOrderDeliveryPending(order.id) {
             return isSaving ? .saving : .retrySave
@@ -1280,20 +1292,28 @@ final class DiaryAppStore {
         scheduleSave(force: true, resetBackoff: true)
     }
 
-    func rerollOrder(_ orderID: String) {
-        guard !(isSaving && !pendingOrderDeliveries.isEmpty) else { return }
+    @discardableResult
+    func rerollOrder(_ orderID: String) -> Bool {
+        _ = refreshDayIfNeeded()
+        guard !(isSaving && !pendingOrderDeliveries.isEmpty) else {
+            notices.show(GameStrings.text("order.rerollBusy"))
+            return false
+        }
         if isOrderDeliveryPending(orderID) {
             pendingOrderDeliveries.removeAll { $0.orderID == orderID }
         }
         let out = engine.rerollOrder(orderID: orderID, now: nowMs)
-        guard out.value != nil else {
+        guard let fresh = out.value else {
             syncStateAndApply(events: out.events, save: false)
             notices.show(GameStrings.text("order.rerollUsed"))
-            return
+            audio.play(.tap, userInitiated: true)
+            return false
         }
         syncStateAndApply(events: out.events, save: true)
+        notices.show(GameStrings.format("order.rerolledNotice", GameStrings.customerName(fresh.customer)))
         audio.play(.tap, userInitiated: true)
         activeSheet = nil
+        return true
     }
 
     // MARK: - Home, Multi-Cat, Outing, Stray & Decorate Actions
@@ -3330,7 +3350,7 @@ final class DiaryAppStore {
         let from: CatSpot
         switch mode {
         case .room:
-            from = CatSpot(x: max(0.10, to.x - CatWalkMotion.roomEntryDX), y: to.y)
+            from = CatSpot(x: CatWalkMotion.roomEntryLeftX, y: to.y)
         case .enter:
             from = current
         }
@@ -3374,7 +3394,7 @@ final class DiaryAppStore {
         let from: CatSpot
         switch mode {
         case .room:
-            from = CatSpot(x: min(0.95, to.x + CatWalkMotion.roomEntryDX), y: to.y)
+            from = CatSpot(x: CatWalkMotion.roomEntryRightX, y: to.y)
         case .enter:
             from = xueqiuSpot
         }

@@ -155,17 +155,15 @@ struct HomeView: View {
                     }
 
                     // Resident cats (hidden while decorating)
+                    // Use a freshly mounted unpaused TimelineView only while a walk or interaction animation is active
+                    // so iOS never gets stuck on a paused CADisplayLink when switching rooms.
                     if !store.isDecorating {
-                        TimelineView(.animation(paused: !store.hasActiveCatAnimation || reduceMotion || store.isReduceMotionEnabled)) { context in
-                            let now = context.date
-                            ZStack {
-                                if store.isXiaojuInActiveRoom {
-                                    xiaojuActorView(in: frame, at: now)
-                                }
-                                if store.isXueqiuInActiveRoom {
-                                    xueqiuActorView(in: frame, at: now)
-                                }
+                        if store.hasActiveCatAnimation && !reduceMotion && !store.isReduceMotionEnabled {
+                            TimelineView(.animation) { context in
+                                residentCatsLayer(in: frame, at: context.date)
                             }
+                        } else {
+                            residentCatsLayer(in: frame, at: Date())
                         }
                     }
 
@@ -472,6 +470,17 @@ struct HomeView: View {
     }
 
     // MARK: - Resident Cats (Xiaoju & Xueqiu)
+
+    private func residentCatsLayer(in frame: CGRect, at date: Date) -> some View {
+        ZStack {
+            if store.isXiaojuInActiveRoom {
+                xiaojuActorView(in: frame, at: date)
+            }
+            if store.isXueqiuInActiveRoom {
+                xueqiuActorView(in: frame, at: date)
+            }
+        }
+    }
 
     private func xiaojuActorView(in frame: CGRect, at date: Date) -> some View {
         let snap = store.renderSnapshot(for: .primary, at: date, reduceMotion: reduceMotion)
@@ -1117,14 +1126,19 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        if stored.isEmpty {
-                            Text(GameStrings.text("decorate.storageEmpty"))
-                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(RoomTheme.secondary)
-                                .padding(.horizontal, 12)
-                        } else {
+                if stored.isEmpty {
+                    Text(GameStrings.text("decorate.storageEmpty"))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 62)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
                             ForEach(stored, id: \.self) { id in
                                 Button {
                                     let layer = DiaryCatalog.furnitureDef(id)?.layer ?? .floor
@@ -1150,10 +1164,10 @@ struct HomeView: View {
                                 .buttonStyle(CraftIconBadgeButtonStyle())
                             }
                         }
+                        .padding(.horizontal, 4)
                     }
-                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 62)
                 }
-                .frame(maxWidth: .infinity, minHeight: 62)
             }
         }
         .padding(.horizontal, 10)
@@ -1383,30 +1397,39 @@ struct HomeView: View {
             }
 
             // Recessed Warm Tray for Toys & Food
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    if store.state.home.toys.isEmpty && store.state.home.food.isEmpty {
-                        Text(GameStrings.text("home.trayEmpty"))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(RoomTheme.secondary)
-                            .padding(.horizontal, 8)
-                    } else {
-                        ForEach(Array(store.state.home.toys.enumerated()), id: \.offset) { idx, toy in
-                            trayTile(item: toy.item, durabilityDots: toy.usesLeft) {
-                                store.playWithToy(at: idx)
+            Group {
+                if store.state.home.toys.isEmpty && store.state.home.food.isEmpty {
+                    Text(GameStrings.text("home.trayEmpty"))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 62)
+                        .clipped()
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(Array(store.state.home.toys.enumerated()), id: \.offset) { idx, toy in
+                                trayTile(item: toy.item, durabilityDots: toy.usesLeft) {
+                                    store.playWithToy(at: idx)
+                                }
+                            }
+                            ForEach(Array(store.state.home.food.enumerated()), id: \.offset) { idx, food in
+                                trayTile(item: food, durabilityDots: nil) {
+                                    store.feedCat(at: idx)
+                                }
                             }
                         }
-                        ForEach(Array(store.state.home.food.enumerated()), id: \.offset) { idx, food in
-                            trayTile(item: food, durabilityDots: nil) {
-                                store.feedCat(at: idx)
-                            }
-                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 62)
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 3)
             }
-            .frame(maxWidth: .infinity, minHeight: 62)
             .background(RoomTheme.cream.opacity(0.65), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
 

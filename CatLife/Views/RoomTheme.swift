@@ -250,6 +250,8 @@ struct WarmButtonStyle: ButtonStyle {
 }
 
 struct SoftPaperButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(RoomTheme.ink)
@@ -259,12 +261,13 @@ struct SoftPaperButtonStyle: ButtonStyle {
             .background {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(RoomTheme.paper)
-                    .shadow(color: RoomTheme.woodDeep.opacity(0.32), radius: 0, y: configuration.isPressed ? 1 : 3)
+                    .shadow(color: RoomTheme.woodDeep.opacity(isEnabled ? 0.32 : 0.12), radius: 0, y: configuration.isPressed ? 1 : 3)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(RoomTheme.wood.opacity(0.85), lineWidth: 1.4)
             }
+            .opacity(isEnabled ? 1.0 : 0.48)
             .contentShape(Rectangle())
             .offset(y: configuration.isPressed ? 2 : 0)
             .scaleEffect(configuration.isPressed ? 0.985 : 1.0)

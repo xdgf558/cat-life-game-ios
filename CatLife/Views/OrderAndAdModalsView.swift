@@ -7,6 +7,8 @@ struct OrderDetailSheetView: View {
     @Bindable var store: DiaryAppStore
     let order: CustomerOrder
     @Environment(\.dismiss) private var dismiss
+    @State private var inlineNotice: String?
+    @State private var inlineNoticeTask: Task<Void, Never>?
 
     var body: some View {
         let status = store.orderCardStatus(for: order)
@@ -19,9 +21,8 @@ struct OrderDetailSheetView: View {
         let unlockedStories = DiaryStories.storiesUnlocked(store.state, customer: order.customer)
         let nextStoryOrders = DiaryStories.ordersToNextStory(store.state, customer: order.customer)
         let totalStories = DiaryBalance.default.stories.milestones.count
-        let canReroll = !isSpecial
-            && store.state.orders.rerollsUsedToday < DiaryBalance.default.orders.freeRerollsPerDay
-            && !(store.isSaving && !store.pendingOrderDeliveries.isEmpty)
+        let rerollsLeft = max(0, DiaryBalance.default.orders.freeRerollsPerDay - store.state.orders.rerollsUsedToday)
+        let isDeliverySaving = store.isSaving && !store.pendingOrderDeliveries.isEmpty
         let specialAccent: Color = isFestival ? Color(red: 0.706, green: 0.325, blue: 0.357) : RoomTheme.gold
 
         NavigationStack {
@@ -155,12 +156,21 @@ struct OrderDetailSheetView: View {
 
                     HStack(spacing: 12) {
                         if !isSpecial {
-                            Button(GameStrings.text("order.reroll")) {
-                                store.rerollOrder(order.id)
+                            Button(
+                                rerollsLeft > 0
+                                    ? GameStrings.format("order.rerollCount", rerollsLeft)
+                                    : GameStrings.text("order.rerollExhausted")
+                            ) {
+                                let ok = store.rerollOrder(order.id)
+                                if !ok {
+                                    showInlineNotice(store.notices.toast ?? GameStrings.text("order.rerollUsed"))
+                                }
                             }
                             .buttonStyle(SoftPaperButtonStyle())
+                            .opacity(rerollsLeft > 0 ? 1.0 : 0.55)
                             .frame(maxWidth: .infinity)
-                            .disabled(!canReroll)
+                            .disabled(isDeliverySaving)
+                            .accessibilityIdentifier("orderRerollButton")
                         }
 
                         Button(
@@ -183,6 +193,26 @@ struct OrderDetailSheetView: View {
                 .padding(16)
             }
             .background(RoomTheme.cream.ignoresSafeArea())
+            .overlay(alignment: .bottom) {
+                if let notice = inlineNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pawprint.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(RoomTheme.coral)
+                        Text(notice)
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(RoomTheme.ink)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(WarmGlassBackground(cornerRadius: 18, tintOpacity: 0.96))
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: inlineNotice)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(GameStrings.text("common.close")) { dismiss() }
@@ -192,6 +222,20 @@ struct OrderDetailSheetView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onDisappear {
+            inlineNoticeTask?.cancel()
+            inlineNoticeTask = nil
+        }
+    }
+
+    private func showInlineNotice(_ message: String) {
+        inlineNoticeTask?.cancel()
+        inlineNotice = message
+        inlineNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled else { return }
+            inlineNotice = nil
+        }
     }
 }
 

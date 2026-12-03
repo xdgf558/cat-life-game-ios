@@ -13,6 +13,8 @@ struct WorkshopView: View {
     @State private var lastTouchAt = Date()
     @State private var hintPair: (Int, Int)?
     @State private var hintPulse = false
+    @State private var suppressedLongPressOrderID: String?
+    @State private var suppressedLongPressAt: Date = .distantPast
 
     private let cols = DiaryBalance.default.board.cols
     private let rows = DiaryBalance.default.board.rows
@@ -45,6 +47,12 @@ struct WorkshopView: View {
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
                     .ignoresSafeArea()
+                    .onTapGesture {
+                        guard selectedCell != nil else { return }
+                        noteTouch()
+                        selectedCell = nil
+                        sellArmedCell = nil
+                    }
 
                 // Top Frosted HUD Bar (Energy, Pending Queue, Coins)
                 topHudBar
@@ -86,6 +94,11 @@ struct WorkshopView: View {
                 } else if hintPair != nil {
                     hintPair = nil
                 }
+            }
+        }
+        .onChange(of: store.activeSheet == nil) { _, isDismissed in
+            if isDismissed {
+                suppressedLongPressOrderID = nil
             }
         }
     }
@@ -227,6 +240,11 @@ struct WorkshopView: View {
     }
 
     private func performOrderTap(_ order: CustomerOrder, status: OrderCardStatus) {
+        if suppressedLongPressOrderID == order.id,
+           Date().timeIntervalSince(suppressedLongPressAt) < 1.2 {
+            suppressedLongPressOrderID = nil
+            return
+        }
         noteTouch()
         switch status {
         case .saving:
@@ -238,6 +256,14 @@ struct WorkshopView: View {
         case .incomplete:
             store.activeSheet = .orderDetail(order)
         }
+    }
+
+    private func triggerOrderLongPress(_ order: CustomerOrder, status: OrderCardStatus) {
+        guard status == .deliverable else { return }
+        suppressedLongPressOrderID = order.id
+        suppressedLongPressAt = Date()
+        noteTouch()
+        store.activeSheet = .orderDetail(order)
     }
 
     private func orderStatusPill(_ status: OrderCardStatus, wage: Int, readyColor: Color) -> some View {
@@ -333,6 +359,13 @@ struct WorkshopView: View {
             )
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in
+                    triggerOrderLongPress(order, status: status)
+                },
+            isEnabled: status == .deliverable
+        )
         .disabled(status == .saving)
         .accessibilityLabel(Self.orderAccessibilityLabel(for: order, status: status, isWeekend: false))
         .accessibilityHint(Self.orderAccessibilityHint(for: status))
@@ -367,6 +400,13 @@ struct WorkshopView: View {
             .shadow(color: RoomTheme.ink.opacity(0.12), radius: 3, y: 2)
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in
+                    triggerOrderLongPress(order, status: status)
+                },
+            isEnabled: status == .deliverable
+        )
         .disabled(status == .saving)
         .accessibilityLabel(Self.orderAccessibilityLabel(for: order, status: status, isWeekend: true))
         .accessibilityHint(Self.orderAccessibilityHint(for: status))
@@ -408,6 +448,13 @@ struct WorkshopView: View {
             .shadow(color: RoomTheme.ink.opacity(0.12), radius: 3, y: 2)
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in
+                    triggerOrderLongPress(order, status: status)
+                },
+            isEnabled: status == .deliverable
+        )
         .disabled(status == .saving)
         .accessibilityLabel(Self.orderAccessibilityLabel(for: order, status: status, isWeekend: false, isFestival: true))
         .accessibilityHint(Self.orderAccessibilityHint(for: status))
@@ -505,6 +552,22 @@ struct WorkshopView: View {
                     .background(RoomTheme.coral, in: Capsule())
                 }
             } else {
+                if !isTutorial, let readyOrder = store.deliverableOrder(usingItem: item) {
+                    Button(GameStrings.text("order.deliver")) {
+                        noteTouch()
+                        store.deliverOrder(readyOrder.id)
+                        selectedCell = nil
+                        sellArmedCell = nil
+                    }
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoomTheme.mint, in: Capsule())
+                    .shadow(color: RoomTheme.darkMint.opacity(0.7), radius: 0, y: 2)
+                    .accessibilityIdentifier("workshopQuickDeliverButton")
+                }
+
                 if item.isUsableAtHome {
                     Button(GameStrings.text("workshop.bringHome")) {
                         noteTouch()
@@ -693,7 +756,8 @@ struct WorkshopView: View {
                     guard store.state.board.cells[index] != nil, !store.isCellReserved(index) else { return }
                     noteTouch()
                     dragFromCell = index
-                    selectedCell = index
+                    selectedCell = nil
+                    sellArmedCell = nil
                     dragTranslation = value.translation
                     dragHoverCell = cellFrames.first(where: { $0.value.contains(value.location) })?.key
                 }
@@ -708,7 +772,7 @@ struct WorkshopView: View {
                        targetIdx != index {
                         let result = store.moveItem(from: index, to: targetIdx)
                         if result != .invalid {
-                            selectedCell = targetIdx
+                            selectedCell = nil
                             sellArmedCell = nil
                         }
                     }
@@ -728,13 +792,17 @@ struct WorkshopView: View {
             if b == nil || (a == b && a?.nextLevel != nil) {
                 let res = store.moveItem(from: selected, to: index)
                 if res != .invalid {
-                    selectedCell = index
+                    selectedCell = nil
                     sellArmedCell = nil
                     return
                 }
             }
         }
-        selectedCell = store.state.board.cells[index] != nil ? index : nil
+        if store.state.board.cells[index] != nil {
+            selectedCell = (selectedCell == index) ? nil : index
+        } else {
+            selectedCell = nil
+        }
         sellArmedCell = nil
     }
 
@@ -794,6 +862,8 @@ struct WorkshopView: View {
 
                 Button {
                     noteTouch()
+                    selectedCell = nil
+                    sellArmedCell = nil
                     store.tapGenerator(chain)
                 } label: {
                     shelfSlot(

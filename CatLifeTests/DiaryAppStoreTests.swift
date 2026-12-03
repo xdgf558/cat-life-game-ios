@@ -92,13 +92,13 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
-    func testAppReleaseIncludesBuild74AndPreservesHistoricalBuilds() {
+    func testAppReleaseIncludesBuild75AndPreservesHistoricalBuilds() {
         XCTAssertEqual(AppVersion.current.version, "1.1.0")
-        XCTAssertEqual(AppVersion.current.buildNumber, 74)
-        XCTAssertEqual(AppRelease.recent.map(\.build), [74, 73])
+        XCTAssertEqual(AppVersion.current.buildNumber, 75)
+        XCTAssertEqual(AppRelease.recent.map(\.build), [75, 73])
         XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
         let allBuilds = Set(AppRelease.history.map(\.build))
-        XCTAssertTrue(allBuilds.isSuperset(of: [74, 73, 72, 71, 70, 69]))
+        XCTAssertTrue(allBuilds.isSuperset(of: [75, 74, 73, 72, 71, 70, 69]))
     }
 
     func testRelaunchAtTutorialFinishRequeuesTutorialPhotoModal() async throws {
@@ -3284,10 +3284,10 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertFalse(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(49 * 60)))
         XCTAssertTrue(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(50 * 60)))
 
-        // 3. Bundle Info.plist ships valid production AdMob IDs, Google SKAdNetwork IDs, 1.1.0 (74), and trilingual ATT description.
+        // 3. Bundle Info.plist ships valid production AdMob IDs, Google SKAdNetwork IDs, 1.1.0 (75), and trilingual ATT description.
         let bundleInfo = try XCTUnwrap(Bundle.main.infoDictionary)
         XCTAssertEqual(bundleInfo["CFBundleShortVersionString"] as? String, "1.1.0")
-        XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "74")
+        XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "75")
         XCTAssertTrue(
             AdMobRewardedAdService.hasTrackingUsageDescription(in: bundleInfo),
             "Info.plist must include a non-empty NSUserTrackingUsageDescription for ATT"
@@ -3342,7 +3342,7 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(skIDs.count, 50, "SKAdNetworkItems must not contain duplicates")
         XCTAssertTrue(skIDs.contains("cstr6suwn9.skadnetwork"))
         XCTAssertTrue(skIDs.contains("3qcr597p9d.skadnetwork"))
-        XCTAssertEqual(AppRelease.recent.first?.build, 74)
+        XCTAssertEqual(AppRelease.recent.first?.build, 75)
         XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
 
         // 4. Disabled ad mode still cleanly suppresses both material & wage offers.
@@ -3426,9 +3426,82 @@ final class DiaryAppStoreTests: XCTestCase {
             )
             XCTAssertNotNil(table["settings.row.adPrivacy"])
             XCTAssertNotNil(table["ad.saveFailedGuard"])
-            XCTAssertNotNil(table["release.74.title"])
-            XCTAssertNotNil(table["release.74.body"])
+            XCTAssertNotNil(table["order.rerollCount"])
+            XCTAssertNotNil(table["order.rerollExhausted"])
+            XCTAssertNotNil(table["order.rerolledNotice"])
+            XCTAssertNotNil(table["order.rerollBusy"])
+            XCTAssertNotNil(table["release.75.title"])
+            XCTAssertNotNil(table["release.75.body"])
         }
+    }
+
+    func testOrderRerollFeedbackQuickDeliverAndOffscreenRoomWalk() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var noonComps = DateComponents(year: 2026, month: 12, day: 3, hour: 12)
+        noonComps.calendar = utcCal
+        noonComps.timeZone = utcCal.timeZone
+        let noon = try XCTUnwrap(noonComps.date)
+        let nowMs = DayClock.epochMs(noon)
+        let clock = MutableTestClock(noon)
+
+        let cloth3 = MergeItem(chain: .cloth, level: 3)
+        let food4 = MergeItem(chain: .food, level: 4)
+        let readyOrder = CustomerOrder(id: "o_ready", customer: .ajian, items: [cloth3], wage: 30)
+        let incompleteOrder = CustomerOrder(id: "o_need", customer: .petshop, items: [food4], wage: 55)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 5
+        initial.primaryCat.satiety = 90
+        initial.orders.active = [readyOrder, incompleteOrder]
+        initial.board.cells[0] = cloth3
+        for photo in DiaryCatalog.catPhotos(for: .primary) {
+            if case .daily = photo.trigger {
+                initial.addPhoto(photo.id, now: nowMs)
+            }
+        }
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+
+        // 1. Bug #3: Switching to Bedroom starts Xiaoju walking cleanly in from off-screen left edge (< 0).
+        store.selectRoom(.bedroom)
+        let walk = try XCTUnwrap(store.xiaojuWalk)
+        XCTAssertEqual(walk.room, .bedroom)
+        XCTAssertLessThan(walk.from.x, 0, "Room switch walk must enter visibly from off-screen left edge")
+        XCTAssertGreaterThan(walk.to.x, 0.25)
+        XCTAssertFalse(walk.facingLeft)
+        XCTAssertGreaterThanOrEqual(walk.duration, CatWalkMotion.minDuration)
+        XCTAssertTrue(store.hasActiveCatAnimation)
+
+        // 2. Bug #2: Quick-deliver lookup finds the deliverable order matching the selected board item.
+        XCTAssertEqual(store.deliverableOrder(usingItem: cloth3)?.id, "o_ready")
+        XCTAssertNil(store.deliverableOrder(usingItem: food4))
+
+        // 3. Bug #1: Free reroll returns true + notice on first use, returns false + exhausted notice on second use,
+        //    and refreshes cleanly across midnight via refreshDayIfNeeded().
+        store.activeSheet = .orderDetail(incompleteOrder)
+        XCTAssertTrue(store.rerollOrder(incompleteOrder.id))
+        XCTAssertNil(store.activeSheet)
+        XCTAssertEqual(store.state.orders.rerollsUsedToday, 1)
+        XCTAssertNotNil(store.notices.toast)
+
+        let secondOrder = try XCTUnwrap(store.state.orders.active.last)
+        store.notices.dismiss()
+        XCTAssertFalse(store.rerollOrder(secondOrder.id))
+        XCTAssertEqual(store.notices.toast, GameStrings.text("order.rerollUsed"))
+
+        // Advance past midnight -> reroll resets automatically without requiring another action first.
+        clock.now = noon.addingTimeInterval(24 * 60 * 60)
+        store.notices.dismiss()
+        XCTAssertTrue(store.rerollOrder(secondOrder.id))
+        XCTAssertEqual(store.state.orders.rerollsUsedToday, 1)
     }
 
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
