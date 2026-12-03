@@ -467,6 +467,7 @@ final class DiaryAppStore {
     @ObservationIgnored private var retryableFailedAdOffer: AdOffer?
     @ObservationIgnored private var pendingSeenDayMilestones: (createdAt: Int64, milestone: MilestoneID, seen: [MilestoneID])?
     @ObservationIgnored private var pendingFestivalCard: FestivalID?
+    @ObservationIgnored private var pendingCatRenameNotice: (catID: CatID, customName: String?, generation: Int)?
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
     @ObservationIgnored private var stateGeneration = 0
     @ObservationIgnored private var skinSelectionRevision = 0
@@ -2062,15 +2063,25 @@ final class DiaryAppStore {
         let out = engine.renameCat(catID, to: rawName, now: nowMs)
         guard out.value else { return false }
         if out.didMutate {
-            syncStateAndApply(events: out.events, save: true)
-            audio.play(.tap, userInitiated: true)
-            if let custom = state.cats[catID]?.customName {
-                notices.show(GameStrings.format("catRename.savedNotice", custom))
-            } else {
-                notices.show(GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(catID)))
+            pendingCatRenameNotice = (catID, engine.state.cats[catID]?.customName, stateGeneration)
+            syncStateAndApply(events: out.events, save: false)
+            scheduleSave(force: true, resetBackoff: true)
+        } else if saveError != nil {
+            if pendingCatRenameNotice == nil {
+                pendingCatRenameNotice = (catID, state.cats[catID]?.customName, stateGeneration)
             }
+            scheduleSave(force: true, resetBackoff: true)
         }
         return true
+    }
+
+    @discardableResult
+    func saveCatRename(_ catID: CatID, to rawName: String?) async -> Bool {
+        guard renameCat(catID, to: rawName) else { return false }
+        while let task = saveTask {
+            await task.value
+        }
+        return saveError == nil
     }
 
     func resetProgress() {
@@ -2095,6 +2106,7 @@ final class DiaryAppStore {
         pendingSeenDayMilestones = nil
         milestoneModal = nil
         pendingFestivalCard = nil
+        pendingCatRenameNotice = nil
         festivalCardModal = nil
         activeAdOffer = nil
         offlineNoteID = nil
@@ -2662,6 +2674,18 @@ final class DiaryAppStore {
                     }
                     self.saveRetry.succeeded()
                     self.saveError = nil
+                    if let pending = self.pendingCatRenameNotice,
+                       pending.generation == generation,
+                       !self.saveNeedsWrite,
+                       self.state.cats[pending.catID]?.customName == pending.customName {
+                        self.pendingCatRenameNotice = nil
+                        self.audio.play(.tap, userInitiated: true)
+                        if let custom = pending.customName {
+                            self.notices.show(GameStrings.format("catRename.savedNotice", custom))
+                        } else {
+                            self.notices.show(GameStrings.format("catRename.resetNotice", GameStrings.defaultCatName(pending.catID)))
+                        }
+                    }
                 } catch {
                     self.saveNeedsWrite = false
                     let hadAutomaticAttemptLeft = self.saveRetry.failures < SaveRetryState.maximumAutomaticAttempts

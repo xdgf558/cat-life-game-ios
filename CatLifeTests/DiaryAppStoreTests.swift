@@ -3592,6 +3592,60 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(reloadedStore.displayName(for: .xiaoju), "小橘")
     }
 
+    func testCustomCatNamePercentSpecifiersStayLiteralAndSaveFailureDoesNotShowSuccessNotice() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(baseDate)
+        let clock = MutableTestClock(baseDate)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs)
+
+        let flakyRepo = FlakySaveRepository(initialState: initial)
+        let store = DiaryAppStore(
+            repository: flakyRepo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal,
+            saveRetryDelays: [.seconds(60)]
+        )
+        try await bootstrapReady(store)
+        defer {
+            GameLocalization.shared.customCatNames = [:]
+            GameLocalization.shared.language = .simplifiedChinese
+        }
+
+        // P2: When disk persistence fails, saveCatRename returns false and MUST NOT emit a success notice.
+        await flakyRepo.setFailuresRemaining(1)
+        store.notices.dismiss()
+        let firstAttempt = await store.saveCatRename(.xiaoju, to: "100%@%d%s")
+        XCTAssertFalse(firstAttempt)
+        XCTAssertNotNil(store.saveError)
+        XCTAssertNil(store.notices.toast, "Failed disk save must not display a rename success toast")
+
+        // Retrying once disk is healthy succeeds and emits the persisted success toast.
+        let retryAttempt = await store.saveCatRename(.xiaoju, to: "100%@%d%s")
+        XCTAssertTrue(retryAttempt)
+        XCTAssertNil(store.saveError)
+        XCTAssertEqual(store.notices.toast, GameStrings.format("catRename.savedNotice", "100%@%d%s"))
+
+        // P1: Percent format specifiers inside custom names must NEVER be interpreted by String(format:),
+        //     and `%@` arguments (such as defaultCatName) must not be rewritten.
+        let secondSaved = await store.saveCatRename(.xueqiu, to: "50%雪球")
+        XCTAssertTrue(secondSaved)
+        XCTAssertEqual(GameStrings.text("diary.title"), "100%@%d%s的日记")
+        XCTAssertEqual(GameStrings.format("diary.daysTogether", 7), "和100%@%d%s在一起的第 7 天")
+        XCTAssertEqual(GameStrings.format("shop.boughtNotice", "猫爬架"), "买下了猫爬架，100%@%d%s立刻去试用了！")
+        XCTAssertEqual(GameStrings.format("catRename.defaultLabel", GameStrings.defaultCatName(.xiaoju)), "默认名字：小橘")
+        XCTAssertEqual(
+            GameStrings.format("festival.card.christmas.duo", 12),
+            "和你在一起的第 12 天。家里从100%@%d%s一只猫，变成了100%@%d%s和50%雪球一起等你回家。谢谢你给了我们这么暖的家。"
+        )
+    }
+
     func testAdRewardPersistsImmediatelyBeforeDismissalAndPrePlaySaveGuardsFailures() async throws {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))

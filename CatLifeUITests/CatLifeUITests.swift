@@ -34,7 +34,11 @@ final class CatLifeUITests: XCTestCase {
             diaryButton.tap()
             sleep(1)
             attachScreenshot(named: "02-Diary")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            let diaryDone = app.buttons["diaryDoneButton"]
+            XCTAssertTrue(diaryDone.waitForExistence(timeout: 3), "Diary sheet must expose a stable Done button identifier")
+            diaryDone.tap()
+            XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8), "Closing Diary must not open the cat rename sheet")
+            XCTAssertTrue(catButton.waitForExistence(timeout: 5), "Closing Diary must return to Home")
         }
 
         let shopButton = app.buttons["homeShopButton"]
@@ -108,6 +112,17 @@ final class CatLifeUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
         XCTAssertTrue(xueqiu.waitForExistence(timeout: 3))
+
+        // Post-tutorial Diary sheet: tapping Done must close Diary back to Home rather than opening Cat Rename.
+        let diaryButton = app.buttons["homeDiaryButton"]
+        XCTAssertTrue(diaryButton.waitForExistence(timeout: 3))
+        diaryButton.tap()
+        let diaryDone = app.buttons["diaryDoneButton"]
+        XCTAssertTrue(diaryDone.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["diaryRenameCatButton"].exists)
+        diaryDone.tap()
+        XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8))
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
     }
 
     @MainActor

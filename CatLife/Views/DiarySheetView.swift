@@ -107,6 +107,7 @@ struct DiarySheetView: View {
                     Button(GameStrings.text("common.done")) { dismiss() }
                         .fontWeight(.bold)
                         .foregroundStyle(RoomTheme.coralDeep)
+                        .accessibilityIdentifier("diaryDoneButton")
                 }
             }
             .sheet(isPresented: $showingRenameSheet) {

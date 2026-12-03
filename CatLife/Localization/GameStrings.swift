@@ -40,14 +40,17 @@ enum GameStrings {
         xiaoju: String?,
         xueqiu: String?,
         defaultXiaoju: String,
-        defaultXueqiu: String
+        defaultXueqiu: String,
+        escapeFormatSpecifiers: Bool = false
     ) -> String {
         var pairs: [(needle: String, replacement: String)] = []
         if let xiaoju, !xiaoju.isEmpty, xiaoju != defaultXiaoju, !defaultXiaoju.isEmpty {
-            pairs.append((defaultXiaoju, xiaoju))
+            let safe = escapeFormatSpecifiers ? xiaoju.replacingOccurrences(of: "%", with: "%%") : xiaoju
+            pairs.append((defaultXiaoju, safe))
         }
         if let xueqiu, !xueqiu.isEmpty, xueqiu != defaultXueqiu, !defaultXueqiu.isEmpty {
-            pairs.append((defaultXueqiu, xueqiu))
+            let safe = escapeFormatSpecifiers ? xueqiu.replacingOccurrences(of: "%", with: "%%") : xueqiu
+            pairs.append((defaultXueqiu, safe))
         }
         guard !pairs.isEmpty else { return text }
 
@@ -81,7 +84,7 @@ enum GameStrings {
         return result
     }
 
-    static func text(_ key: String) -> String {
+    private static func personalizedText(_ key: String, escapeFormatSpecifiers: Bool) -> String {
         let raw = rawText(key)
         guard shouldPersonalizeCatNames(for: key), !GameLocalization.shared.customCatNames.isEmpty else {
             return raw
@@ -91,13 +94,18 @@ enum GameStrings {
             xiaoju: GameLocalization.shared.customCatNames[.xiaoju],
             xueqiu: GameLocalization.shared.customCatNames[.xueqiu],
             defaultXiaoju: defaultCatName(.xiaoju),
-            defaultXueqiu: defaultCatName(.xueqiu)
+            defaultXueqiu: defaultCatName(.xueqiu),
+            escapeFormatSpecifiers: escapeFormatSpecifiers
         )
+    }
+
+    static func text(_ key: String) -> String {
+        personalizedText(key, escapeFormatSpecifiers: false)
     }
 
     static func format(_ key: String, _ values: CVarArg...) -> String {
         String(
-            format: text(key),
+            format: personalizedText(key, escapeFormatSpecifiers: true),
             locale: Locale(identifier: GameLocalization.shared.language.rawValue),
             arguments: values
         )

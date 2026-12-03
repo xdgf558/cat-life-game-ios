@@ -484,6 +484,7 @@ struct CatNamesEditorContent: View {
 
     @State private var selectedCat: CatID
     @State private var draftName: String = ""
+    @State private var isSavingName = false
     @State private var inlineNotice: String?
     @State private var inlineNoticeTask: Task<Void, Never>?
 
@@ -510,12 +511,26 @@ struct CatNamesEditorContent: View {
         DiaryCatState.normalizeCustomName(draftName)
     }
 
-    private var trimmedLength: Int {
-        draftName.trimmingCharacters(in: .whitespacesAndNewlines).count
+    private var sanitizedLength: Int {
+        DiaryCatState.sanitizedNameLength(draftName)
+    }
+
+    private var needsSaveRetry: Bool {
+        store.saveError != nil && normalizedDraft == currentCustomName
     }
 
     private var canSave: Bool {
-        normalizedDraft != currentCustomName
+        !isSavingName && (normalizedDraft != currentCustomName || store.saveError != nil)
+    }
+
+    private var saveButtonTitle: String {
+        if isSavingName {
+            return GameStrings.text("common.saving")
+        }
+        if needsSaveRetry {
+            return GameStrings.text("save.retry")
+        }
+        return GameStrings.text("catRename.save")
     }
 
     private var avatarAssetName: String {
@@ -585,11 +600,11 @@ struct CatNamesEditorContent: View {
                                 .foregroundStyle(RoomTheme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 8)
-                            Text(GameStrings.format("catRename.charCount", trimmedLength, DiaryCatState.maxCustomNameLength))
+                            Text(GameStrings.format("catRename.charCount", sanitizedLength, DiaryCatState.maxCustomNameLength))
                                 .font(.system(size: 11.5, weight: .heavy, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(
-                                    trimmedLength > DiaryCatState.maxCustomNameLength ? RoomTheme.coralDeep : RoomTheme.secondary
+                                    sanitizedLength > DiaryCatState.maxCustomNameLength ? RoomTheme.coralDeep : RoomTheme.secondary
                                 )
                         }
                     }
@@ -600,10 +615,10 @@ struct CatNamesEditorContent: View {
                         }
                         .buttonStyle(SoftPaperButtonStyle())
                         .frame(maxWidth: .infinity)
-                        .disabled(currentCustomName == nil && draftName.isEmpty)
+                        .disabled(isSavingName || (currentCustomName == nil && draftName.isEmpty && store.saveError == nil))
                         .accessibilityIdentifier("catRenameResetButton")
 
-                        Button(GameStrings.text("catRename.save")) {
+                        Button(saveButtonTitle) {
                             saveCurrentDraft()
                         }
                         .buttonStyle(WarmButtonStyle())
@@ -686,26 +701,53 @@ struct CatNamesEditorContent: View {
                 .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.6), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .disabled(isSavingName)
         .accessibilityIdentifier("catRenameTab_\(id.rawValue)")
     }
 
     private func saveCurrentDraft() {
-        guard store.renameCat(selectedCat, to: draftName) else { return }
-        draftName = store.state.cats[selectedCat]?.customName ?? ""
-        if dismissOnSave {
-            onDismiss?()
-        } else if let toast = store.notices.toast {
-            showInlineNotice(toast)
+        guard !isSavingName else { return }
+        let targetCat = selectedCat
+        let submitted = draftName
+        isSavingName = true
+        Task {
+            let saved = await store.saveCatRename(targetCat, to: submitted)
+            isSavingName = false
+            if selectedCat == targetCat {
+                draftName = store.state.cats[targetCat]?.customName ?? ""
+            }
+            if saved {
+                if dismissOnSave {
+                    onDismiss?()
+                } else if let toast = store.notices.toast {
+                    showInlineNotice(toast)
+                }
+            } else {
+                showInlineNotice(store.saveError ?? GameStrings.text("save.writeFailed"))
+            }
         }
     }
 
     private func resetCurrentCat() {
+        guard !isSavingName else { return }
+        let targetCat = selectedCat
         draftName = ""
-        guard store.renameCat(selectedCat, to: nil) else { return }
-        if dismissOnSave {
-            onDismiss?()
-        } else if let toast = store.notices.toast {
-            showInlineNotice(toast)
+        isSavingName = true
+        Task {
+            let saved = await store.saveCatRename(targetCat, to: nil)
+            isSavingName = false
+            if selectedCat == targetCat {
+                draftName = store.state.cats[targetCat]?.customName ?? ""
+            }
+            if saved {
+                if dismissOnSave {
+                    onDismiss?()
+                } else if let toast = store.notices.toast {
+                    showInlineNotice(toast)
+                }
+            } else {
+                showInlineNotice(store.saveError ?? GameStrings.text("save.writeFailed"))
+            }
         }
     }
 
