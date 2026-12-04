@@ -73,7 +73,8 @@ extension GameStrings {
         "home.shop": "Shop",
         "home.satiety": "Fullness",
         "home.mood": "Mood",
-        "home.trayEmpty": "Craft Lv.3–5 toys or meals in the Workshop to bring home",
+        "home.trayEmpty": "Craft a cozy toy or warm meal in the Workshop",
+        "home.trayEmptyTutorial": "Tap here to craft a little toy in the Workshop",
         "home.toyUsesFormat": "%d left",
         "home.toyWornOut": "The toy wore out—craft a fresh one next time!",
         "home.hungryRefusePlay": "Marmalade is hungry—feed a meal first!",
@@ -156,6 +157,7 @@ extension GameStrings {
         "unlock.customer": "New Customer: %@",
 
         "tutorial.meet": "Welcome home! Tap Marmalade to say hello",
+        "tutorial.goHome": "Tap Home on the bottom right to check on Marmalade first",
         "tutorial.goWorkshop": "Tap Workshop below to craft a Cloth Ball for Marmalade",
         "tutorial.gather": "Tap Toy Box 4 times to gather Cloth Strips (free in tutorial)",
         "tutorial.merge": "Drag matching strips together to craft a Cloth Ball",
@@ -975,5 +977,12 @@ extension GameStrings {
         "share.photoTitleDuo": "%@ & %@: %@",
         "share.photoTitleAlbum": "%@'s Treasure Album: %@ (%@)",
         "share.photoTitleFestival": "%@'s Diary: %@ (%@)",
+
+        // MARK: - v1.2.0 M2.5 UI/UX & Accessibility
+        "workshop.cellEmpty": "Row %d, column %d, empty",
+        "workshop.cellOccupied": "Row %d, column %d, %@, level %d",
+        "workshop.cellTargetTag": "Needed for order",
+        "workshop.cellSelectedTag": "Selected",
+        "workshop.cellMergeHint": "Double-tap to select or merge, or drag to move",
     ]
 }

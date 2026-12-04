@@ -227,9 +227,12 @@ struct HomeView: View {
                         floatingBottomDock
                     }
                 }
+                .frame(maxWidth: min(geo.size.width, max(430, frame.width + 28)))
                 .padding(.horizontal, 14)
                 .padding(.top, 6)
                 .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .onChange(of: store.activeRoom) { _, _ in
@@ -369,20 +372,20 @@ struct HomeView: View {
 
     private func decorateSelectionTools(for placed: PlacedFurniture, in frame: CGRect) -> some View {
         let size = furnitureSize(placed.id, frameWidth: frame.width)
-        let px = min(frame.maxX - 88, max(frame.minX + 88, frame.minX + frame.width * placed.x))
+        let px = min(frame.maxX - 96, max(frame.minX + 96, frame.minX + frame.width * placed.x))
         let py = max(frame.minY + 128, frame.minY + frame.height * placed.bottom - size * 0.96)
         return HStack(spacing: 8) {
             Button {
                 store.toggleFurnitureFlip(placed.id)
             } label: {
                 Label(GameStrings.text("decorate.flip"), systemImage: "arrow.left.and.right")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.controlFont)
                     .foregroundStyle(RoomTheme.ink)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 13)
+                    .frame(minHeight: 44)
                     .background(RoomTheme.paper, in: Capsule())
                     .overlay(Capsule().stroke(RoomTheme.wood, lineWidth: 1.2))
-                    .shadow(color: RoomTheme.ink.opacity(0.16), radius: 5, y: 2)
+                    .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
             }
             .buttonStyle(.plain)
 
@@ -391,12 +394,12 @@ struct HomeView: View {
                 selectedFurnitureID = nil
             } label: {
                 Label(GameStrings.text("decorate.store"), systemImage: "archivebox.fill")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.controlFont)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 13)
+                    .frame(minHeight: 44)
                     .background(RoomTheme.coral, in: Capsule())
-                    .shadow(color: RoomTheme.coralDeep.opacity(0.5), radius: 4, y: 2)
+                    .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 5, y: 2)
             }
             .buttonStyle(.plain)
         }
@@ -448,7 +451,7 @@ struct HomeView: View {
                         .background(WarmGlassBackground(cornerRadius: 14, tintOpacity: 0.94))
                 }
                 Text(GameStrings.format("stray.trustBadge", trust, DiaryBalance.default.adoption.trustToAdopt))
-                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
@@ -706,125 +709,202 @@ struct HomeView: View {
 
     // MARK: - Top Chrome & Outing Banners
 
-    private var topChrome: some View {
-        let cat = activeCatState
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 7) {
+    private func catStatusCard(
+        cat: DiaryCatState,
+        isXueqiuSelected: Bool,
+        portraitAsset: String,
+        requireNaturalWidth: Bool
+    ) -> some View {
+        let xp = DiaryProgression.xpProgress(for: cat)
+        return HStack(spacing: 0) {
+            Button {
+                if Date() < suppressCatPillSwitchUntil {
+                    suppressCatPillSwitchUntil = .distantPast
+                    return
+                }
+                if store.hasXueqiu {
+                    store.selectCat(isXueqiuSelected ? .primary : .xueqiu)
+                } else if !isTutorial {
+                    store.activeSheet = .renameCat(.primary)
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    ZStack {
+                        Circle()
+                            .fill(isXueqiuSelected ? RoomTheme.paleMint : RoomTheme.paleCoral)
+                            .frame(width: 34, height: 34)
+                            .overlay(Circle().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
+                        Image(portraitAsset)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 28, height: 28)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 4) {
+                            Text(GameStrings.catName(cat.id))
+                                .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline))
+                                .foregroundStyle(RoomTheme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(requireNaturalWidth ? 1.0 : 0.78)
+                                .fixedSize(horizontal: requireNaturalWidth, vertical: false)
+                            if store.hasXueqiu {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RoomTheme.secondary)
+                            } else if !isTutorial {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RoomTheme.secondary)
+                            }
+                        }
+
+                        HStack(spacing: 5) {
+                            Text(GameStrings.format("common.lvFormat", cat.level))
+                                .font(RoomTheme.badgeFont)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(isXueqiuSelected ? RoomTheme.mint : RoomTheme.coral, in: Capsule())
+
+                            compactGauge(
+                                symbol: "fork.knife",
+                                value: clampedGaugeValue(cat.satiety),
+                                tint: cat.satiety < 25 ? RoomTheme.coralDeep : RoomTheme.darkMint
+                            )
+                            compactGauge(
+                                symbol: "sun.max.fill",
+                                value: clampedGaugeValue(cat.mood),
+                                tint: RoomTheme.gold
+                            )
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        GeometryReader { bar in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(RoomTheme.track)
+                                Capsule()
+                                    .fill(LinearGradient(colors: [RoomTheme.coral, RoomTheme.gold], startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: bar.size.width * min(1, CGFloat(xp.current) / CGFloat(max(1, xp.target))))
+                            }
+                        }
+                        .frame(width: 96, height: 3.5)
+                    }
+                }
+                .padding(.leading, 9)
+                .padding(.trailing, store.hasXueqiu && !isTutorial ? 7 : 10)
+                .padding(.vertical, 6)
+                .frame(minHeight: 46)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45)
+                    .onEnded { _ in
+                        guard !isTutorial else { return }
+                        suppressCatPillSwitchUntil = Date().addingTimeInterval(1.2)
+                        store.activeSheet = .renameCat(store.effectiveSelectedCatID)
+                    },
+                isEnabled: !isTutorial && store.hasXueqiu
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(
+                isTutorial
+                    ? ""
+                    : (store.hasXueqiu ? GameStrings.text("catRename.switchOrRenameHint") : GameStrings.text("catRename.tapHint"))
+            )
+            .accessibilityIdentifier("homeCatStatusPill")
+
+            if store.hasXueqiu && !isTutorial {
+                Rectangle()
+                    .fill(RoomTheme.wood.opacity(0.55))
+                    .frame(width: 1, height: 28)
+
                 Button {
-                    if Date() < suppressCatPillSwitchUntil {
-                        suppressCatPillSwitchUntil = .distantPast
-                        return
-                    }
-                    if store.hasXueqiu {
-                        store.selectCat(store.effectiveSelectedCatID == .primary ? .xueqiu : .primary)
-                    } else if !isTutorial {
-                        store.activeSheet = .renameCat(.primary)
-                    }
+                    store.activeSheet = .renameCat(store.effectiveSelectedCatID)
                 } label: {
-                    HStack(spacing: 9) {
-                        ZStack {
-                            Circle()
-                                .fill(store.effectiveSelectedCatID == .xueqiu ? RoomTheme.paleMint : RoomTheme.paleCoral)
-                                .frame(width: 34, height: 34)
-                            AssetOrSymbol(asset: "ui_heart", symbol: "heart.fill", size: 22, tint: RoomTheme.coral)
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 5) {
-                                Text(GameStrings.catName(cat.id))
-                                    .font(.system(size: 14.5, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(RoomTheme.ink)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                    .frame(maxWidth: 112, alignment: .leading)
-                                Text(GameStrings.format("common.lvFormat", cat.level))
-                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                    .padding(.horizontal, 6.5)
-                                    .padding(.vertical, 1.5)
-                                    .background(store.effectiveSelectedCatID == .xueqiu ? RoomTheme.mint : RoomTheme.coral, in: Capsule())
-                                if store.hasXueqiu {
-                                    Image(systemName: "arrow.left.arrow.right")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundStyle(RoomTheme.secondary)
-                                } else if !isTutorial {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundStyle(RoomTheme.secondary)
-                                }
-                            }
-                            let xp = DiaryProgression.xpProgress(for: cat)
-                            HStack(spacing: 7) {
-                                GeometryReader { bar in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(RoomTheme.track)
-                                        Capsule()
-                                            .fill(LinearGradient(colors: [RoomTheme.coral, RoomTheme.gold], startPoint: .leading, endPoint: .trailing))
-                                            .frame(width: bar.size.width * min(1, CGFloat(xp.current) / CGFloat(max(1, xp.target))))
-                                    }
-                                }
-                                .frame(width: 44, height: 6)
-
-                                compactGauge(symbol: "fork.knife", value: clampedGaugeValue(cat.satiety), tint: cat.satiety < 25 ? RoomTheme.coral : RoomTheme.mint)
-                                compactGauge(symbol: "sun.max.fill", value: clampedGaugeValue(cat.mood), tint: RoomTheme.gold)
-                            }
-                            .fixedSize()
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(WarmGlassBackground(cornerRadius: 22, tintOpacity: 0.84))
+                    Image(systemName: "pencil.line")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                        .frame(width: 44, height: 46)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.45)
-                        .onEnded { _ in
-                            guard !isTutorial else { return }
-                            suppressCatPillSwitchUntil = Date().addingTimeInterval(1.2)
-                            store.activeSheet = .renameCat(store.effectiveSelectedCatID)
-                        },
-                    isEnabled: !isTutorial && store.hasXueqiu
-                )
-                .layoutPriority(1)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint(
-                    isTutorial
-                        ? ""
-                        : (store.hasXueqiu ? GameStrings.text("catRename.switchOrRenameHint") : GameStrings.text("catRename.tapHint"))
-                )
-                .accessibilityIdentifier("homeCatStatusPill")
+                .accessibilityLabel(GameStrings.text("catRename.title"))
+                .accessibilityIdentifier("homeRenameCatButton")
+            }
+        }
+        .background(WarmGlassBackground(cornerRadius: 23))
+    }
 
-                Spacer(minLength: 2)
+    private var coinsHudCapsule: some View {
+        HStack(spacing: 4) {
+            AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 17, tint: RoomTheme.gold)
+            Text("\(store.state.coins)")
+                .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote))
+                .monospacedDigit()
+                .foregroundStyle(RoomTheme.ink)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 44)
+        .background(WarmGlassBackground(cornerRadius: 22))
+    }
 
-                // Coins Capsule
-                HStack(spacing: 4) {
-                    AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 17, tint: RoomTheme.gold)
-                    Text("\(store.state.coins)")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(RoomTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                .padding(.horizontal, 9)
-                .frame(height: 40)
-                .background(WarmGlassBackground(cornerRadius: 20, tintOpacity: 0.84))
+    private var homeSettingsHudButton: some View {
+        Button {
+            store.activeSheet = .settings
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(RoomTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(WarmGlassBackground(cornerRadius: 22))
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityLabel(GameStrings.text("settings.title"))
+        .accessibilityIdentifier("homeSettingsButton")
+    }
 
-                if !isTutorial {
-                    Button {
-                        store.activeSheet = .settings
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(RoomTheme.ink)
-                            .frame(width: 40, height: 40)
-                            .background(WarmGlassBackground(cornerRadius: 20, tintOpacity: 0.84))
+    private var topChrome: some View {
+        let cat = activeCatState
+        let isXueqiuSelected = store.effectiveSelectedCatID == .xueqiu
+        let portraitAsset = isXueqiuSelected
+            ? CatHomePose.idle.assetName(cat: .xueqiu)
+            : CatHomePose.idle.assetName(stage: primaryStage, cat: .primary)
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 6) {
+                    catStatusCard(
+                        cat: cat,
+                        isXueqiuSelected: isXueqiuSelected,
+                        portraitAsset: portraitAsset,
+                        requireNaturalWidth: true
+                    )
+                    Spacer(minLength: 4)
+                    coinsHudCapsule
+                    if !isTutorial {
+                        homeSettingsHudButton
                     }
-                    .buttonStyle(CraftIconBadgeButtonStyle())
-                    .accessibilityLabel(GameStrings.text("settings.title"))
-                    .accessibilityIdentifier("homeSettingsButton")
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        catStatusCard(
+                            cat: cat,
+                            isXueqiuSelected: isXueqiuSelected,
+                            portraitAsset: portraitAsset,
+                            requireNaturalWidth: false
+                        )
+                        Spacer(minLength: 6)
+                        if !isTutorial {
+                            homeSettingsHudButton
+                        }
+                    }
+                    coinsHudCapsule
                 }
             }
 
@@ -838,27 +918,28 @@ struct HomeView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: wish.completed ? "checkmark.seal.fill" : "sparkle")
                                     .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(wish.completed ? RoomTheme.mint : RoomTheme.coral)
+                                    .foregroundStyle(wish.completed ? RoomTheme.darkMint : RoomTheme.coralDeep)
                                 Text("\(GameStrings.text("wish.title")) · \(GameStrings.wishLabel(wish.goal))")
-                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1, maxScale: 1.25))
                                     .foregroundStyle(RoomTheme.ink)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                                 if wish.completed {
                                     Text(GameStrings.text("wish.doneBadge"))
-                                        .font(.system(size: 10, weight: .heavy))
+                                        .font(RoomTheme.badgeFont)
                                         .foregroundStyle(RoomTheme.darkMint)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
                                         .background(RoomTheme.paleMint, in: Capsule())
                                 }
                             }
                             .padding(.horizontal, 12)
-                            .padding(.top, 10)
-                            .padding(.bottom, 7)
-                            .background(RoomTheme.rewardPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(RoomTheme.rewardBorder, lineWidth: 1.2))
-                            .shadow(color: RoomTheme.ink.opacity(0.12), radius: 5, y: 3)
+                            .padding(.top, 11)
+                            .padding(.bottom, 9)
+                            .frame(minHeight: 44)
+                            .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.rewardBorder, lineWidth: 1.2))
+                            .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
 
                             WashiTapeStrip(tint: RoomTheme.gold.opacity(0.45), width: 34)
                                 .offset(y: -5)
@@ -882,9 +963,9 @@ struct HomeView: View {
                                     .resizable()
                                     .scaledToFit()
                                     .frame(width: 30, height: 30)
-                                    .frame(width: 42, height: 42)
-                                    .background(WarmGlassBackground(cornerRadius: 21, tintOpacity: 0.90))
-                                    .overlay(Circle().stroke(hasReady ? RoomTheme.coral : RoomTheme.gold.opacity(0.6), lineWidth: hasReady ? 1.8 : 1.1))
+                                    .frame(width: 44, height: 44)
+                                    .background(WarmGlassBackground(cornerRadius: 22))
+                                    .overlay(Circle().stroke(hasReady ? RoomTheme.coral : RoomTheme.gold.opacity(0.65), lineWidth: hasReady ? 1.8 : 1.1))
                                 if hasReady {
                                     Circle()
                                         .fill(RoomTheme.coral)
@@ -894,11 +975,12 @@ struct HomeView: View {
                                 }
                             }
                             Text(GameStrings.festivalShortName(fp.festival.def.id))
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                .font(RoomTheme.badgeFont)
                                 .foregroundStyle(RoomTheme.ink)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(RoomTheme.paper.opacity(0.92), in: Capsule())
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(RoomTheme.paper, in: Capsule())
+                                .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.6), lineWidth: 0.8))
                         }
                     }
                     .buttonStyle(CraftIconBadgeButtonStyle())
@@ -916,7 +998,7 @@ struct HomeView: View {
                 .scaledToFit()
                 .frame(width: 34, height: 34)
             Text(GameStrings.text("festival.\(def.id.rawValue).intro"))
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .font(RoomTheme.font(12.5, weight: .bold, relativeTo: .footnote))
                 .foregroundStyle(RoomTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -924,17 +1006,20 @@ struct HomeView: View {
                 store.dismissFestivalIntro()
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(RoomTheme.secondary.opacity(0.8))
+                    .font(.system(size: 19))
+                    .foregroundStyle(RoomTheme.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(GameStrings.text("common.close"))
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(Color(red: 0.992, green: 0.965, blue: 0.925).opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.55), lineWidth: 1.4))
-        .shadow(color: RoomTheme.ink.opacity(0.14), radius: 7, y: 3)
+        .padding(.leading, 13)
+        .padding(.trailing, 4)
+        .padding(.vertical, 6)
+        .background(RoomTheme.festivePaper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.festiveBerry.opacity(0.6), lineWidth: 1.4))
+        .shadow(color: .black.opacity(0.14), radius: 7, y: 3)
         .onTapGesture {
             store.openFestivalSheet()
         }
@@ -951,16 +1036,16 @@ struct HomeView: View {
                     .scaledToFit()
                     .frame(width: 34, height: 34)
                 Text(GameStrings.text("outing.pendingGiftBadge"))
-                    .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(13.5, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(.white)
                 Spacer()
                 Image(systemName: "gift.fill")
                     .foregroundStyle(.white)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .frame(minHeight: 48)
             .background(RoomTheme.coral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: RoomTheme.coralDeep.opacity(0.5), radius: 6, y: 3)
+            .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 6, y: 3)
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
         .accessibilityIdentifier("pendingArrivalButton")
@@ -970,10 +1055,10 @@ struct HomeView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(GameStrings.text("outing.catOutTitle"))
-                    .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(13.5, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(RoomTheme.ink)
                 Text(GameStrings.format("outing.catOutDesc", GameStrings.outingSpotName(outing.spot)))
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
                     .foregroundStyle(RoomTheme.secondary)
             }
             Spacer()
@@ -981,18 +1066,18 @@ struct HomeView: View {
                 store.recallXiaoju()
             } label: {
                 Text(store.state.home.recallUsedToday ? GameStrings.text("outing.recallUsed") : GameStrings.text("outing.recallButton"))
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                     .foregroundStyle(store.state.home.recallUsedToday ? RoomTheme.secondary : .white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
                     .background(store.state.home.recallUsedToday ? RoomTheme.track : RoomTheme.coral, in: Capsule())
             }
             .disabled(store.state.home.recallUsedToday)
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(WarmGlassBackground(cornerRadius: 16, tintOpacity: 0.92))
+        .padding(.vertical, 8)
+        .background(WarmGlassBackground(cornerRadius: 16))
     }
 
     private func xiaojuAwayBanner(_ text: String, room: RoomID) -> some View {
@@ -1002,9 +1087,9 @@ struct HomeView: View {
             HStack(spacing: 8) {
                 Image(systemName: store.xiaojuRestingRoom != nil ? "moon.zzz.fill" : "fork.knife")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(RoomTheme.coral)
+                    .foregroundStyle(RoomTheme.coralDeep)
                 Text(text)
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .font(RoomTheme.font(12.5, weight: .bold, relativeTo: .footnote))
                     .foregroundStyle(RoomTheme.ink)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
@@ -1012,8 +1097,8 @@ struct HomeView: View {
                     .foregroundStyle(RoomTheme.secondary)
             }
             .padding(.horizontal, 13)
-            .padding(.vertical, 9)
-            .background(WarmGlassBackground(cornerRadius: 16, tintOpacity: 0.90))
+            .frame(minHeight: 44)
+            .background(WarmGlassBackground(cornerRadius: 16))
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
         .accessibilityIdentifier("xiaojuAwayBannerButton")
@@ -1025,32 +1110,32 @@ struct HomeView: View {
         VStack(spacing: 8) {
             HStack {
                 Text(GameStrings.text("decorate.badge"))
-                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(RoomTheme.coralDeep)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(WarmGlassBackground(cornerRadius: 18, tintOpacity: 0.94))
+                    .frame(minHeight: 44)
+                    .background(WarmGlassBackground(cornerRadius: 20))
 
                 Spacer()
 
                 Button(GameStrings.text("common.done")) {
                     store.exitDecorateMode()
                 }
-                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
                 .background(RoomTheme.coral, in: Capsule())
-                .shadow(color: RoomTheme.coralDeep.opacity(0.45), radius: 4, y: 2)
+                .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 5, y: 2)
                 .accessibilityIdentifier("decorateDoneButton")
             }
 
             Text(GameStrings.text("decorate.tip"))
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                 .foregroundStyle(RoomTheme.secondary)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(WarmGlassBackground(cornerRadius: 14, tintOpacity: 0.90))
+                .padding(.vertical, 7)
+                .background(WarmGlassBackground(cornerRadius: 14))
         }
     }
 
@@ -1101,11 +1186,13 @@ struct HomeView: View {
                         Button(GameStrings.text("decorate.placeSet")) {
                             store.placeThemeSet(theme)
                         }
-                        .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 38)
                         .background(RoomTheme.coral, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("decoratePlaceSetButton")
 
@@ -1115,12 +1202,14 @@ struct HomeView: View {
                             }
                             store.storeThemeSet(theme)
                         }
-                        .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(RoomTheme.ink)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(RoomTheme.cream, in: Capsule())
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 38)
+                        .background(RoomTheme.recessedLinen, in: Capsule())
                         .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("decorateStoreSetButton")
                     }
@@ -1143,18 +1232,17 @@ struct HomeView: View {
                     }
                 } label: {
                     Text(armed ? GameStrings.text("decorate.resetConfirm") : GameStrings.text("decorate.reset"))
-                        .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.font(11.5, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
                         .foregroundStyle(armed ? .white : RoomTheme.ink)
                         .multilineTextAlignment(.center)
-                        .frame(width: 66, height: 58)
-                        .background(armed ? RoomTheme.coral : RoomTheme.cream, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+                        .frame(width: 68, height: 60)
+                        .background(armed ? RoomTheme.coral : RoomTheme.recessedLinen, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
 
                 if stored.isEmpty {
                     Text(GameStrings.text("decorate.storageEmpty"))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                         .foregroundStyle(RoomTheme.secondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -1177,15 +1265,17 @@ struct HomeView: View {
                                         Image(id.assetName)
                                             .resizable()
                                             .scaledToFit()
-                                            .frame(width: 38, height: 38)
+                                            .frame(width: 36, height: 36)
                                         Text(GameStrings.furnitureName(id))
-                                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                                            .font(RoomTheme.badgeFont)
                                             .foregroundStyle(RoomTheme.ink)
                                             .lineLimit(1)
+                                            .minimumScaleFactor(0.72)
                                     }
-                                    .frame(width: 58, height: 58)
+                                    .padding(.horizontal, 4)
+                                    .frame(width: 62, height: 60)
                                     .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.wood.opacity(0.7), lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
                                 }
                                 .buttonStyle(CraftIconBadgeButtonStyle())
                             }
@@ -1198,7 +1288,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
-        .background(WarmGlassBackground(cornerRadius: 24, tintOpacity: 0.94))
+        .background(WarmGlassBackground(cornerRadius: RoomTheme.Radius.dock))
     }
 
     private func decorateGroupTitle(_ group: FurnitureGroup) -> String {
@@ -1213,12 +1303,14 @@ struct HomeView: View {
     private func decorateGroupChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                .foregroundStyle(active ? .white : RoomTheme.ink)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(active ? RoomTheme.gold : RoomTheme.paper, in: Capsule())
+                .font(RoomTheme.badgeFont)
+                .foregroundStyle(active ? RoomTheme.rareBadgeInk : RoomTheme.ink)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(active ? RoomTheme.rareBadgeFill : RoomTheme.paper, in: Capsule())
                 .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.6), lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -1231,12 +1323,33 @@ struct HomeView: View {
     private func compactGauge(symbol: String, value: Int, tint: Color) -> some View {
         HStack(spacing: 2.5) {
             Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(tint)
             Text("\(value)")
-                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                .font(RoomTheme.badgeFont)
                 .monospacedDigit()
                 .foregroundStyle(RoomTheme.secondary)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    static func homeTutorialMessageKey(for step: TutorialStep) -> String {
+        switch step {
+        case .gather, .merge, .bringHome:
+            return "tutorial.goWorkshop"
+        case .meet, .play, .finish, .done:
+            return "tutorial.\(step.rawValue)"
+        }
+    }
+
+    private var shouldPulseWorkshopForTutorial: Bool {
+        guard isTutorial else { return false }
+        switch tutorialStep {
+        case .gather, .merge, .bringHome:
+            return true
+        case .meet, .play, .finish, .done:
+            return false
         }
     }
 
@@ -1247,56 +1360,63 @@ struct HomeView: View {
                 .foregroundStyle(.white)
                 .frame(width: 28, height: 28)
                 .background(RoomTheme.coral, in: Circle())
-            Text(GameStrings.text(tutorialStep == .gather ? "tutorial.goWorkshop" : "tutorial.\(tutorialStep.rawValue)"))
-                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+            Text(GameStrings.text(Self.homeTutorialMessageKey(for: tutorialStep)))
+                .font(RoomTheme.font(13.5, weight: .heavy, relativeTo: .subheadline))
                 .foregroundStyle(RoomTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(WarmGlassBackground(cornerRadius: 18, tintOpacity: 0.92))
+        .background(WarmGlassBackground(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(RoomTheme.coral.opacity(0.65), lineWidth: 1.5))
     }
 
     private func offlineNoteCard(_ noteID: String) -> some View {
         ZStack(alignment: .top) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
                 AssetOrSymbol(asset: "ui_note_pin", symbol: "note.text", size: 28, tint: RoomTheme.coral)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(GameStrings.text("home.offlineNoteTitle"))
-                        .font(.system(size: 11, weight: .heavy))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(RoomTheme.secondary)
                     Text(GameStrings.text(noteID))
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .font(RoomTheme.font(13.5, weight: .bold, relativeTo: .subheadline))
                         .foregroundStyle(RoomTheme.ink)
                 }
-                Spacer()
-                ShareLink(item: store.homeShareTitle) {
-                    Image(systemName: "square.and.arrow.up.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(RoomTheme.coralDeep.opacity(0.9))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(GameStrings.text("common.share"))
-                .accessibilityIdentifier("offlineNoteShareButton")
+                Spacer(minLength: 2)
+                HStack(spacing: 0) {
+                    ShareLink(item: store.homeShareTitle) {
+                        Image(systemName: "square.and.arrow.up.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(RoomTheme.coralDeep)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(GameStrings.text("common.share"))
+                    .accessibilityIdentifier("offlineNoteShareButton")
 
-                Button {
-                    store.toggleOfflineNote()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(RoomTheme.secondary.opacity(0.8))
+                    Button {
+                        store.toggleOfflineNote()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(GameStrings.text("common.close"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(GameStrings.text("common.close"))
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
-            .background(RoomTheme.rewardPaper.opacity(0.97), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(RoomTheme.rewardBorder, lineWidth: 1.4))
-            .shadow(color: RoomTheme.ink.opacity(0.14), radius: 8, y: 4)
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.rewardBorder, lineWidth: 1.4))
+            .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
 
             WashiTapeStrip(tint: RoomTheme.coral.opacity(0.45), width: 46)
                 .offset(y: -6)
@@ -1310,24 +1430,36 @@ struct HomeView: View {
     private var roomRow: some View {
         if store.isDecorating {
             ViewThatFits(in: .horizontal) {
-                roomSegmentedPill
-                ScrollView(.horizontal, showsIndicators: false) { roomSegmentedPill }
+                roomSegmentedPill(inScrollContainer: false)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    roomSegmentedPill(inScrollContainer: true)
+                }
+                .clipShape(Capsule())
+                .background(WarmGlassBackground(cornerRadius: 24))
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    if store.unlockedRooms.count > 1 { roomSegmentedPill }
-                    Spacer(minLength: 8)
-                    decorateButton(showLabel: true)
+                    if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
+                    if !store.state.home.furnitureOwned.isEmpty {
+                        Spacer(minLength: 8)
+                        decorateButton(showLabel: true)
+                    }
                 }
                 HStack(spacing: 8) {
-                    if store.unlockedRooms.count > 1 { roomSegmentedPill }
-                    Spacer(minLength: 6)
-                    decorateButton(showLabel: false)
+                    if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
+                    if !store.state.home.furnitureOwned.isEmpty {
+                        Spacer(minLength: 6)
+                        decorateButton(showLabel: false)
+                    }
                 }
                 HStack(spacing: 8) {
                     if store.unlockedRooms.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) { roomSegmentedPill }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            roomSegmentedPill(inScrollContainer: true)
+                        }
+                        .clipShape(Capsule())
+                        .background(WarmGlassBackground(cornerRadius: 24))
                     }
                     decorateButton(showLabel: false)
                 }
@@ -1343,18 +1475,18 @@ struct HomeView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "paintbrush.pointed.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                     if showLabel {
                         Text(GameStrings.text("home.decorate"))
-                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.controlFont)
                             .lineLimit(1)
                             .fixedSize()
                     }
                 }
                 .foregroundStyle(RoomTheme.coralDeep)
-                .padding(.horizontal, showLabel ? 12 : 0)
-                .frame(minWidth: 38, minHeight: 38)
-                .background(WarmGlassBackground(cornerRadius: 19, tintOpacity: 0.86))
+                .padding(.horizontal, showLabel ? 14 : 0)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(WarmGlassBackground(cornerRadius: 22))
             }
             .buttonStyle(CraftIconBadgeButtonStyle())
             .accessibilityLabel(GameStrings.text("home.decorate"))
@@ -1362,8 +1494,8 @@ struct HomeView: View {
         }
     }
 
-    private var roomSegmentedPill: some View {
-        HStack(spacing: 4) {
+    private func roomSegmentedPill(inScrollContainer: Bool) -> some View {
+        HStack(spacing: 3) {
             ForEach(store.unlockedRooms, id: \.self) { room in
                 let selected = store.activeRoom == room
                 let hasStrayDot = room == .entrance && store.isStrayPresentAtEntrance
@@ -1372,7 +1504,7 @@ struct HomeView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(GameStrings.roomName(room))
-                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.controlFont)
                             .lineLimit(1)
                             .fixedSize()
                         if hasStrayDot {
@@ -1382,25 +1514,45 @@ struct HomeView: View {
                         }
                     }
                     .foregroundStyle(selected ? .white : RoomTheme.ink)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 38)
                     .background {
                         if selected {
                             Capsule().fill(RoomTheme.coral)
-                                .shadow(color: RoomTheme.coralDeep.opacity(0.45), radius: 0, y: 2)
+                                .shadow(color: RoomTheme.coralShadow.opacity(0.32), radius: 4, y: 2)
                         }
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("roomTab_\(room.rawValue)")
             }
         }
-        .padding(4)
-        .background(WarmGlassBackground(cornerRadius: 24, tintOpacity: 0.84))
+        .padding(.horizontal, 4)
+        .background {
+            if !inScrollContainer {
+                WarmGlassBackground(cornerRadius: 24)
+            }
+        }
         .animation(.spring(response: 0.28, dampingFraction: 0.78), value: store.activeRoom)
     }
 
-    // MARK: - Airy Floating Bottom Dock
+    // MARK: - Unified Sunlit Cedar Bottom Dock
+
+    static func canEnterWorkshopFromHome(tutorialActive: Bool, step: TutorialStep) -> Bool {
+        guard tutorialActive else { return true }
+        switch step {
+        case .gather, .merge, .bringHome:
+            return true
+        case .meet, .play, .finish, .done:
+            return false
+        }
+    }
+
+    private var canEnterWorkshopFromHome: Bool {
+        Self.canEnterWorkshopFromHome(tutorialActive: isTutorial, step: tutorialStep)
+    }
 
     private var floatingBottomDock: some View {
         let progress = store.photoProgress
@@ -1425,26 +1577,42 @@ struct HomeView: View {
                     store.activeSheet = .shop
                 }
                 .accessibilityIdentifier("homeShopButton")
-
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(RoomTheme.wood.opacity(0.55))
-                    .frame(width: 1.5, height: 42)
             }
 
-            // Recessed Warm Tray for Toys & Food
+            // Single Recessed Linen Groove for Toys & Food (no multi-layer nested strokes)
             Group {
                 if store.state.home.toys.isEmpty && store.state.home.food.isEmpty {
-                    Text(GameStrings.text("home.trayEmpty"))
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(RoomTheme.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.75)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, minHeight: 62)
-                        .clipped()
+                    if canEnterWorkshopFromHome {
+                        Button {
+                            store.switchScreen(to: .workshop)
+                        } label: {
+                            Text(GameStrings.text(isTutorial ? "home.trayEmptyTutorial" : "home.trayEmpty"))
+                                .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, minHeight: 62)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("homeEmptyTrayWorkshopButton")
+                    } else {
+                        Text(GameStrings.text(Self.homeTutorialMessageKey(for: tutorialStep)))
+                            .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: 62)
+                            .accessibilityIdentifier("homeTrayTutorialHint")
+                    }
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 7) {
@@ -1465,39 +1633,35 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, minHeight: 62)
                 }
             }
-            .background(RoomTheme.cream.opacity(0.65), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
+            .background(RoomTheme.recessedLinen, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
 
-            // Elevated Coral Workshop CTA
+            // Hand-painted Craft Box Workshop CTA (matches Workshop's `ui_home` craft idiom)
             Button {
                 store.switchScreen(to: .workshop)
             } label: {
-                VStack(spacing: 3) {
-                    Image(systemName: "hammer.fill")
-                        .font(.system(size: 19, weight: .bold))
+                VStack(spacing: 2) {
+                    AssetOrSymbol(asset: "gen_toolbox", symbol: "shippingbox.fill", size: 32, tint: .white)
                     Text(GameStrings.text("home.workshop"))
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.badgeFont)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .foregroundStyle(.white)
-                .frame(width: 66, height: 64)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 68, minHeight: 64)
+                .fixedSize(horizontal: true, vertical: false)
                 .background {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [RoomTheme.coral.opacity(0.92), RoomTheme.coral],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .shadow(color: RoomTheme.coralDeep.opacity(0.9), radius: 0, y: 3)
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .fill(RoomTheme.coral)
+                        .shadow(color: RoomTheme.coralShadow.opacity(canEnterWorkshopFromHome ? 0.38 : 0.12), radius: 8, y: 3.5)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(.white.opacity(0.42), lineWidth: 1.4)
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(.white.opacity(0.30), lineWidth: 1.2)
                 }
                 .overlay {
-                    if tutorialStep == .gather && !reduceMotion {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    if shouldPulseWorkshopForTutorial && !reduceMotion {
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
                             .stroke(RoomTheme.gold, lineWidth: 2.5)
                             .scaleEffect(idleBreathe ? 1.08 : 1.0)
                             .opacity(idleBreathe ? 0.35 : 0.95)
@@ -1505,75 +1669,77 @@ struct HomeView: View {
                 }
             }
             .buttonStyle(CraftIconBadgeButtonStyle())
+            .disabled(!canEnterWorkshopFromHome)
+            .opacity(canEnterWorkshopFromHome ? 1.0 : 0.48)
             .accessibilityIdentifier("homeWorkshopButton")
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(WarmGlassBackground(cornerRadius: 26, tintOpacity: 0.88))
+        .padding(.vertical, 8)
+        .background(WarmGlassBackground(cornerRadius: RoomTheme.Radius.dock))
     }
 
     private func dockNavButton(asset: String, symbol: String, label: String, miniBadge: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
+            VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
-                    AssetOrSymbol(asset: asset, symbol: symbol, size: 30, tint: RoomTheme.ink)
-                        .frame(width: 44, height: 42)
-                        .background(RoomTheme.paper, in: Circle())
-                        .overlay(Circle().stroke(RoomTheme.wood.opacity(0.75), lineWidth: 1.2))
-                        .shadow(color: RoomTheme.ink.opacity(0.08), radius: 3, y: 2)
+                    AssetOrSymbol(asset: asset, symbol: symbol, size: 32, tint: RoomTheme.ink)
+                        .frame(width: 42, height: 38)
                     if let miniBadge {
                         Text(miniBadge)
-                            .font(.system(size: 8.5, weight: .black, design: .rounded))
+                            .font(RoomTheme.badgeFont)
                             .monospacedDigit()
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 4.5)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(RoomTheme.coral, in: Capsule())
-                            .offset(x: 5, y: -3)
+                            .offset(x: 8, y: -5)
                     }
                 }
                 Text(label)
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(width: 50)
+            .frame(minWidth: 52, minHeight: 58)
+            .contentShape(Rectangle())
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
     }
 
     private func trayTile(item: MergeItem, durabilityDots: Int?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 Image(item.assetName)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 36, height: 36)
-                    .shadow(color: RoomTheme.ink.opacity(0.14), radius: 2, y: 1.5)
+                    .frame(width: 34, height: 34)
+                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1.5)
 
                 Text(GameStrings.itemName(item))
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.72)
             }
-            .padding(.horizontal, 3)
-            .frame(width: 58, height: 58)
-            .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(RoomTheme.wood.opacity(0.75), lineWidth: 1))
+            .padding(.horizontal, 4)
+            .frame(width: 62, height: 58)
+            .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 if let uses = durabilityDots {
                     Text(GameStrings.format("home.toyUses", uses))
-                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .monospacedDigit()
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 4.5)
+                        .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(RoomTheme.coral, in: Capsule())
                         .offset(x: 3, y: -4)
                 }
             }
-            .shadow(color: RoomTheme.ink.opacity(0.08), radius: 2, y: 1)
+            .shadow(color: .black.opacity(0.08), radius: 3, y: 1.5)
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
         .accessibilityLabel(durabilityDots.map { GameStrings.itemName(item) + " · " + GameStrings.format("home.toyUses", $0) } ?? GameStrings.itemName(item))

@@ -79,7 +79,8 @@ extension GameStrings {
         "home.shop": "家具店",
         "home.satiety": "饱腹",
         "home.mood": "心情",
-        "home.trayEmpty": "去工作台做 3～5 级玩具或猫饭带回家吧",
+        "home.trayEmpty": "去工作台做件小玩具或热猫饭带回家吧",
+        "home.trayEmptyTutorial": "点这里去工作台，给小橘做个小玩具吧",
         "home.toyUsesFormat": "剩 %d 次",
         "home.toyWornOut": "玩具玩坏了，下次再做一个吧",
         "home.hungryRefusePlay": "小橘肚子饿了，先喂它吃点东西吧",
@@ -167,6 +168,7 @@ extension GameStrings {
 
         // Tutorial
         "tutorial.meet": "欢迎回家！点一下小橘摸摸它吧",
+        "tutorial.goHome": "点右下角「回家」，先回屋看看小橘吧",
         "tutorial.goWorkshop": "点右下角「工作台」，去给小橘做个小布球吧",
         "tutorial.gather": "点底部「玩具盒」取 4 条布条（教程不耗体力）",
         "tutorial.merge": "把相同的布条拖到一起，合成 1 个「小布球」",
@@ -1007,5 +1009,12 @@ extension GameStrings {
         "share.photoTitleDuo": "%@与%@：%@",
         "share.photoTitleAlbum": "%@的珍藏相册：%@（%@）",
         "share.photoTitleFestival": "%@的日记：%@（%@）",
+
+        // MARK: - v1.2.0 M2.5 UI/UX & Accessibility
+        "workshop.cellEmpty": "第 %d 行第 %d 列，空格",
+        "workshop.cellOccupied": "第 %d 行第 %d 列，%@，%d 级",
+        "workshop.cellTargetTag": "订单需要",
+        "workshop.cellSelectedTag": "已选中",
+        "workshop.cellMergeHint": "点按选中或合成，也可拖动移动",
     ]
 }

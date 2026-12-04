@@ -47,20 +47,25 @@ struct DiaryRootView: View {
                         Button {
                             store.retrySaveNow()
                         } label: {
-                            if store.isSaving {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(.white)
-                            } else {
-                                Text(GameStrings.text("save.retry"))
-                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            Group {
+                                if store.isSaving {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
+                                } else {
+                                    Text(GameStrings.text("save.retry"))
+                                        .font(RoomTheme.controlFont)
+                                }
                             }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(RoomTheme.coral, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .disabled(store.isSaving)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(RoomTheme.coral, in: Capsule())
                         .accessibilityIdentifier("saveRetryButton")
                     }
                     .padding(.horizontal, 14)

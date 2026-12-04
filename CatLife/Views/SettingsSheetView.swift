@@ -15,6 +15,7 @@ struct SettingsSheetView: View {
 
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var path: [Page] = []
     @State private var audioDraft: AudioSettings = AudioSettings()
     @State private var confirmReset = false
@@ -24,123 +25,135 @@ struct SettingsSheetView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    group(GameStrings.text("settings.group.sound")) {
-                        navRow(.sound, symbol: "music.note", tint: RoomTheme.coral,
-                               title: GameStrings.text("settings.row.audio"), value: audioSummary,
-                               id: "settingsSoundRow")
-                    }
+            List {
+                Section {
+                    navRow(.sound, symbol: "music.note", tint: RoomTheme.coral,
+                           title: GameStrings.text("settings.row.audio"), value: audioSummary,
+                           id: "settingsSoundRow")
+                } header: {
+                    sectionHeader(GameStrings.text("settings.group.sound"))
+                }
+                .listRowBackground(RoomTheme.paper)
 
-                    group(GameStrings.text("settings.group.general")) {
-                        navRow(.catNames, symbol: "pencil.line", tint: RoomTheme.coral,
-                               title: GameStrings.text("settings.row.catNames"), value: catNamesSummary,
-                               id: "settingsCatNamesRow")
-                        navRow(.language, symbol: "globe", tint: RoomTheme.sky,
-                               title: GameStrings.text("settings.language"), value: languageLabel(store.state.settings.language),
-                               id: "settingsLanguageRow")
-                    }
+                Section {
+                    navRow(.catNames, symbol: "pencil.line", tint: RoomTheme.coral,
+                           title: GameStrings.text("settings.row.catNames"), value: catNamesSummary,
+                           id: "settingsCatNamesRow")
+                    navRow(.language, symbol: "globe", tint: RoomTheme.sky,
+                           title: GameStrings.text("settings.language"), value: languageLabel(store.state.settings.language),
+                           id: "settingsLanguageRow")
+                } header: {
+                    sectionHeader(GameStrings.text("settings.group.general"))
+                }
+                .listRowBackground(RoomTheme.paper)
 
-                    group(GameStrings.text("settings.group.save")) {
-                        navRow(.save, symbol: "externaldrive.fill", tint: RoomTheme.woodDeep,
-                               title: GameStrings.text("settings.row.saveLocal"),
-                               value: saveStatusRowValue,
-                               id: "settingsSaveRow")
+                Section {
+                    navRow(.save, symbol: "externaldrive.fill", tint: RoomTheme.woodDeep,
+                           title: GameStrings.text("settings.row.saveLocal"),
+                           value: saveStatusRowValue,
+                           id: "settingsSaveRow")
+                    Button {
+                        confirmReset = true
+                    } label: {
+                        rowLabel(symbol: "arrow.counterclockwise", tint: RoomTheme.coralDeep,
+                                 title: GameStrings.text("settings.reset"), value: nil, danger: true, trailingSymbol: nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settingsResetRow")
+                } header: {
+                    sectionHeader(GameStrings.text("settings.group.save"))
+                }
+                .listRowBackground(RoomTheme.paper)
+
+                Section {
+                    navRow(.releases, symbol: "sparkles", tint: RoomTheme.gold,
+                           title: GameStrings.text("settings.releases"), value: AppVersion.current.version,
+                           id: "settingsReleasesRow")
+                    navRow(.privacy, symbol: "hand.raised.fill", tint: RoomTheme.mint,
+                           title: GameStrings.text("privacy.title"), value: nil,
+                           id: "settingsPrivacyRow")
+                    if store.isAdPrivacyOptionsRequired {
                         Button {
-                            confirmReset = true
+                            guard !openingAdPrivacy else { return }
+                            openingAdPrivacy = true
+                            Task {
+                                await store.openAdPrivacyOptions()
+                                openingAdPrivacy = false
+                            }
                         } label: {
-                            rowLabel(symbol: "arrow.counterclockwise", tint: RoomTheme.coralDeep,
-                                     title: GameStrings.text("settings.reset"), value: nil, danger: true, chevron: false)
+                            rowLabel(symbol: "slider.horizontal.3", tint: RoomTheme.sky,
+                                     title: GameStrings.text("settings.row.adPrivacy"), value: nil,
+                                     danger: false, trailingSymbol: "chevron.right")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("settingsResetRow")
+                        .disabled(openingAdPrivacy)
+                        .accessibilityIdentifier("settingsAdPrivacyRow")
                     }
-
-                    group(GameStrings.text("settings.group.about")) {
-                        navRow(.releases, symbol: "sparkles", tint: RoomTheme.gold,
-                               title: GameStrings.text("settings.releases"), value: AppVersion.current.version,
-                               id: "settingsReleasesRow")
-                        navRow(.privacy, symbol: "hand.raised.fill", tint: RoomTheme.mint,
-                               title: GameStrings.text("privacy.title"), value: nil,
-                               id: "settingsPrivacyRow")
-                        if store.isAdPrivacyOptionsRequired {
-                            Button {
-                                guard !openingAdPrivacy else { return }
-                                openingAdPrivacy = true
-                                Task {
-                                    await store.openAdPrivacyOptions()
-                                    openingAdPrivacy = false
-                                }
-                            } label: {
-                                rowLabel(symbol: "slider.horizontal.3", tint: RoomTheme.sky,
-                                         title: GameStrings.text("settings.row.adPrivacy"), value: nil,
-                                         danger: false, chevron: true)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(openingAdPrivacy)
-                            .accessibilityIdentifier("settingsAdPrivacyRow")
-                        }
-                        Link(destination: Self.supportEmail) {
-                            rowLabel(symbol: "envelope.fill", tint: RoomTheme.lilac,
-                                     title: GameStrings.text("settings.row.contact"), value: nil, danger: false, chevron: true)
-                        }
-                        .buttonStyle(.plain)
+                    Link(destination: Self.supportEmail) {
+                        rowLabel(symbol: "envelope.fill", tint: RoomTheme.lilac,
+                                 title: GameStrings.text("settings.row.contact"), value: nil,
+                                 danger: false, trailingSymbol: "arrow.up.right")
                     }
-
-                    #if DEBUG
-                    group(GameStrings.text("settings.group.test")) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Toggle(isOn: $store.adsEnabled) {
-                                HStack(spacing: 12) {
-                                    GameIconTile(symbol: "play.rectangle.fill", tint: RoomTheme.secondary,
-                                                 background: RoomTheme.secondary.opacity(0.14), size: 32)
-                                    Text(GameStrings.text("settings.adDebug"))
-                                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(RoomTheme.ink)
-                                }
-                            }
-                            .tint(RoomTheme.coral)
-                            Text(GameStrings.text("settings.adDebugDesc"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(RoomTheme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.leading, 44)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Toggle(isOn: $store.debugFestivalPreview) {
-                                HStack(spacing: 12) {
-                                    GameIconTile(symbol: "snowflake", tint: Color(red: 0.706, green: 0.325, blue: 0.357),
-                                                 background: Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.14), size: 32)
-                                    Text(GameStrings.text("settings.festivalPreview"))
-                                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(RoomTheme.ink)
-                                }
-                            }
-                            .tint(RoomTheme.coral)
-                            .accessibilityIdentifier("settingsFestivalPreviewToggle")
-                            Text(GameStrings.text("settings.festivalPreviewDesc"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(RoomTheme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.leading, 44)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    #endif
-
+                    .buttonStyle(.plain)
+                } header: {
+                    sectionHeader(GameStrings.text("settings.group.about"))
+                } footer: {
                     Text(AppVersion.current.localizedDisplay)
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
                         .foregroundStyle(RoomTheme.secondary)
                         .frame(maxWidth: .infinity)
+                        .padding(.top, 10)
                 }
-                .padding(16)
+                .listRowBackground(RoomTheme.paper)
+
+                #if DEBUG
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: $store.adsEnabled) {
+                            HStack(spacing: 12) {
+                                GameIconTile(symbol: "play.rectangle.fill", tint: RoomTheme.secondary,
+                                             background: RoomTheme.secondary.opacity(0.14), size: 32)
+                                Text(GameStrings.text("settings.adDebug"))
+                                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                                    .foregroundStyle(RoomTheme.ink)
+                            }
+                        }
+                        .tint(RoomTheme.coral)
+                        Text(GameStrings.text("settings.adDebugDesc"))
+                            .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 44)
+                    }
+                    .padding(.vertical, 4)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: $store.debugFestivalPreview) {
+                            HStack(spacing: 12) {
+                                GameIconTile(symbol: "snowflake", tint: RoomTheme.festiveBerryText,
+                                             background: RoomTheme.festiveBerry.opacity(0.16), size: 32)
+                                Text(GameStrings.text("settings.festivalPreview"))
+                                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                                    .foregroundStyle(RoomTheme.ink)
+                            }
+                        }
+                        .tint(RoomTheme.coral)
+                        .accessibilityIdentifier("settingsFestivalPreviewToggle")
+                        Text(GameStrings.text("settings.festivalPreviewDesc"))
+                            .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 44)
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    sectionHeader(GameStrings.text("settings.group.test"))
+                }
+                .listRowBackground(RoomTheme.paper)
+                #endif
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .background(RoomTheme.cream.ignoresSafeArea())
             .navigationTitle(GameStrings.text("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -208,39 +221,34 @@ struct SettingsSheetView: View {
                 .navigationBarTitleDisplayMode(.inline)
 
         case .language:
-            ScrollView {
-                VStack(spacing: 8) {
+            List {
+                Section {
                     ForEach([GameLanguage?.none, .simplifiedChinese, .traditionalChinese, .english], id: \.self) { lang in
                         Button {
                             store.updateLanguage(lang)
                         } label: {
                             HStack {
                                 Text(languageLabel(lang))
-                                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
                                     .foregroundStyle(RoomTheme.ink)
                                 Spacer()
                                 if store.state.settings.language == lang {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(RoomTheme.coral)
+                                        .foregroundStyle(RoomTheme.coralDeep)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 52)
-                            .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(store.state.settings.language == lang ? RoomTheme.coral : RoomTheme.wood.opacity(0.5),
-                                            lineWidth: store.state.settings.language == lang ? 1.6 : 1)
-                            )
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(store.state.settings.language == lang ? .isSelected : [])
                     }
                 }
-                .padding(16)
+                .listRowBackground(RoomTheme.paper)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .background(RoomTheme.cream.ignoresSafeArea())
             .navigationTitle(GameStrings.text("settings.language"))
             .navigationBarTitleDisplayMode(.inline)
@@ -351,53 +359,59 @@ struct SettingsSheetView: View {
 
     // MARK: - Rows
 
-    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
-                .foregroundStyle(RoomTheme.secondary)
-                .padding(.leading, 6)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 6) {
-                content()
-            }
-        }
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(RoomTheme.font(12.5, weight: .heavy, relativeTo: .footnote))
+            .foregroundStyle(RoomTheme.secondary)
+            .textCase(nil)
     }
 
     private func navRow(_ page: Page, symbol: String, tint: Color, title: String, value: String?, id: String) -> some View {
         NavigationLink(value: page) {
-            rowLabel(symbol: symbol, tint: tint, title: title, value: value, danger: false, chevron: true)
+            rowLabel(symbol: symbol, tint: tint, title: title, value: value, danger: false, trailingSymbol: nil)
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier(id)
     }
 
-    private func rowLabel(symbol: String, tint: Color, title: String, value: String?, danger: Bool, chevron: Bool) -> some View {
+    private func rowLabel(symbol: String, tint: Color, title: String, value: String?, danger: Bool, trailingSymbol: String?) -> some View {
         HStack(spacing: 12) {
-            GameIconTile(symbol: symbol, tint: tint, background: tint.opacity(0.14), size: 32)
-            Text(title)
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 6)
-            if let value {
-                Text(value)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(RoomTheme.secondary)
+            GameIconTile(symbol: symbol, tint: tint, background: tint.opacity(0.15), size: 32)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                        .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let value {
+                        Text(value)
+                            .font(RoomTheme.font(12.5, weight: .semibold, relativeTo: .footnote))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 4)
+            } else {
+                Text(title)
+                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                    .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                if let value {
+                    Text(value)
+                        .font(RoomTheme.font(12.5, weight: .semibold, relativeTo: .footnote))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
             }
-            if chevron {
-                Image(systemName: "chevron.right")
+            if let trailingSymbol {
+                Image(systemName: trailingSymbol)
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(RoomTheme.secondary.opacity(0.7))
+                    .foregroundStyle(RoomTheme.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 54)
-        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 

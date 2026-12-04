@@ -415,7 +415,13 @@ final class DiaryAppStore {
         adConfiguration: AdMobConfiguration = .current
     ) -> any RewardedAdService {
         #if DEBUG
-        if isDebugBuild && (isUnitTestHost || launchArguments.contains("-useMockAds") || launchArguments.contains("-uiTestMultiRoom")) {
+        if isDebugBuild && (
+            isUnitTestHost
+            || launchArguments.contains("-useMockAds")
+            || launchArguments.contains("-uiTestMultiRoom")
+            || launchArguments.contains("-uiTestFreshTutorial")
+            || launchArguments.contains("-uiTestSmallScreenStress")
+        ) {
             return MockRewardedAdService()
         }
         #endif
@@ -846,6 +852,26 @@ final class DiaryAppStore {
             return weekend
         }
         return state.orders.active.first { $0.items.contains(item) && canDeliverOrder($0) }
+    }
+
+    /// True when a board item is either pinned as a crafting target or required by any live order.
+    func isItemNeededForOrders(_ item: MergeItem, cellIndex: Int? = nil) -> Bool {
+        if let cellIndex, isCellReserved(cellIndex) {
+            return false
+        }
+        if state.target?.item == item {
+            return true
+        }
+        guard !state.tutorialActive else {
+            return false
+        }
+        if let fest = displayedFestivalOrder, !isOrderDeliveryPending(fest.id), fest.items.contains(item) {
+            return true
+        }
+        if let weekend = displayedWeekendOrder, !isOrderDeliveryPending(weekend.id), weekend.items.contains(item) {
+            return true
+        }
+        return state.orders.active.contains { !isOrderDeliveryPending($0.id) && $0.items.contains(item) }
     }
 
     func orderCardStatus(for order: CustomerOrder) -> OrderCardStatus {
@@ -3782,6 +3808,74 @@ extension DiaryAppStore {
         initial.home.toys = [OwnedToy(item: MergeItem(chain: .cloth, level: 3), usesLeft: 3)]
 
         let defaults = UserDefaults(suiteName: "CatLife.UITest.\(UUID().uuidString)") ?? .standard
+        let store = DiaryAppStore(
+            repository: InMemoryUITestRepository(initialState: initial, now: now),
+            adService: MockRewardedAdService(),
+            clock: Date.init,
+            calendar: dayCal,
+            userDefaults: defaults
+        )
+        store.forcedXueqiuHangout = .follow
+        return store
+    }
+
+    static func makeUITestFreshTutorialStore(english: Bool = false) -> DiaryAppStore {
+        let now = Date()
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let utcHour = utc.component(.hour, from: now)
+        var dayCal = Calendar(identifier: .gregorian)
+        dayCal.timeZone = TimeZone(secondsFromGMT: (12 - utcHour) * 3600) ?? .current
+
+        let nowMs = DayClock.epochMs(now)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: dayCal)
+        if english {
+            initial.settings.language = .english
+        }
+        let defaults = UserDefaults(suiteName: "CatLife.UITest.Fresh.\(UUID().uuidString)") ?? .standard
+        return DiaryAppStore(
+            repository: InMemoryUITestRepository(initialState: initial, now: now),
+            adService: MockRewardedAdService(),
+            clock: Date.init,
+            calendar: dayCal,
+            userDefaults: defaults
+        )
+    }
+
+    static func makeUITestSmallScreenStressStore() -> DiaryAppStore {
+        let now = Date()
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let utcHour = utc.component(.hour, from: now)
+        var dayCal = Calendar(identifier: .gregorian)
+        dayCal.timeZone = TimeZone(secondsFromGMT: (12 - utcHour) * 3600) ?? .current
+
+        let nowMs = DayClock.epochMs(now)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: dayCal)
+        initial.tutorialActive = false
+        initial.settings.language = .english
+        initial.primaryCat.level = 8
+        initial.primaryCat.xp = 45
+        initial.primaryCat.satiety = 79
+        initial.primaryCat.mood = 50
+        initial.primaryCat.customName = "VeryLongName"
+        var xq = DiaryCatState(id: .xueqiu, now: nowMs)
+        xq.level = 4
+        xq.satiety = 88
+        xq.mood = 82
+        initial.cats[.xueqiu] = xq
+        initial.coins = 123_456
+        let clothBall = MergeItem(chain: .cloth, level: 3)
+        initial.board.cells[0] = clothBall
+        initial.board.cells[1] = MergeItem(chain: .wood, level: 1)
+        initial.orders.active = [
+            CustomerOrder(id: "stress_order_cloth", customer: .ajian, items: [clothBall], wage: 10),
+            CustomerOrder(id: "stress_order_food", customer: .grandma, items: [MergeItem(chain: .food, level: 3)], wage: 14),
+            CustomerOrder(id: "stress_order_wood", customer: .petshop, items: [MergeItem(chain: .wood, level: 3)], wage: 18),
+        ]
+        initial.target = nil
+
+        let defaults = UserDefaults(suiteName: "CatLife.UITest.Stress.\(UUID().uuidString)") ?? .standard
         let store = DiaryAppStore(
             repository: InMemoryUITestRepository(initialState: initial, now: now),
             adService: MockRewardedAdService(),

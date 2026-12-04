@@ -65,6 +65,7 @@ struct CoverView: View {
 
             VStack(spacing: 0) {
                 coverTitleHeader
+                    .environment(\.colorScheme, .light)
                     .padding(.top, 12)
                     .padding(.horizontal, 28)
 
@@ -99,6 +100,7 @@ struct CoverView: View {
                 .padding(.horizontal, 28)
                 .padding(.bottom, 10)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .sheet(isPresented: $showingPrivacy) {
             NavigationStack {
@@ -151,7 +153,7 @@ struct CoverView: View {
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .shadow(color: RoomTheme.paper.opacity(0.95), radius: 0, x: 0, y: 2)
+                    .shadow(color: RoomTheme.paper.opacity(0.95), radius: 2, x: 0, y: 1.5)
                     .shadow(color: RoomTheme.paper.opacity(0.9), radius: 6, y: 1)
 
                 HStack(spacing: 6) {
@@ -271,7 +273,7 @@ struct PrivacySummaryView: View {
                 ForEach(1...4, id: \.self) { i in
                     PaperCard {
                         Text(GameStrings.text("privacy.p\(i)"))
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(RoomTheme.bodyFont)
                             .foregroundStyle(RoomTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -279,7 +281,7 @@ struct PrivacySummaryView: View {
                 Link(destination: Self.policyURL) {
                     HStack {
                         Text(GameStrings.text("privacy.fullPolicy"))
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.titleFont)
                         Spacer()
                         Image(systemName: "arrow.up.right")
                     }

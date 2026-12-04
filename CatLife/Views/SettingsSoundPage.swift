@@ -33,9 +33,9 @@ struct SettingsSoundPage: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 4)
             .background {
-                RoundedRectangle(cornerRadius: 24).fill(RoomTheme.paper)
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white, lineWidth: 2))
-                    .shadow(color: RoomTheme.ink.opacity(0.08), radius: 0, y: 4)
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RoomTheme.paper)
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
             }
             if saving {
                 ProgressView(GameStrings.text("common.saving"))
@@ -53,7 +53,7 @@ struct SettingsSoundPage: View {
         HStack(spacing: 12) {
             TimelineView(.animation(minimumInterval: 0.1, paused: !musicPlaying || reduceMotion)) { context in
                 ZStack {
-                    Circle().fill(RoomTheme.coralDeep)
+                    Circle().fill(RoomTheme.coralShadow)
                     Circle().stroke(.white, lineWidth: 3)
                     Circle().fill(RoomTheme.paper).frame(width: 14, height: 14)
                     Circle().fill(.white.opacity(0.35)).frame(width: 4, height: 4).offset(y: -12)
@@ -63,8 +63,8 @@ struct SettingsSoundPage: View {
             .frame(width: 38, height: 38).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(GameStrings.text(musicPlaying ? "audio.nowPlaying" : "audio.paused") + " · " + GameStrings.text(track.sceneKey))
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.85))
-                Text(track.title).font(.system(size: 15, weight: .heavy))
+                    .font(RoomTheme.badgeFont).foregroundStyle(.white.opacity(0.9))
+                Text(track.title).font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,9 +81,9 @@ struct SettingsSoundPage: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10).foregroundStyle(.white)
         .background {
-            RoundedRectangle(cornerRadius: 20).fill(RoomTheme.coral)
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.5), lineWidth: 1.5))
-                .shadow(color: RoomTheme.coralDeep, radius: 0, y: 3)
+            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RoomTheme.coral)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.32), lineWidth: 1.2))
+                .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 8, y: 3.5)
         }
         .accessibilityIdentifier("audioNowPlayingCard")
     }
@@ -105,8 +105,11 @@ struct SettingsSoundPage: View {
             HStack(spacing: 10) {
                 Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(GameStrings.text(key)).font(.system(size: 14, weight: .heavy))
-                    Text(GameStrings.text(key + "Detail")).font(.system(size: 11, weight: .semibold))
+                    Text(GameStrings.text(key))
+                        .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline))
+                        .foregroundStyle(RoomTheme.ink)
+                    Text(GameStrings.text(key + "Detail"))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(RoomTheme.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
