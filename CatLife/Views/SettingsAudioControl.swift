@@ -54,10 +54,12 @@ struct SettingsAudioControl: View {
                     GameIconTile(symbol: channel.symbol, tint: channel.tint,
                                  background: channel.tint.opacity(0.15), size: compact ? 36 : 40)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(GameStrings.text(channel.titleKey)).font(.system(size: 15, weight: .heavy))
+                        Text(GameStrings.text(channel.titleKey))
+                            .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                            .foregroundStyle(RoomTheme.ink)
                         if !compact {
                             Text(GameStrings.text(channel.detailKey))
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(RoomTheme.font(12, weight: .semibold, relativeTo: .caption1))
                                 .foregroundStyle(RoomTheme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -86,15 +88,17 @@ struct SettingsAudioControl: View {
                     .accessibilityValue(volumePercent)
                     .accessibilityIdentifier(channel.sliderID)
                 Text(volumePercent)
-                    .font(.system(size: 12, weight: .heavy)).monospacedDigit()
-                    .frame(width: 36, alignment: .trailing)
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
+                    .monospacedDigit()
+                    .foregroundStyle(RoomTheme.ink)
+                    .frame(width: 38, alignment: .trailing)
                 if !compact, let onPreview {
                     Button(action: onPreview) {
                         Label(GameStrings.text("audio.listen"), systemImage: "play.fill")
-                            .font(.system(size: 11, weight: .heavy))
-                            .padding(.horizontal, 10).frame(minHeight: 44)
-                            .background(RoomTheme.paper, in: Capsule())
-                            .overlay(Capsule().stroke(RoomTheme.coral.opacity(0.3), lineWidth: 2))
+                            .font(RoomTheme.badgeFont)
+                            .padding(.horizontal, 11).frame(minHeight: 44)
+                            .background(RoomTheme.recessedLinen, in: Capsule())
+                            .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
                     }
                     .buttonStyle(.plain).foregroundStyle(RoomTheme.coralDeep)
                     .fixedSize(horizontal: true, vertical: false)
@@ -108,9 +112,9 @@ struct SettingsAudioControl: View {
         .padding(compact ? 0 : 14)
         .background {
             if !compact {
-                RoundedRectangle(cornerRadius: 24).fill(RoomTheme.paper)
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white, lineWidth: 2))
-                    .shadow(color: RoomTheme.ink.opacity(0.08), radius: 0, y: 4)
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RoomTheme.paper)
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
             }
         }
         .opacity(compact || settings[keyPath: channel.enabledKeyPath] ? 1 : 0.6)

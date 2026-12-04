@@ -38,7 +38,7 @@ struct DiarySheetView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 10) {
                     scrapbookHeaderCard
                     sectionTabBar
 
@@ -53,14 +53,14 @@ struct DiarySheetView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Text(GameStrings.text("diary.festivalPhotosSection"))
-                                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                                         .foregroundStyle(RoomTheme.ink)
                                     Spacer()
                                     let got = DiaryCatalog.festivalPhotos.filter { store.state.diary.photos.contains($0.id) }.count
                                     Text("\(got)/\(DiaryCatalog.festivalPhotos.count)")
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                                         .monospacedDigit()
-                                        .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                                        .foregroundStyle(RoomTheme.festiveBerryText)
                                 }
                                 photoGrid(
                                     items: DiaryCatalog.festivalPhotos.map { ($0.id, false, nil as AlbumTier?, GameStrings.festivalLimitedTag($0.festival)) }
@@ -85,7 +85,8 @@ struct DiarySheetView: View {
                         treasuresSection
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
             .background(RoomTheme.cream.ignoresSafeArea())
             .navigationTitle(GameStrings.text("diary.title"))
@@ -132,20 +133,20 @@ struct DiarySheetView: View {
         }
     }
 
-    /// One compact line (days together · progress) + thin bar + keepsake badges, so photos start in the first screen.
+    /// One compact line (days together · progress) + thin bar + keepsake badges, so 2 rows of Polaroids appear in the first viewport.
     private var scrapbookHeaderCard: some View {
         let progress = store.photoProgress
         let reached = store.reachedMilestones
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(GameStrings.format("diary.daysTogether", store.daysTogether))
-                    .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Text(GameStrings.format("diary.progressFormat", progress.got, progress.total))
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                     .monospacedDigit()
                     .foregroundStyle(RoomTheme.coralDeep)
                     .lineLimit(1)
@@ -159,7 +160,7 @@ struct DiarySheetView: View {
                         .frame(width: bar.size.width * min(1, CGFloat(progress.got) / CGFloat(max(1, progress.total))))
                 }
             }
-            .frame(height: 6)
+            .frame(height: 5)
 
             if !reached.isEmpty || !store.state.festivalCards.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -171,16 +172,18 @@ struct DiarySheetView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "rosette")
-                                        .font(.system(size: 10.5, weight: .bold))
+                                        .font(.system(size: 11, weight: .bold))
                                         .foregroundStyle(RoomTheme.gold)
                                     Text(GameStrings.milestoneTitle(m))
-                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                        .font(RoomTheme.badgeFont)
                                         .foregroundStyle(RoomTheme.ink)
                                 }
-                                .padding(.horizontal, 9)
-                                .frame(minHeight: 28)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 32)
                                 .background(RoomTheme.rewardPaper, in: Capsule())
                                 .overlay(Capsule().stroke(RoomTheme.gold.opacity(0.65), lineWidth: 1))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(GameStrings.text("milestone.sectionTitle") + " · " + GameStrings.milestoneTitle(m))
@@ -193,16 +196,18 @@ struct DiarySheetView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "snowflake")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(RoomTheme.festiveBerryText)
                                     Text(GameStrings.festivalBadge(festID))
-                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                        .font(RoomTheme.badgeFont)
                                         .foregroundStyle(RoomTheme.ink)
                                 }
-                                .padding(.horizontal, 9)
-                                .frame(minHeight: 28)
-                                .background(Color(red: 0.992, green: 0.965, blue: 0.925), in: Capsule())
-                                .overlay(Capsule().stroke(Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.65), lineWidth: 1.2))
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 32)
+                                .background(RoomTheme.festivePaper, in: Capsule())
+                                .overlay(Capsule().stroke(RoomTheme.festiveBerry.opacity(0.65), lineWidth: 1.2))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(GameStrings.festivalName(festID))
@@ -212,10 +217,10 @@ struct DiarySheetView: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+        .padding(.horizontal, 13)
+        .padding(.vertical, 9)
+        .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
     }
 
     /// Four equal-width tabs (title + count) so none is clipped, in any language.
@@ -237,13 +242,13 @@ struct DiarySheetView: View {
         } label: {
             VStack(spacing: 1) {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.75)
                 Text(badge)
-                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .monospacedDigit()
-                    .opacity(0.85)
+                    .opacity(0.9)
             }
             .foregroundStyle(active ? .white : RoomTheme.ink)
             .padding(.horizontal, 4)
@@ -252,7 +257,7 @@ struct DiarySheetView: View {
                 if active {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(RoomTheme.coral)
-                        .shadow(color: RoomTheme.coralDeep.opacity(0.45), radius: 0, y: 2)
+                        .shadow(color: RoomTheme.coralShadow.opacity(0.32), radius: 4, y: 2)
                 }
             }
             .contentShape(Rectangle())
@@ -263,7 +268,7 @@ struct DiarySheetView: View {
 
     private var coreCategoryFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 filterPill(title: GameStrings.text("common.all"), active: selectedCategory == nil) {
                     selectedCategory = nil
                 }
@@ -278,7 +283,7 @@ struct DiarySheetView: View {
 
     private var albumTierFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 filterPill(title: GameStrings.text("common.all"), active: selectedAlbumTier == nil) {
                     selectedAlbumTier = nil
                 }
@@ -294,12 +299,14 @@ struct DiarySheetView: View {
     private func filterPill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
-                .foregroundStyle(active ? .white : RoomTheme.ink)
+                .font(RoomTheme.controlFont)
+                .foregroundStyle(active ? RoomTheme.rareBadgeInk : RoomTheme.ink)
                 .padding(.horizontal, 13)
-                .padding(.vertical, 6.5)
-                .background(active ? RoomTheme.gold : RoomTheme.paper, in: Capsule())
+                .frame(minHeight: 34)
+                .background(active ? RoomTheme.rareBadgeFill : RoomTheme.paper, in: Capsule())
                 .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.75), lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -335,7 +342,7 @@ struct DiarySheetView: View {
         let festivalPhoto = DiaryCatalog.festivalPhotoDef(id)
         let highlighted = unlocked && (isRare || tier == .dream || tier == .season || festivalPhoto != nil)
         let strokeColor: Color = if unlocked && festivalPhoto != nil {
-            Color(red: 0.706, green: 0.325, blue: 0.357).opacity(0.85)
+            RoomTheme.festiveBerry.opacity(0.85)
         } else if highlighted {
             RoomTheme.gold.opacity(0.85)
         } else {
@@ -347,39 +354,39 @@ struct DiarySheetView: View {
                 inspectingPhoto = InspectingPhotoItem(id: id, isRare: isRare, tier: tier)
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 ZStack(alignment: .topTrailing) {
                     if unlocked {
                         Image(id)
                             .resizable()
                             .scaledToFill()
-                            .frame(height: 82)
+                            .frame(height: 80)
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     } else {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(RoomTheme.track.opacity(0.75))
-                            .frame(height: 82)
+                            .frame(height: 80)
                             .overlay {
                                 Image(systemName: "camera.aperture")
                                     .font(.system(size: 20))
-                                    .foregroundStyle(RoomTheme.secondary.opacity(0.38))
+                                    .foregroundStyle(RoomTheme.secondary.opacity(0.42))
                             }
                     }
 
                     if unlocked, let tier {
                         Text(tier.stars)
-                            .font(.system(size: 8.5, weight: .black))
-                            .foregroundStyle(.white)
+                            .font(RoomTheme.badgeFont)
+                            .foregroundStyle(RoomTheme.rareBadgeInk)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(RoomTheme.gold, in: Capsule())
+                            .background(RoomTheme.rareBadgeFill, in: Capsule())
                             .padding(4)
                     } else if unlocked && isRare {
                         Text("✦")
-                            .font(.system(size: 10.5, weight: .black, design: .rounded))
+                            .font(RoomTheme.badgeFont)
                             .foregroundStyle(RoomTheme.rareBadgeInk)
-                            .frame(width: 18, height: 18)
+                            .frame(width: 19, height: 19)
                             .background(RoomTheme.rareBadgeFill, in: Circle())
                             .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
                             .padding(4)
@@ -388,20 +395,24 @@ struct DiarySheetView: View {
                 }
 
                 Text(unlocked ? GameStrings.photoTitle(id) : lockedHint)
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(unlocked ? RoomTheme.ink : RoomTheme.secondary.opacity(0.78))
+                    .font(RoomTheme.badgeFont)
+                    .foregroundStyle(unlocked ? RoomTheme.ink : RoomTheme.secondary)
                     .lineLimit(1)
-                    .padding(.bottom, 4)
+                    .minimumScaleFactor(0.8)
+                    .padding(.bottom, 3)
             }
             .padding(.horizontal, 6)
             .padding(.top, 6)
-            .padding(.bottom, 5)
-            .background(unlocked ? (festivalPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white) : RoomTheme.paper.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.bottom, 4)
+            .background(
+                unlocked ? (festivalPhoto != nil ? RoomTheme.festivePaper : RoomTheme.polaroidPaper) : RoomTheme.paper.opacity(0.75),
+                in: RoundedRectangle(cornerRadius: 10)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(strokeColor, lineWidth: highlighted ? 1.5 : 1)
             )
-            .shadow(color: RoomTheme.ink.opacity(unlocked ? 0.13 : 0.04), radius: unlocked ? 5 : 2, y: unlocked ? 3 : 1)
+            .shadow(color: .black.opacity(unlocked ? 0.12 : 0.04), radius: unlocked ? 5 : 2, y: unlocked ? 3 : 1)
             .rotationEffect(.degrees(tilt))
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
@@ -414,13 +425,13 @@ struct DiarySheetView: View {
             VStack(spacing: 10) {
                 HStack {
                     Text(GameStrings.text("diary.treasureRegularSection"))
-                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                         .foregroundStyle(RoomTheme.ink)
                     Spacer()
                     Text(DiaryOuting.outingUnlocked(store.state)
                         ? GameStrings.format("diary.treasureProgress", store.treasureCount, DiaryCatalog.treasures.count)
                         : GameStrings.text("diary.treasureLocked"))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                         .foregroundStyle(RoomTheme.secondary)
                 }
 
@@ -430,11 +441,11 @@ struct DiarySheetView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(GameStrings.text("diary.treasureSeasonSection"))
-                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                         .foregroundStyle(RoomTheme.ink)
                     Spacer()
                     Text(GameStrings.format("diary.treasureSeasonProgress", store.seasonTreasureCount, DiaryCatalog.seasonTreasures.count))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                         .foregroundStyle(RoomTheme.coralDeep)
                 }
 
@@ -443,11 +454,11 @@ struct DiarySheetView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Text(GameStrings.format("diary.treasureSeasonHint", GameStrings.seasonName(season), GameStrings.seasonMonths(season)))
-                                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                                .font(RoomTheme.controlFont)
                                 .foregroundStyle(isCurrent ? RoomTheme.coralDeep : RoomTheme.secondary)
                             if isCurrent {
                                 Text(GameStrings.text("shop.inSeasonBadge"))
-                                    .font(.system(size: 9.5, weight: .black, design: .rounded))
+                                    .font(RoomTheme.badgeFont)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
@@ -464,14 +475,14 @@ struct DiarySheetView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(GameStrings.text("diary.treasureFestivalSection"))
-                            .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                             .foregroundStyle(RoomTheme.ink)
                         Spacer()
                         let got = DiaryCatalog.festivalTreasures.filter { DiaryOuting.treasureTimes(store.state, id: $0.id) > 0 }.count
                         Text("\(got)/\(DiaryCatalog.festivalTreasures.count)")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
                             .monospacedDigit()
-                            .foregroundStyle(Color(red: 0.706, green: 0.325, blue: 0.357))
+                            .foregroundStyle(RoomTheme.festiveBerryText)
                     }
                     treasureGrid(DiaryCatalog.festivalTreasures)
                 }
@@ -500,22 +511,23 @@ struct DiarySheetView: View {
                                     .frame(width: 56, height: 56)
                                     .overlay {
                                         Text("?")
-                                            .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                            .foregroundStyle(RoomTheme.secondary.opacity(0.5))
+                                            .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3))
+                                            .foregroundStyle(RoomTheme.secondary.opacity(0.55))
                                     }
                             }
                             if found {
+                                let isGoldBadge = treasure.rarity == .legend
                                 Text(GameStrings.format("diary.treasureCount", count))
-                                    .font(.system(size: 9.5, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
+                                    .font(RoomTheme.badgeFont)
+                                    .foregroundStyle(isGoldBadge ? RoomTheme.rareBadgeInk : .white)
+                                    .padding(.horizontal, 5.5)
                                     .padding(.vertical, 2)
-                                    .background(treasure.rarity == .legend ? RoomTheme.gold : RoomTheme.coral, in: Capsule())
+                                    .background(isGoldBadge ? RoomTheme.rareBadgeFill : RoomTheme.coral, in: Capsule())
                             }
                         }
                         Text(found ? GameStrings.treasureName(treasure.id) : "？？？")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .foregroundStyle(found ? RoomTheme.ink : RoomTheme.secondary.opacity(0.65))
+                            .font(RoomTheme.badgeFont)
+                            .foregroundStyle(found ? RoomTheme.ink : RoomTheme.secondary)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
@@ -547,8 +559,6 @@ private struct PhotoDetailSheet: View {
         NavigationStack {
             ScrollView {
                 let festPhoto = DiaryCatalog.festivalPhotoDef(photoID)
-                let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
-                let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
                 VStack(spacing: 18) {
                     ZStack(alignment: .top) {
                         VStack(spacing: 14) {
@@ -561,44 +571,44 @@ private struct PhotoDetailSheet: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 8) {
                                     Text(GameStrings.photoTitle(photoID))
-                                        .font(.system(size: 21, weight: .heavy, design: .rounded))
+                                        .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3))
                                         .foregroundStyle(RoomTheme.ink)
                                     if let fest = festPhoto {
                                         Text(GameStrings.festivalLimitedTag(fest.festival))
-                                            .font(.system(size: 10.5, weight: .black))
+                                            .font(RoomTheme.badgeFont)
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 3)
-                                            .background(berry, in: Capsule())
+                                            .background(RoomTheme.festiveBerry, in: Capsule())
                                     } else if let tier {
                                         Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
-                                            .font(.system(size: 10.5, weight: .black))
-                                            .foregroundStyle(.white)
+                                            .font(RoomTheme.badgeFont)
+                                            .foregroundStyle(RoomTheme.rareBadgeInk)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 3)
-                                            .background(RoomTheme.gold, in: Capsule())
+                                            .background(RoomTheme.rareBadgeFill, in: Capsule())
                                     } else if isRare {
                                         Text(GameStrings.text("diary.rareSparkleBadge"))
-                                            .font(.system(size: 10.5, weight: .black))
+                                            .font(RoomTheme.badgeFont)
                                             .foregroundStyle(RoomTheme.rareBadgeInk)
                                             .lineLimit(1)
                                             .fixedSize(horizontal: true, vertical: false)
                                             .padding(.horizontal, 8)
-                                            .frame(height: 20)
+                                            .frame(height: 22)
                                             .background(RoomTheme.rareBadgeFill, in: Capsule())
                                     }
                                     Spacer()
                                 }
 
                                 Text(GameStrings.photoCaption(photoID))
-                                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                                    .font(RoomTheme.font(15, weight: .medium, relativeTo: .body))
                                     .foregroundStyle(RoomTheme.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
 
                                 if let capturedAt {
                                     Text(DayClock.date(fromEpochMs: capturedAt).formatted(date: .abbreviated, time: .omitted))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(RoomTheme.secondary.opacity(0.7))
+                                        .font(RoomTheme.badgeFont)
+                                        .foregroundStyle(RoomTheme.secondary)
                                         .frame(maxWidth: .infinity, alignment: .trailing)
                                         .padding(.top, 4)
                                 }
@@ -607,20 +617,20 @@ private struct PhotoDetailSheet: View {
                             .padding(.bottom, 6)
                         }
                         .padding(16)
-                        .background(festPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(festPhoto != nil ? RoomTheme.festivePaper : RoomTheme.polaroidPaper, in: RoundedRectangle(cornerRadius: 14))
                         .overlay {
                             if festPhoto != nil {
                                 ZStack {
-                                    RoundedRectangle(cornerRadius: 14).stroke(pine, lineWidth: 2).padding(4)
-                                    RoundedRectangle(cornerRadius: 11).stroke(berry, lineWidth: 1.2).padding(8)
+                                    RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.festivePine, lineWidth: 2).padding(4)
+                                    RoundedRectangle(cornerRadius: 11).stroke(RoomTheme.festiveBerry, lineWidth: 1.2).padding(8)
                                 }
                             } else {
                                 RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1)
                             }
                         }
-                        .shadow(color: RoomTheme.ink.opacity(0.18), radius: 14, y: 8)
+                        .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
 
-                        WashiTapeStrip(tint: (festPhoto != nil ? pine : RoomTheme.coral).opacity(0.48), width: 64)
+                        WashiTapeStrip(tint: (festPhoto != nil ? RoomTheme.festivePine : RoomTheme.coral).opacity(0.48), width: 64)
                             .offset(y: -6)
                     }
 
@@ -661,20 +671,20 @@ private struct TreasureDetailSheet: View {
                     .background(RoomTheme.rewardPaper, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
 
                 Text(GameStrings.treasureName(treasure.id))
-                    .font(.system(size: 21, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(21, weight: .heavy, relativeTo: .title3))
                     .foregroundStyle(RoomTheme.ink)
 
                 HStack(spacing: 6) {
                     if let season = treasure.season {
                         Text(GameStrings.format("diary.treasureSeasonHint", GameStrings.seasonName(season), GameStrings.seasonMonths(season)))
-                            .font(.system(size: 12, weight: .black, design: .rounded))
-                            .foregroundStyle(.white)
+                            .font(RoomTheme.font(12, weight: .black, relativeTo: .caption1))
+                            .foregroundStyle(RoomTheme.rareBadgeInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(RoomTheme.gold, in: Capsule())
+                            .background(RoomTheme.rareBadgeFill, in: Capsule())
                     }
                     Text(GameStrings.format("outing.arrivalRepeat", count))
-                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .font(RoomTheme.font(12, weight: .black, relativeTo: .caption1))
                         .foregroundStyle(RoomTheme.coralDeep)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -682,7 +692,7 @@ private struct TreasureDetailSheet: View {
                 }
 
                 Text(GameStrings.treasureFirst(treasure.id))
-                    .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                    .font(RoomTheme.font(14.5, weight: .medium, relativeTo: .body))
                     .foregroundStyle(RoomTheme.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)

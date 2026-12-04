@@ -97,11 +97,11 @@ struct ShopSheetView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(15.5, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(RoomTheme.ink)
                 if isInSeason {
                     Text(GameStrings.text("shop.inSeasonBadge"))
-                        .font(.system(size: 10.5, weight: .black, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
@@ -134,18 +134,18 @@ struct ShopSheetView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [RoomTheme.rewardPaper, RoomTheme.cream],
+                            colors: [RoomTheme.rewardPaper, RoomTheme.recessedLinen],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .frame(height: 76)
+                    .frame(height: 80)
 
                 Ellipse()
                     .fill(RoomTheme.wood.opacity(0.32))
                     .frame(width: 50, height: 10)
                     .blur(radius: 3)
-                    .offset(y: 25)
+                    .offset(y: 26)
 
                 Image(def.id.assetName)
                     .resizable()
@@ -154,69 +154,74 @@ struct ShopSheetView: View {
                     .opacity(lock == nil ? 1.0 : 0.45)
 
                 VStack {
-                    HStack {
+                    HStack(alignment: .top) {
                         Text(GameStrings.roomName(def.room))
-                            .font(.system(size: 8.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.badgeFont)
                             .foregroundStyle(RoomTheme.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                            .padding(.horizontal, 5)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(RoomTheme.paper.opacity(0.9), in: Capsule())
-                        Spacer()
+                            .background(RoomTheme.paper.opacity(0.92), in: Capsule())
+                            .padding(.leading, 4)
+                            .padding(.top, 4)
+                        Spacer(minLength: 2)
                         if onSale && !owned {
                             Text(GameStrings.text("shop.saleBadge"))
-                                .font(.system(size: 8.5, weight: .black, design: .rounded))
+                                .font(RoomTheme.badgeFont)
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
+                                .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(RoomTheme.coral, in: Capsule())
+                                .padding(.trailing, 4)
+                                .padding(.top, 4)
                         } else if !owned && lock == nil {
                             Button {
                                 store.toggleWishlist(def.id)
                             } label: {
                                 Image(systemName: isWish ? "heart.fill" : "heart")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(isWish ? RoomTheme.heartPink : RoomTheme.secondary.opacity(0.65))
-                                    .frame(width: 30, height: 30)
-                                    .contentShape(Circle())
-                                    .background(RoomTheme.paper.opacity(0.92), in: Circle())
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(isWish ? RoomTheme.heartPink : RoomTheme.secondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(RoomTheme.paper.opacity(0.94), in: Circle())
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(GameStrings.text("shop.wishlistTag") + " · " + GameStrings.furnitureName(def.id))
                         }
                     }
                     Spacer()
                 }
-                .padding(4)
             }
+            .frame(height: 80)
 
             VStack(spacing: 2) {
                 Text(GameStrings.furnitureName(def.id))
-                    .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.controlFont)
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
 
                 if onSale && !owned {
                     Text("\(basePrice)")
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .strikethrough()
-                        .foregroundStyle(RoomTheme.secondary.opacity(0.7))
+                        .foregroundStyle(RoomTheme.secondary)
                 } else if isWish && !owned {
                     Text(GameStrings.text("shop.wishlistTag"))
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(RoomTheme.coralDeep)
                 }
             }
 
             if owned {
                 Label(GameStrings.text("shop.owned"), systemImage: "checkmark.seal.fill")
-                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(RoomTheme.darkMint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 36)
                     .background(RoomTheme.paleMint, in: Capsule())
             } else if let lock {
                 let lockText: String = switch lock {
@@ -228,29 +233,26 @@ struct ShopSheetView: View {
                     GameStrings.format("shop.xueqiuLocked", lv)
                 }
                 Label(lockText, systemImage: "lock.fill")
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(RoomTheme.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 36)
                     .background(RoomTheme.track, in: Capsule())
             } else if purchaseStatus == .saving {
                 Text(GameStrings.text("common.saving"))
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6.5)
+                    .frame(maxWidth: .infinity, minHeight: 36)
                     .background(RoomTheme.secondary, in: Capsule())
             } else if purchaseStatus == .retrySave {
                 Button(GameStrings.text("save.retry")) {
                     store.retrySaveNow()
                 }
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .font(RoomTheme.badgeFont)
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6.5)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(RoomTheme.coral, in: Capsule())
                 .buttonStyle(CraftIconBadgeButtonStyle())
             } else {
@@ -260,18 +262,19 @@ struct ShopSheetView: View {
                     HStack(spacing: 4) {
                         AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 14, tint: canAfford ? .white : RoomTheme.gold)
                         Text(canAfford ? "\(price)" : GameStrings.format("shop.shortCoins", max(0, price - store.availableCoinsForPurchase)))
-                            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.font(11.5, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
                             .monospacedDigit()
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            .minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(canAfford ? .white : RoomTheme.ink)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6.5)
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background(
                         Capsule().fill(canAfford ? RoomTheme.coral : RoomTheme.chipBg)
-                            .shadow(color: canAfford ? RoomTheme.coralDeep.opacity(0.6) : .clear, radius: 0, y: 2)
+                            .shadow(color: canAfford ? RoomTheme.coralShadow.opacity(0.32) : .clear, radius: 4, y: 2)
                     )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
             }
@@ -285,7 +288,7 @@ struct ShopSheetView: View {
                     lineWidth: (onSale || (isWish && !owned)) ? 1.8 : 1.1
                 )
         )
-        .shadow(color: RoomTheme.ink.opacity(0.08), radius: 5, y: 3)
+        .shadow(color: .black.opacity(0.06), radius: 5, y: 3)
     }
 
     private func skinCard(_ def: RoomSkinDef) -> some View {
@@ -311,13 +314,13 @@ struct ShopSheetView: View {
                         } else {
                             Image(systemName: "house.fill")
                                 .font(.system(size: 30))
-                                .foregroundStyle(RoomTheme.wood)
+                                .foregroundStyle(RoomTheme.woodDeep)
                         }
                     }
 
                 if onSale && !owned {
                     Text(GameStrings.text("shop.saleBadge"))
-                        .font(.system(size: 9.5, weight: .black, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
@@ -328,54 +331,49 @@ struct ShopSheetView: View {
 
             VStack(spacing: 2) {
                 Text(GameStrings.roomSkinName(def.id))
-                    .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                     .foregroundStyle(RoomTheme.ink)
                 if onSale && !owned {
                     Text("\(def.price)")
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .font(RoomTheme.badgeFont)
                         .strikethrough()
-                        .foregroundStyle(RoomTheme.secondary.opacity(0.7))
+                        .foregroundStyle(RoomTheme.secondary)
                 }
             }
 
             if equipped {
                 Label(GameStrings.text("shop.skinEquipped"), systemImage: "checkmark.seal.fill")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                     .foregroundStyle(RoomTheme.darkMint)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background(RoomTheme.paleMint, in: Capsule())
             } else if owned {
                 Button(GameStrings.text("shop.skinUse")) {
                     store.equipRoomSkin(def.id)
                 }
-                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                .font(RoomTheme.controlFont)
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8.5)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(RoomTheme.coral, in: Capsule())
             } else if !unlocked {
                 Label(GameStrings.format("shop.themeLocked", DiaryThemes.themeUnlockLevel()), systemImage: "lock.fill")
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.badgeFont)
                     .foregroundStyle(RoomTheme.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background(RoomTheme.track, in: Capsule())
             } else if purchaseStatus == .saving {
                 Text(GameStrings.text("common.saving"))
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8.5)
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background(RoomTheme.secondary, in: Capsule())
             } else if purchaseStatus == .retrySave {
                 Button(GameStrings.text("save.retry")) {
                     store.retrySaveNow()
                 }
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8.5)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(RoomTheme.coral, in: Capsule())
                 .buttonStyle(CraftIconBadgeButtonStyle())
             } else {
@@ -385,12 +383,11 @@ struct ShopSheetView: View {
                     HStack(spacing: 4) {
                         AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 14, tint: canAfford ? .white : RoomTheme.gold)
                         Text(canAfford ? "\(price)" : GameStrings.format("shop.shortCoins", max(0, price - store.availableCoinsForPurchase)))
-                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.controlFont)
                             .monospacedDigit()
                     }
                     .foregroundStyle(canAfford ? .white : RoomTheme.ink)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8.5)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Capsule().fill(canAfford ? RoomTheme.coral : RoomTheme.chipBg))
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
@@ -399,7 +396,7 @@ struct ShopSheetView: View {
         .padding(10)
         .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(equipped ? RoomTheme.mint : RoomTheme.wood.opacity(0.65), lineWidth: equipped ? 1.8 : 1.1))
-        .shadow(color: RoomTheme.ink.opacity(0.08), radius: 5, y: 3)
+        .shadow(color: .black.opacity(0.06), radius: 5, y: 3)
     }
 
     private func skinSwatchColor(_ id: RoomSkinID) -> Color {

@@ -81,11 +81,13 @@ struct BasketSheetView: View {
                             Button(GameStrings.text("outing.basketUnpack")) {
                                 store.unpackBasket()
                             }
-                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.controlFont)
                             .foregroundStyle(RoomTheme.coralDeep)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 13)
+                            .frame(minHeight: 38)
                             .background(RoomTheme.paleCoral, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                     }
                     .padding(14)
@@ -93,7 +95,7 @@ struct BasketSheetView: View {
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1.2))
 
                     Text(candidates.isEmpty ? GameStrings.text("outing.basketNoItems") : GameStrings.text("outing.basketPickHint"))
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(RoomTheme.controlFont)
                         .foregroundStyle(RoomTheme.secondary)
                         .multilineTextAlignment(.center)
 
@@ -109,12 +111,12 @@ struct BasketSheetView: View {
                                             .scaledToFit()
                                             .frame(width: 44, height: 44)
                                         Text(GameStrings.itemName(entry.item))
-                                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                            .font(RoomTheme.badgeFont)
                                             .foregroundStyle(RoomTheme.ink)
                                             .lineLimit(1)
                                         if let uses = entry.usesLeft {
                                             Text("×\(uses)")
-                                                .font(.system(size: 10, weight: .black, design: .rounded))
+                                                .font(RoomTheme.badgeFont)
                                                 .foregroundStyle(RoomTheme.coralDeep)
                                         }
                                     }
@@ -177,11 +179,11 @@ struct OutingArrivalOverlayView: View {
 
                             if let season = treasureSeason {
                                 Text(GameStrings.seasonName(season))
-                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
-                                    .foregroundStyle(.white)
+                                    .font(RoomTheme.badgeFont)
+                                    .foregroundStyle(RoomTheme.rareBadgeInk)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(RoomTheme.gold, in: Capsule())
+                                    .background(RoomTheme.rareBadgeFill, in: Capsule())
                             }
                         }
                     }
@@ -201,11 +203,11 @@ struct OutingArrivalOverlayView: View {
                                 Text(arrival.isNewTreasure
                                     ? GameStrings.text("outing.arrivalNew")
                                     : GameStrings.format("outing.arrivalRepeat", arrival.count))
-                                    .font(.system(size: 11, weight: .black, design: .rounded))
-                                    .foregroundStyle(arrival.isNewTreasure ? .white : RoomTheme.ink)
+                                    .font(RoomTheme.badgeFont)
+                                    .foregroundStyle(arrival.isNewTreasure ? .white : RoomTheme.rareBadgeInk)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
-                                    .background(arrival.isNewTreasure ? RoomTheme.coral : RoomTheme.gold, in: Capsule())
+                                    .background(arrival.isNewTreasure ? RoomTheme.coral : RoomTheme.rareBadgeFill, in: Capsule())
                                     .offset(x: 8, y: -8)
                             }
                             .padding(.top, 6)
@@ -559,6 +561,7 @@ struct CompanionReportShareButton: View {
         .task(id: "\(report.days)-\(GameLocalization.shared.cacheSignature)") {
             let poster = CompanionReportPosterView(report: report, compact: false)
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.gold.opacity(0.65), lineWidth: 2).padding(8))
+                .environment(\.colorScheme, .light)
             let renderer = ImageRenderer(content: poster)
             renderer.scale = 2.0
             #if canImport(UIKit)
@@ -689,21 +692,21 @@ struct PolaroidPostcardView: View {
                             .foregroundStyle(RoomTheme.ink)
                         if let fest = festivalPhoto {
                             Text(GameStrings.festivalLimitedTag(fest.festival))
-                                .font(.system(size: 10.5, weight: .black, design: .rounded))
+                                .font(.system(size: 11, weight: .black, design: .rounded))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(xmasBerry, in: Capsule())
                         } else if let tier = albumTier {
                             Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
-                                .font(.system(size: 10.5, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(goldAccent, in: Capsule())
+                                .background(RoomTheme.rareBadgeFill, in: Capsule())
                         } else if isRare {
                             Text(GameStrings.text("diary.rareSparkleBadge"))
-                                .font(.system(size: 10, weight: .black, design: .rounded))
+                                .font(.system(size: 11, weight: .black, design: .rounded))
                                 .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -733,6 +736,7 @@ struct PolaroidPostcardView: View {
             .padding(24)
         }
         .frame(width: 348, height: 464)
+        .environment(\.colorScheme, .light)
     }
 }
 
@@ -796,6 +800,7 @@ struct PostcardShareButton: View {
             createdAt: createdAt,
             calendar: calendar
         )
+        .environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 2.0
         #if canImport(UIKit)
@@ -816,10 +821,6 @@ struct FestivalSheetView: View {
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
     @State private var lastClaimedStep: Int?
-
-    private let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
-    private let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
-    private let xmasPaper = Color(red: 0.992, green: 0.965, blue: 0.925)
 
     var body: some View {
         NavigationStack {
@@ -843,22 +844,22 @@ struct FestivalSheetView: View {
                                         .frame(width: 44, height: 44)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(GameStrings.festivalName(def.id))
-                                            .font(.system(size: 18, weight: .heavy, design: .rounded))
-                                            .foregroundStyle(berry)
+                                            .font(RoomTheme.headlineFont)
+                                            .foregroundStyle(RoomTheme.festiveBerryText)
                                         Text("\(def.fromMonth).\(def.fromDay)–\(def.toMonth).\(def.toDay) · \(GameStrings.format("festival.\(def.id.rawValue).currencyCount", progress.points))")
-                                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                                            .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote))
                                             .foregroundStyle(RoomTheme.coralDeep)
                                     }
                                     Spacer()
                                 }
                                 Text(GameStrings.text(endingSoon ? "festival.\(def.id.rawValue).hintEnding" : "festival.\(def.id.rawValue).hintNormal"))
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .font(RoomTheme.font(12, weight: .semibold, relativeTo: .caption1))
                                     .foregroundStyle(RoomTheme.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .padding(14)
-                            .background(xmasPaper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(pine.opacity(0.6), lineWidth: 1.4))
+                            .background(RoomTheme.festivePaper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(RoomTheme.festivePine.opacity(0.65), lineWidth: 1.4))
 
                             // 5 Cumulative Stations
                             VStack(spacing: 9) {
@@ -884,24 +885,24 @@ struct FestivalSheetView: View {
                                                     .frame(width: 34, height: 34)
                                                 Image(systemName: "pawprint.fill")
                                                     .font(.system(size: 15, weight: .bold))
-                                                    .foregroundStyle(RoomTheme.coral)
+                                                    .foregroundStyle(RoomTheme.coralDeep)
                                                     .rotationEffect(.degrees(-12))
                                             } else {
                                                 Circle()
                                                     .fill(isReady ? RoomTheme.coral : RoomTheme.track)
                                                     .frame(width: 34, height: 34)
                                                 Text("\(station.step)")
-                                                    .font(.system(size: 14, weight: .black, design: .rounded))
+                                                    .font(RoomTheme.font(14, weight: .black, relativeTo: .subheadline))
                                                     .foregroundStyle(isReady ? .white : RoomTheme.secondary)
                                             }
                                         }
 
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(GameStrings.festivalStationTitle(def.id, step: station.step))
-                                                .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                                                .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
                                                 .foregroundStyle(RoomTheme.ink)
                                             Text(subtitle)
-                                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                                .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
                                                 .foregroundStyle(isReady ? RoomTheme.coralDeep : RoomTheme.secondary)
                                                 .fixedSize(horizontal: false, vertical: true)
                                         }
@@ -918,26 +919,28 @@ struct FestivalSheetView: View {
                                                     }
                                                 }
                                             }
-                                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                                            .font(RoomTheme.controlFont)
                                             .foregroundStyle(.white)
-                                            .padding(.horizontal, 13)
-                                            .padding(.vertical, 7)
+                                            .padding(.horizontal, 14)
+                                            .frame(minHeight: 38)
                                             .background(RoomTheme.coral, in: Capsule())
-                                            .shadow(color: RoomTheme.coralDeep.opacity(0.45), radius: 2, y: 1.5)
+                                            .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 4, y: 2)
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
                                             .buttonStyle(.plain)
                                             .accessibilityIdentifier("festivalClaimButton_\(station.step)")
                                         } else if isClaimed {
                                             Text(GameStrings.text("festival.claimed"))
-                                                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                                .foregroundStyle(pine)
+                                                .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
+                                                .foregroundStyle(RoomTheme.festivePineText)
                                                 .padding(.horizontal, 8)
                                                 .padding(.vertical, 4)
-                                                .background(pine.opacity(0.14), in: Capsule())
+                                                .background(RoomTheme.festivePine.opacity(0.16), in: Capsule())
                                         }
                                     }
                                     .padding(12)
                                     .background(
-                                        isReady ? RoomTheme.rewardPaper : (isClaimed ? pine.opacity(0.08) : RoomTheme.paper),
+                                        isReady ? RoomTheme.rewardPaper : (isClaimed ? RoomTheme.festivePine.opacity(0.10) : RoomTheme.paper),
                                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                                     )
                                     .overlay(
@@ -960,13 +963,13 @@ struct FestivalSheetView: View {
                                 return GameStrings.text(allDone ? "festival.\(def.id.rawValue).allDone" : "festival.\(def.id.rawValue).stampPrompt")
                             }()
                             Text(quoteText)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .font(RoomTheme.font(13, weight: .semibold, relativeTo: .footnote))
                                 .foregroundStyle(RoomTheme.ink)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(13)
                                 .frame(maxWidth: .infinity)
-                                .background(xmasPaper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(RoomTheme.festivePaper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1))
 
                             if hasCard {
@@ -974,7 +977,7 @@ struct FestivalSheetView: View {
                                     dismiss()
                                     store.openFestivalCard(def.id)
                                 }
-                                .buttonStyle(WarmButtonStyle(fill: berry, shadowColor: berry.opacity(0.6)))
+                                .buttonStyle(WarmButtonStyle(fill: RoomTheme.festiveBerry, shadowColor: RoomTheme.festiveBerry.opacity(0.6)))
                                 .accessibilityIdentifier("festivalRewatchCardButton")
                             }
                         }
@@ -1104,6 +1107,7 @@ struct FestivalCardPosterView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .frame(width: compact ? nil : 360)
+        .environment(\.colorScheme, .light)
     }
 }
 
@@ -1131,6 +1135,7 @@ struct FestivalCardShareButton: View {
         }
         .task(id: "\(festival.rawValue)-\(daysTogether)-\(isDuo)-\(GameLocalization.shared.cacheSignature)") {
             let poster = FestivalCardPosterView(festival: festival, daysTogether: daysTogether, isDuo: isDuo, compact: false)
+                .environment(\.colorScheme, .light)
             let renderer = ImageRenderer(content: poster)
             renderer.scale = 2.0
             #if canImport(UIKit)

@@ -23,7 +23,7 @@ struct OrderDetailSheetView: View {
         let totalStories = DiaryBalance.default.stories.milestones.count
         let rerollsLeft = max(0, DiaryBalance.default.orders.freeRerollsPerDay - store.state.orders.rerollsUsedToday)
         let isDeliverySaving = store.isSaving && !store.pendingOrderDeliveries.isEmpty
-        let specialAccent: Color = isFestival ? Color(red: 0.706, green: 0.325, blue: 0.357) : RoomTheme.gold
+        let specialAccent: Color = isFestival ? RoomTheme.festiveBerry : RoomTheme.gold
 
         NavigationStack {
             ScrollView {
@@ -39,22 +39,22 @@ struct OrderDetailSheetView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text(GameStrings.format("order.detailTitle", GameStrings.customerName(order.customer)))
-                                    .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                    .font(RoomTheme.headlineFont)
                                     .foregroundStyle(RoomTheme.ink)
                                 if isFestival {
                                     Text(GameStrings.text("festival.christmas.orderBadge"))
-                                        .font(.system(size: 10, weight: .black, design: .rounded))
+                                        .font(RoomTheme.badgeFont)
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
-                                        .background(specialAccent, in: Capsule())
+                                        .background(RoomTheme.festiveBerry, in: Capsule())
                                 } else if isWeekend {
                                     Text(GameStrings.text("weekend.badge"))
-                                        .font(.system(size: 10, weight: .black, design: .rounded))
-                                        .foregroundStyle(.white)
+                                        .font(RoomTheme.badgeFont)
+                                        .foregroundStyle(RoomTheme.rareBadgeInk)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
-                                        .background(RoomTheme.gold, in: Capsule())
+                                        .background(RoomTheme.rareBadgeFill, in: Capsule())
                                 }
                             }
                             if isFestival {
@@ -112,11 +112,13 @@ struct OrderDetailSheetView: View {
                                         if isPinned { store.clearTarget() }
                                         else { store.setTarget(item: item, orderID: order.id) }
                                     }
-                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                    .font(RoomTheme.controlFont)
                                     .foregroundStyle(isPinned ? RoomTheme.coralDeep : RoomTheme.ink)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 13)
+                                    .frame(minHeight: 38)
                                     .background(isPinned ? RoomTheme.paleCoral : RoomTheme.chipBg, in: Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
                             }
                             .padding(12)
@@ -437,14 +439,12 @@ struct PhotoRevealOverlayView: View {
         let isRare = DiaryShareContent.isRarePhoto(id: photoID)
         let albumTier = DiaryCatalog.albumPhotoDef(photoID)?.tier
         let festivalPhoto = DiaryCatalog.festivalPhotoDef(photoID)
-        let pine = Color(red: 0.373, green: 0.541, blue: 0.420)
-        let berry = Color(red: 0.706, green: 0.325, blue: 0.357)
 
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
             VStack(spacing: 16) {
                 Text(GameStrings.text("diary.newPhotoTitle"))
-                    .font(.system(size: 19, weight: .heavy, design: .rounded))
+                    .font(RoomTheme.font(19, weight: .heavy, relativeTo: .title3))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
 
@@ -458,65 +458,68 @@ struct PhotoRevealOverlayView: View {
 
                         if let fest = festivalPhoto {
                             Text(GameStrings.festivalLimitedTag(fest.festival))
-                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .font(RoomTheme.badgeFont)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 9)
-                                .frame(height: 20)
-                                .background(berry, in: Capsule())
+                                .frame(minHeight: 22)
+                                .background(RoomTheme.festiveBerry, in: Capsule())
                         } else if let tier = albumTier {
                             Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
-                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .font(RoomTheme.badgeFont)
                                 .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .lineLimit(1)
                                 .padding(.horizontal, 9)
-                                .frame(height: 20)
+                                .frame(minHeight: 22)
                                 .background(RoomTheme.rareBadgeFill, in: Capsule())
                         } else if isRare {
                             Text(GameStrings.text("diary.rareSparkleBadge"))
-                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .font(RoomTheme.badgeFont)
                                 .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .lineLimit(1)
                                 .padding(.horizontal, 9)
-                                .frame(height: 20)
+                                .frame(minHeight: 22)
                                 .background(RoomTheme.rareBadgeFill, in: Capsule())
                                 .accessibilityIdentifier("photoRevealRareBadge")
                         }
 
                         Text(GameStrings.photoTitle(photoID))
-                            .font(.system(size: 20, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3))
                             .foregroundStyle(RoomTheme.ink)
                             .multilineTextAlignment(.center)
 
                         Text(GameStrings.photoRevealSubtitle(photoID))
-                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(isRare || albumTier == .season ? Color(red: 0.72, green: 0.50, blue: 0.12) : RoomTheme.coralDeep.opacity(0.88))
+                            .font(RoomTheme.controlFont)
+                            .foregroundStyle(isRare || albumTier == .season ? RoomTheme.gold : RoomTheme.coralDeep)
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("photoRevealSubtitle")
 
                         Text(GameStrings.photoCaption(photoID))
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(RoomTheme.bodyFont)
                             .foregroundStyle(RoomTheme.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.bottom, 4)
                     }
                     .padding(16)
-                    .background(festivalPhoto != nil ? Color(red: 0.992, green: 0.965, blue: 0.925) : Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .background(festivalPhoto != nil ? RoomTheme.festivePaper : RoomTheme.polaroidPaper, in: RoundedRectangle(cornerRadius: 14))
                     .overlay {
                         if festivalPhoto != nil {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 14)
-                                    .stroke(pine, lineWidth: 2)
+                                    .stroke(RoomTheme.festivePine, lineWidth: 2)
                                     .padding(4)
                                 RoundedRectangle(cornerRadius: 11)
-                                    .stroke(berry, lineWidth: 1.2)
+                                    .stroke(RoomTheme.festiveBerry, lineWidth: 1.2)
                                     .padding(8)
                             }
+                        } else {
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1)
                         }
                     }
                     .shadow(color: .black.opacity(0.3), radius: 18, y: 10)
                     .rotationEffect(.degrees(-1.2))
 
-                    WashiTapeStrip(tint: (festivalPhoto != nil ? pine : RoomTheme.coral).opacity(0.55), width: 64)
+                    WashiTapeStrip(tint: (festivalPhoto != nil ? RoomTheme.festivePine : RoomTheme.coral).opacity(0.55), width: 64)
                         .offset(y: -6)
                 }
 

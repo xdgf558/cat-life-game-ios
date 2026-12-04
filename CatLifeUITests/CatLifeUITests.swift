@@ -56,6 +56,7 @@ final class CatLifeUITests: XCTestCase {
         let toybox = app.buttons["generator_cloth"]
         XCTAssertTrue(toybox.waitForExistence(timeout: 5))
         toybox.tap()
+        XCTAssertTrue(app.buttons["boardCell_0"].exists, "Merge board cells must expose VoiceOver button accessibility elements")
         sleep(1)
         attachScreenshot(named: "04-Workshop")
 
@@ -102,6 +103,17 @@ final class CatLifeUITests: XCTestCase {
         let xueqiu = app.descendants(matching: .any)["homeXueqiuButton"]
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
         XCTAssertTrue(xueqiu.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["homeRenameCatButton"].exists, "Multi-cat Home HUD must expose an explicit rename button")
+
+        // Settings sheet uses native inset-grouped List while preserving row identifiers.
+        let settingsButton = app.buttons["homeSettingsButton"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 3))
+        settingsButton.tap()
+        XCTAssertTrue(app.buttons["settingsSoundRow"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["settingsCatNamesRow"].exists)
+        attachScreenshot(named: "03-Settings-List")
+        app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap()
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
 
         // Switch to Bedroom: both Xiaoju and following Xueqiu walk in and stay interactive.
         bedroomTab.tap()
@@ -131,6 +143,7 @@ final class CatLifeUITests: XCTestCase {
         let diaryDone = app.buttons["diaryDoneButton"]
         XCTAssertTrue(diaryDone.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["diaryRenameCatButton"].exists)
+        attachScreenshot(named: "04-Diary-Grid")
         let rareBadge = app.descendants(matching: .any)["diaryRareGridBadge_photo_daily_01"]
         for _ in 0..<3 where !rareBadge.exists {
             app.swipeUp()
@@ -138,6 +151,26 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(rareBadge.waitForExistence(timeout: 2), "Unlocked rare photo must display ✦ badge in Diary grid")
         diaryDone.tap()
         XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8))
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
+
+        // Shop sheet & post-tutorial Workshop visual and navigation check.
+        let shopButton = app.buttons["homeShopButton"]
+        XCTAssertTrue(shopButton.waitForExistence(timeout: 3))
+        shopButton.tap()
+        sleep(1)
+        attachScreenshot(named: "05-Shop-Grid")
+        app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap()
+        XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
+
+        let workshopButton = app.buttons["homeWorkshopButton"]
+        XCTAssertTrue(workshopButton.waitForExistence(timeout: 3))
+        workshopButton.tap()
+        XCTAssertTrue(app.buttons["workshopHomeButton"].waitForExistence(timeout: 3))
+        attachScreenshot(named: "06-Workshop-Orders")
+        app.buttons["workshopHomeButton"].tap()
+        for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 0.8) {
+            keepPhoto.tap()
+        }
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
     }
 

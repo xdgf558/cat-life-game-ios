@@ -4844,6 +4844,144 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(store.homeShareTitle, "来看看我家小橘今天又做了什么")
     }
 
+    func testM25UIUXRedesignContrastTutorialContinuityBoardA11yAndLayoutBounds() throws {
+        let savedLang = GameLocalization.shared.language
+        defer { GameLocalization.shared.language = savedLang }
+
+        // 1. WCAG 2.1 AA contrast (>= 4.5:1) across BOTH Light and Dark appearances.
+        func relativeLuminance(_ color: UIColor) -> CGFloat {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            XCTAssertTrue(color.getRed(&r, green: &g, blue: &b, alpha: &a))
+            func linearize(_ c: CGFloat) -> CGFloat {
+                c <= 0.03928 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+        }
+        func contrastRatio(_ fg: Color, on bg: Color, style: UIUserInterfaceStyle) -> CGFloat {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let l1 = relativeLuminance(UIColor(fg).resolvedColor(with: traits))
+            let l2 = relativeLuminance(UIColor(bg).resolvedColor(with: traits))
+            let lighter = max(l1, l2)
+            let darker = min(l1, l2)
+            return (lighter + 0.05) / (darker + 0.05)
+        }
+
+        for style: UIUserInterfaceStyle in [.light, .dark] {
+            let mode = style == .dark ? "dark" : "light"
+            for (surfaceName, surface) in [
+                ("paper", RoomTheme.paper),
+                ("cream", RoomTheme.cream),
+                ("warmIvory", RoomTheme.warmIvory),
+                ("recessedLinen", RoomTheme.recessedLinen),
+                ("polaroidPaper", RoomTheme.polaroidPaper),
+            ] {
+                XCTAssertGreaterThanOrEqual(
+                    contrastRatio(RoomTheme.ink, on: surface, style: style), 4.5,
+                    "[\(mode)] ink on \(surfaceName) must meet WCAG AA 4.5:1"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    contrastRatio(RoomTheme.secondary, on: surface, style: style), 4.5,
+                    "[\(mode)] secondary on \(surfaceName) must meet WCAG AA 4.5:1"
+                )
+            }
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.paper, style: style), 4.5, "[\(mode)] coralDeep on paper")
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.cream, style: style), 4.5, "[\(mode)] coralDeep on cream")
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.paleCoral, style: style), 4.5, "[\(mode)] coralDeep on paleCoral")
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.darkMint, on: RoomTheme.paleMint, style: style), 4.5, "[\(mode)] darkMint on paleMint")
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.festiveBerryText, on: RoomTheme.festivePaper, style: style), 4.5, "[\(mode)] festiveBerryText on festivePaper")
+            XCTAssertGreaterThanOrEqual(contrastRatio(.white, on: RoomTheme.coral, style: style), 4.5, "[\(mode)] white on coral CTA")
+            XCTAssertGreaterThanOrEqual(contrastRatio(.white, on: RoomTheme.mint, style: style), 4.5, "[\(mode)] white on mint CTA")
+            XCTAssertGreaterThanOrEqual(contrastRatio(.white, on: RoomTheme.festiveBerry, style: style), 4.5, "[\(mode)] white on festiveBerry")
+            XCTAssertGreaterThanOrEqual(contrastRatio(.white, on: RoomTheme.festivePine, style: style), 4.5, "[\(mode)] white on festivePine")
+            XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.rareBadgeInk, on: RoomTheme.rareBadgeFill, style: style), 6.0, "[\(mode)] rareBadgeInk on rareBadgeFill")
+        }
+
+        // 2. Tutorial cross-screen continuity on Home: gather, merge, and bringHome all direct the player to Workshop.
+        XCTAssertEqual(HomeView.homeTutorialMessageKey(for: .meet), "tutorial.meet")
+        XCTAssertEqual(HomeView.homeTutorialMessageKey(for: .gather), "tutorial.goWorkshop")
+        XCTAssertEqual(HomeView.homeTutorialMessageKey(for: .merge), "tutorial.goWorkshop")
+        XCTAssertEqual(HomeView.homeTutorialMessageKey(for: .bringHome), "tutorial.goWorkshop")
+        XCTAssertEqual(HomeView.homeTutorialMessageKey(for: .play), "tutorial.play")
+
+        // 3. Merge board VoiceOver cell labels across all 3 supported languages.
+        let clothBall = MergeItem(chain: .cloth, level: 3)
+        GameLocalization.shared.language = .simplifiedChinese
+        XCTAssertEqual(
+            WorkshopView.boardCellAccessibilityLabel(row: 0, col: 0, item: nil, isTarget: false, isSelected: false),
+            "第 1 行第 1 列，空格"
+        )
+        XCTAssertEqual(
+            WorkshopView.boardCellAccessibilityLabel(row: 1, col: 4, item: clothBall, isTarget: true, isSelected: true),
+            "第 2 行第 5 列，小布球，3 级 · 订单需要 · 已选中"
+        )
+        GameLocalization.shared.language = .traditionalChinese
+        XCTAssertEqual(
+            WorkshopView.boardCellAccessibilityLabel(row: 6, col: 5, item: nil, isTarget: false, isSelected: false),
+            "第 7 行第 6 列，空格"
+        )
+        GameLocalization.shared.language = .english
+        XCTAssertEqual(
+            WorkshopView.boardCellAccessibilityLabel(row: 2, col: 1, item: clothBall, isTarget: true, isSelected: false),
+            "Row 3, column 2, Cloth Ball, level 3 · Needed for order"
+        )
+
+        // 4. Workshop canvas layout never collides with top HUD + order strips or bottom craft dock across device classes.
+        let viewports: [(CGSize, CGFloat, CGFloat)] = [
+            (CGSize(width: 375, height: 667), 20, 0),    // iPhone SE
+            (CGSize(width: 375, height: 812), 47, 34),   // Compact notch iPhone
+            (CGSize(width: 393, height: 852), 59, 34),   // Standard iPhone
+            (CGSize(width: 1180, height: 820), 24, 20),  // iPad landscape
+        ]
+        for (size, safeTop, safeBottom) in viewports {
+            for headerH: CGFloat in [64, 102, 140] {
+                let frame = SceneCanvasLayout.workshopFrame(
+                    in: size,
+                    safeTop: safeTop,
+                    safeBottom: safeBottom,
+                    headerHeight: headerH
+                )
+                let matRect = SceneCanvasLayout.subrect(
+                    of: frame,
+                    left: SceneCanvasLayout.workshopMat.left,
+                    top: SceneCanvasLayout.workshopMat.top,
+                    right: SceneCanvasLayout.workshopMat.right,
+                    bottom: SceneCanvasLayout.workshopMat.bottom
+                )
+                XCTAssertGreaterThanOrEqual(
+                    matRect.minY, safeTop + 48 + headerH + 8 - 0.5,
+                    "Mat top overlapped header for \(size) headerH=\(headerH)"
+                )
+                XCTAssertLessThanOrEqual(
+                    matRect.maxY, size.height - max(10, safeBottom) - 82 + 0.5,
+                    "Mat bottom overlapped craft dock for \(size) headerH=\(headerH)"
+                )
+            }
+        }
+
+        // 5. Exported PolaroidPostcardView stays warm cream daylight paper even when rendered inside Dark Mode.
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let darkWrappedPostcard = PolaroidPostcardView(
+            photoID: "photo_daily_01",
+            title: "Dawn Stretch",
+            caption: "Morning sun",
+            capturedAt: 1_763_300_000_000,
+            createdAt: 1_763_200_000_000,
+            calendar: utcCal
+        )
+        .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: darkWrappedPostcard)
+        renderer.scale = 1.0
+        let cgImage = try XCTUnwrap(renderer.uiImage?.cgImage)
+        let data = try XCTUnwrap(cgImage.dataProvider?.data)
+        let ptr = CFDataGetBytePtr(data)!
+        // Sample corner paper pixel at (8, 8): RGBA / BGRA channels must all be warm light (> 210 / 255).
+        let pixelOffset = (8 * cgImage.bytesPerRow) + (8 * (cgImage.bitsPerPixel / 8))
+        XCTAssertGreaterThan(ptr[pixelOffset], 210)
+        XCTAssertGreaterThan(ptr[pixelOffset + 1], 210)
+        XCTAssertGreaterThan(ptr[pixelOffset + 2], 210)
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {

@@ -65,6 +65,7 @@ struct CoverView: View {
 
             VStack(spacing: 0) {
                 coverTitleHeader
+                    .environment(\.colorScheme, .light)
                     .padding(.top, 12)
                     .padding(.horizontal, 28)
 
@@ -151,7 +152,7 @@ struct CoverView: View {
                     .foregroundStyle(RoomTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .shadow(color: RoomTheme.paper.opacity(0.95), radius: 0, x: 0, y: 2)
+                    .shadow(color: RoomTheme.paper.opacity(0.95), radius: 2, x: 0, y: 1.5)
                     .shadow(color: RoomTheme.paper.opacity(0.9), radius: 6, y: 1)
 
                 HStack(spacing: 6) {
