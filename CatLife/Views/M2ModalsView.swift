@@ -379,14 +379,37 @@ struct MilestoneOverlayView: View {
     let milestone: MilestoneID
     let daysTogether: Int
     let report: CompanionReport?
+    var collagePhotoIDs: [String] = []
+    var bondLevel: Int = 1
+    var photosCollected: Int = 0
+    var photosTotal: Int = DiaryMilestones.corePhotoTotal
+    var currentDate: Date = Date()
+    var calendar: Calendar = .current
     let onKeep: () -> Void
 
     @State private var showingReport: Bool
 
-    init(milestone: MilestoneID, daysTogether: Int, report: CompanionReport? = nil, onKeep: @escaping () -> Void) {
+    init(
+        milestone: MilestoneID,
+        daysTogether: Int,
+        report: CompanionReport? = nil,
+        collagePhotoIDs: [String] = [],
+        bondLevel: Int = 1,
+        photosCollected: Int = 0,
+        photosTotal: Int = DiaryMilestones.corePhotoTotal,
+        currentDate: Date = Date(),
+        calendar: Calendar = .current,
+        onKeep: @escaping () -> Void
+    ) {
         self.milestone = milestone
         self.daysTogether = daysTogether
         self.report = report
+        self.collagePhotoIDs = collagePhotoIDs
+        self.bondLevel = bondLevel
+        self.photosCollected = photosCollected
+        self.photosTotal = photosTotal
+        self.currentDate = currentDate
+        self.calendar = calendar
         self.onKeep = onKeep
         _showingReport = State(initialValue: milestone.isReportOnly && report != nil)
     }
@@ -428,6 +451,59 @@ struct MilestoneOverlayView: View {
                     .padding(.vertical, 28)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+            } else if milestone.usesPhotoCollageCard {
+                let stage = CatGrowthStage.stage(forLevel: bondLevel)
+                GeometryReader { geo in
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            MilestoneCollagePosterView(
+                                milestone: milestone,
+                                photoIDs: collagePhotoIDs,
+                                bondLevel: bondLevel,
+                                catStage: stage,
+                                photosCollected: photosCollected,
+                                photosTotal: photosTotal,
+                                date: currentDate,
+                                calendar: calendar,
+                                compact: true
+                            )
+                            .accessibilityIdentifier("milestoneCollagePoster")
+
+                            HStack(spacing: 12) {
+                                MilestoneCollageShareButton(
+                                    milestone: milestone,
+                                    photoIDs: collagePhotoIDs,
+                                    bondLevel: bondLevel,
+                                    catStage: stage,
+                                    photosCollected: photosCollected,
+                                    photosTotal: photosTotal,
+                                    date: currentDate,
+                                    calendar: calendar
+                                )
+                                .accessibilityIdentifier("milestoneShareButton")
+
+                                Button {
+                                    onKeep()
+                                } label: {
+                                    Text(GameStrings.text("milestone.keep"))
+                                        .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline, maxScale: 1.22))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
+                                .accessibilityIdentifier("milestoneKeepButton")
+                            }
+                        }
+                        .padding(18)
+                        .frame(maxWidth: 420)
+                        .background(WatercolorPanelBackground())
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
             } else {
                 VStack(spacing: 15) {
                     Image(heroAsset)
@@ -436,16 +512,17 @@ struct MilestoneOverlayView: View {
                         .frame(width: 124, height: 124)
 
                     Text(GameStrings.milestoneTitle(milestone))
-                        .font(.system(size: 21, weight: .heavy, design: .rounded))
+                        .font(RoomTheme.headlineFont)
                         .foregroundStyle(RoomTheme.ink)
+                        .multilineTextAlignment(.center)
 
                     Text(GameStrings.milestoneBody(milestone))
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .font(RoomTheme.bodyFont)
                         .foregroundStyle(RoomTheme.secondary)
                         .multilineTextAlignment(.center)
 
                     Text(GameStrings.format("diary.daysTogether", daysTogether))
-                        .font(.caption.weight(.bold))
+                        .font(RoomTheme.badgeFont)
                         .foregroundStyle(RoomTheme.coralDeep)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -461,6 +538,7 @@ struct MilestoneOverlayView: View {
 
                     Button(GameStrings.text("milestone.keep"), action: onKeep)
                         .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
+                        .accessibilityIdentifier("milestoneKeepButton")
                 }
                 .padding(24)
                 .frame(maxWidth: 400)
@@ -468,6 +546,265 @@ struct MilestoneOverlayView: View {
                 .padding(.horizontal, 26)
             }
         }
+    }
+}
+
+struct MilestoneCollagePosterView: View {
+    static let exportWidth: CGFloat = 500
+    static let exportHeight: CGFloat = 400
+
+    let milestone: MilestoneID
+    let photoIDs: [String]
+    let bondLevel: Int
+    let catStage: CatGrowthStage
+    let photosCollected: Int
+    let photosTotal: Int
+    let date: Date
+    let calendar: Calendar
+    var compact: Bool = false
+
+    private static let paperFill = Color(red: 1.000, green: 0.980, blue: 0.949)
+    private static let matBorder = Color(red: 0.898, green: 0.824, blue: 0.722)
+    private static let recessedWell = Color(red: 0.949, green: 0.902, blue: 0.827)
+    private static let espressoInk = Color(red: 0.306, green: 0.208, blue: 0.141)
+    private static let walnutMuted = Color(red: 0.431, green: 0.314, blue: 0.235)
+    private static let persimmonAccent = Color(red: 0.702, green: 0.259, blue: 0.078)
+    private static let cedarBorder = Color(red: 0.871, green: 0.753, blue: 0.608)
+
+    private var formattedDate: String {
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        style.locale = Locale(identifier: GameLocalization.shared.language.rawValue)
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        return date.formatted(style)
+    }
+
+    private var progressSummary: String {
+        if milestone == .maxLevel {
+            return GameStrings.format("milestone.card.bondProgressFormat", bondLevel, photosCollected, photosTotal)
+        }
+        return GameStrings.format("milestone.card.photoProgressFormat", photosCollected, photosTotal)
+    }
+
+    @ViewBuilder
+    private func framedPhotoTile(_ id: String, width: CGFloat, height: CGFloat, pad: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: max(5, 8 * (width / 156.0)), style: .continuous)
+                .fill(Self.matBorder)
+            Image(id)
+                .resizable()
+                .scaledToFill()
+                .frame(width: max(10, width - pad * 2), height: max(10, height - pad * 2))
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: max(3.5, 5.5 * (width / 156.0)), style: .continuous))
+        }
+        .frame(width: width, height: height)
+        .shadow(color: .black.opacity(0.08), radius: 3, y: 1.5)
+    }
+
+    private var cardContent: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let scale = w / Self.exportWidth
+            let shown = Array(photoIDs.suffix(4))
+
+            VStack(spacing: 0) {
+                VStack(spacing: 3 * scale) {
+                    Text(GameStrings.milestoneCardTitle(milestone))
+                        .font(.system(size: max(15, 24 * scale), weight: .heavy, design: .rounded))
+                        .foregroundStyle(Self.espressoInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    Text(formattedDate)
+                        .font(.system(size: max(11, 13.5 * scale), weight: .bold, design: .rounded))
+                        .foregroundStyle(Self.walnutMuted)
+                        .lineLimit(1)
+                }
+                .padding(.top, 18 * scale)
+                .padding(.horizontal, 18 * scale)
+
+                Spacer(minLength: 6 * scale)
+
+                Group {
+                    if shown.isEmpty {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
+                                .fill(Self.recessedWell)
+                                .frame(width: 220 * scale, height: 176 * scale)
+                            Image(CatHomePose.happy.assetName(stage: catStage, cat: .primary))
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 148 * scale, height: 148 * scale)
+                        }
+                    } else if shown.count == 1 {
+                        framedPhotoTile(shown[0], width: 244 * scale, height: 180 * scale, pad: 4 * scale)
+                    } else {
+                        let tileW = 166 * scale
+                        let tileH = 110 * scale
+                        let gap = 10 * scale
+                        let pad = 3.5 * scale
+                        VStack(spacing: gap) {
+                            HStack(spacing: gap) {
+                                framedPhotoTile(shown[0], width: tileW, height: tileH, pad: pad)
+                                framedPhotoTile(shown[1], width: tileW, height: tileH, pad: pad)
+                            }
+                            if shown.count >= 3 {
+                                HStack(spacing: gap) {
+                                    framedPhotoTile(shown[2], width: tileW, height: tileH, pad: pad)
+                                    if shown.count >= 4 {
+                                        framedPhotoTile(shown[3], width: tileW, height: tileH, pad: pad)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 6 * scale)
+
+                HStack(alignment: .firstTextBaseline, spacing: 6 * scale) {
+                    Text(progressSummary)
+                        .font(.system(size: max(12, 16.5 * scale), weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Self.persimmonAccent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    Spacer(minLength: 6 * scale)
+
+                    Text(GameStrings.text("app.title"))
+                        .font(.system(size: max(11, 12.5 * scale), weight: .bold, design: .rounded))
+                        .foregroundStyle(Self.walnutMuted)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 22 * scale)
+                .padding(.bottom, 16 * scale)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background(Self.paperFill)
+        }
+        .aspectRatio(5.0 / 4.0, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: compact ? 16 : 0, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: compact ? 16 : 0, style: .continuous)
+                .strokeBorder(Self.cedarBorder, lineWidth: compact ? 1.4 : 2.0)
+        }
+        .environment(\.colorScheme, .light)
+        .dynamicTypeSize(.large)
+    }
+
+    var body: some View {
+        if compact {
+            cardContent
+        } else {
+            cardContent
+                .frame(width: Self.exportWidth, height: Self.exportHeight)
+        }
+    }
+
+    @MainActor
+    static func renderUIImage(
+        milestone: MilestoneID,
+        photoIDs: [String],
+        bondLevel: Int,
+        catStage: CatGrowthStage,
+        photosCollected: Int,
+        photosTotal: Int,
+        date: Date,
+        calendar: Calendar
+    ) -> UIImage? {
+        let poster = MilestoneCollagePosterView(
+            milestone: milestone,
+            photoIDs: photoIDs,
+            bondLevel: bondLevel,
+            catStage: catStage,
+            photosCollected: photosCollected,
+            photosTotal: photosTotal,
+            date: date,
+            calendar: calendar,
+            compact: false
+        )
+        let renderer = ImageRenderer(content: poster)
+        renderer.scale = 2.0
+        return renderer.uiImage
+    }
+}
+
+struct MilestoneCollageShareButton: View {
+    let milestone: MilestoneID
+    let photoIDs: [String]
+    let bondLevel: Int
+    let catStage: CatGrowthStage
+    let photosCollected: Int
+    let photosTotal: Int
+    let date: Date
+    let calendar: Calendar
+
+    @State private var renderedImage: Image?
+    @State private var renderedKey: String = ""
+
+    private var cacheKey: String {
+        "\(milestone.rawValue)|\(photoIDs.joined(separator: ","))|\(bondLevel)|\(photosCollected)/\(photosTotal)|\(Int(date.timeIntervalSince1970 / 60))|\(calendar.identifier)|\(calendar.timeZone.identifier)|\(GameLocalization.shared.cacheSignature)"
+    }
+
+    private var fallbackImage: Image {
+        if let lastID = photoIDs.last, let uiImg = UIImage(named: lastID) {
+            return Image(uiImage: uiImg)
+        }
+        if let uiImg = UIImage(named: CatHomePose.happy.assetName(stage: catStage, cat: .primary)) ?? UIImage(named: DiaryCatalog.tutorialPhotoID) {
+            return Image(uiImage: uiImg)
+        }
+        return Image(DiaryCatalog.tutorialPhotoID)
+    }
+
+    var body: some View {
+        let shareTitle = GameStrings.milestoneShareTitle(milestone)
+        let currentKey = cacheKey
+        let activeImage = (renderedKey == currentKey ? renderedImage : nil) ?? fallbackImage
+        ShareLink(
+            item: activeImage,
+            subject: Text(shareTitle),
+            message: Text(shareTitle),
+            preview: SharePreview(shareTitle, image: activeImage)
+        ) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .bold))
+                Text(GameStrings.text("common.share"))
+                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline, maxScale: 1.22))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(SoftPaperButtonStyle())
+        .onAppear {
+            renderIfNeeded(for: currentKey)
+        }
+        .onChange(of: currentKey) { _, nextKey in
+            renderIfNeeded(for: nextKey)
+        }
+    }
+
+    @MainActor
+    private func renderIfNeeded(for key: String) {
+        guard renderedKey != key || renderedImage == nil else { return }
+        if let uiImage = MilestoneCollagePosterView.renderUIImage(
+            milestone: milestone,
+            photoIDs: photoIDs,
+            bondLevel: bondLevel,
+            catStage: catStage,
+            photosCollected: photosCollected,
+            photosTotal: photosTotal,
+            date: date,
+            calendar: calendar
+        ) {
+            renderedImage = Image(uiImage: uiImage)
+        } else {
+            renderedImage = nil
+        }
+        renderedKey = key
     }
 }
 

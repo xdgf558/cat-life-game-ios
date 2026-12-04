@@ -281,6 +281,7 @@ struct ShopSheetView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
+                .accessibilityIdentifier("shopBuyFurniture_\(def.id.rawValue)")
             }
         }
         .padding(7)
@@ -397,6 +398,7 @@ struct ShopSheetView: View {
                     .background(Capsule().fill(canAfford ? RoomTheme.coral : RoomTheme.chipBg))
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
+                .accessibilityIdentifier("shopBuySkin_\(def.id.rawValue)")
             }
         }
         .padding(10)

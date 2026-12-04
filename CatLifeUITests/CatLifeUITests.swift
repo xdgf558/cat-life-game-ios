@@ -21,7 +21,8 @@ final class CatLifeUITests: XCTestCase {
         let catButton = app.descendants(matching: .any)["homeCatButton"]
         XCTAssertTrue(catButton.waitForExistence(timeout: 8))
 
-        // P2 #1 regression: on initial tutorial entry (`.meet`), empty tray must NOT pull player into Workshop.
+        // P2 #1 & M3 tutorial guard: on initial tutorial entry (`.meet`), empty tray must NOT pull player into Workshop and Share Room button is hidden.
+        XCTAssertFalse(app.buttons["homeShareRoomButton"].exists, "Share Room camera button must stay hidden during tutorial")
         let trayHint = app.staticTexts["homeTrayTutorialHint"]
         XCTAssertTrue(trayHint.exists, "Initial `.meet` tutorial step must show static Home guidance in the empty tray")
         XCTAssertFalse(app.buttons["homeEmptyTrayWorkshopButton"].exists)
@@ -65,7 +66,7 @@ final class CatLifeUITests: XCTestCase {
         enterFromCover(app, enterButton: enter)
 
         let keepPhoto = app.buttons["photoKeepButton"]
-        for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 1.0) {
+        for _ in 0..<3 where keepPhoto.waitForExistence(timeout: 1.5) {
             keepPhoto.tap()
         }
 
@@ -76,6 +77,7 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(catPill.label.contains("79"), "Cat status pill must expose satiety value: \(catPill.label)")
         XCTAssertTrue(catPill.label.contains("50"), "Cat status pill must expose mood value: \(catPill.label)")
         XCTAssertGreaterThanOrEqual(catPill.frame.width, 165, "Cat status pill must not be crushed horizontally on narrow viewports")
+        XCTAssertTrue(app.buttons["homeShareRoomButton"].exists, "Post-tutorial Home HUD must expose Share Room camera button without crushing cat name")
         attachScreenshot(named: "07-Stress-Home-LongName")
 
         // Enter Workshop -> P2 #4 (unpinned active order item announces "Needed for order") & P2 #3 (2-row inspector).
@@ -148,8 +150,8 @@ final class CatLifeUITests: XCTestCase {
             keepPhoto.tap()
         }
 
-        // Deterministically trigger a brand-new photo reveal (`photo_toy_01`) by playing with the seeded cloth_3 toy,
-        // guaranteeing the Share + Keep + Subtitle assertions execute on every run.
+        // Deterministically trigger a brand-new photo reveal (`photo_toy_01` — the 18th core photo!) by playing with `cloth_3`,
+        // verifying Share + Keep + Subtitle AND the auto-queued `.diaryHalf` 2x2 collage milestone card!
         let clothToyTile = app.buttons["homeTrayTile_cloth_3"]
         XCTAssertTrue(clothToyTile.waitForExistence(timeout: 5))
         clothToyTile.tap()
@@ -157,6 +159,23 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["photoShareButton"].exists, "Photo reveal modal must display Share button alongside Keep")
         XCTAssertTrue(app.descendants(matching: .any)["photoRevealSubtitle"].exists)
         keepPhoto.tap()
+
+        let milestonePoster = app.descendants(matching: .any)["milestoneCollagePoster"]
+        XCTAssertTrue(milestonePoster.waitForExistence(timeout: 3), "Reaching 18/36 core photos must present the 2x2 collage MilestoneOverlayView")
+        XCTAssertTrue(app.buttons["milestoneShareButton"].exists)
+        let milestoneKeep = app.buttons["milestoneKeepButton"]
+        XCTAssertTrue(milestoneKeep.exists)
+        attachScreenshot(named: "01b-Milestone-Collage-AutoPop")
+        milestoneKeep.tap()
+
+        // Home `晒猫房` (`ui_camera`) entry opens RoomCardShareSheetView with live 5:4 poster preview.
+        let shareRoomBtn = app.buttons["homeShareRoomButton"]
+        XCTAssertTrue(shareRoomBtn.waitForExistence(timeout: 3))
+        shareRoomBtn.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["roomCardPreviewPoster"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["roomCardPrimaryShareButton"].exists)
+        attachScreenshot(named: "01c-Home-RoomCard-Sheet")
+        app.buttons["roomCardDoneButton"].tap()
 
         let livingTab = app.buttons["roomTab_livingroom"]
         let bedroomTab = app.buttons["roomTab_bedroom"]
@@ -209,6 +228,7 @@ final class CatLifeUITests: XCTestCase {
         let diaryDone = app.buttons["diaryDoneButton"]
         XCTAssertTrue(diaryDone.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["diaryRenameCatButton"].exists)
+        XCTAssertTrue(app.buttons["diaryMilestoneBadge_diaryHalf"].exists, "Diary header must expose tappable milestone keepsake badge")
         attachScreenshot(named: "04-Diary-Grid")
         let rareBadge = app.descendants(matching: .any)["diaryRareGridBadge_photo_daily_01"]
         for _ in 0..<3 where !rareBadge.exists {
@@ -219,13 +239,23 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8))
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 5))
 
-        // Shop sheet & post-tutorial Workshop visual and navigation check.
+        // Shop sheet, furniture first-photo "晒晒我家" room-card reveal, & post-tutorial Workshop check.
         let shopButton = app.buttons["homeShopButton"]
         XCTAssertTrue(shopButton.waitForExistence(timeout: 3))
         shopButton.tap()
-        sleep(1)
+        let buyCushion = app.buttons["shopBuyFurniture_window_cushion"]
+        XCTAssertTrue(buyCushion.waitForExistence(timeout: 3))
         attachScreenshot(named: "05-Shop-Grid")
-        app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap()
+        buyCushion.tap()
+        XCTAssertTrue(keepPhoto.waitForExistence(timeout: 4), "Buying first furniture auto-closes Shop and reveals its photo modal on Home")
+        let furnShareBtn = app.buttons["photoShareButton"]
+        XCTAssertTrue(furnShareBtn.exists)
+        XCTAssertTrue(furnShareBtn.label.contains("晒晒我家") || furnShareBtn.label.contains("Show My Home"))
+        attachScreenshot(named: "05b-Furniture-ShowMyHome")
+        keepPhoto.tap()
+        for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 1.0) {
+            keepPhoto.tap()
+        }
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
 
         let workshopButton = app.buttons["homeWorkshopButton"]

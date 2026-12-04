@@ -130,10 +130,17 @@ struct DiaryRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(22)
             } else if let milestone = store.milestoneModal {
+                let progress = store.photoProgress
                 MilestoneOverlayView(
                     milestone: milestone,
                     daysTogether: store.daysTogether,
-                    report: milestone.hasCompanionReport ? store.companionReport(for: milestone.milestoneDays ?? store.daysTogether) : nil
+                    report: milestone.hasCompanionReport ? store.companionReport(for: milestone.milestoneDays ?? store.daysTogether) : nil,
+                    collagePhotoIDs: store.collagePhotoIDs,
+                    bondLevel: store.state.primaryCat.level,
+                    photosCollected: progress.got,
+                    photosTotal: progress.total,
+                    currentDate: store.currentDate,
+                    calendar: store.calendar
                 ) {
                     store.dismissMilestoneModal()
                 }
@@ -144,11 +151,22 @@ struct DiaryRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(21)
             } else if let photoID = store.currentPhotoModalID {
+                let furnSnap: RoomStageSnapshotData? = DiaryShareContent.firstFurnitureID(forPhotoID: photoID).map { furnID in
+                    let targetRoom = DiaryShareContent.roomForFurnitureShare(furnID, in: store.state)
+                    return store.roomStageSnapshot(for: targetRoom, featuredFurniture: furnID)
+                }
+                let progress = store.photoProgress
                 PhotoRevealOverlayView(
                     photoID: photoID,
                     capturedAt: store.state.diary.photoDates[photoID],
                     createdAt: store.state.createdAt,
                     calendar: store.calendar,
+                    furnitureRoomSnapshot: furnSnap,
+                    primaryCatName: GameStrings.catName(.primary),
+                    bondLevel: store.state.primaryCat.level,
+                    photosCollected: progress.got,
+                    photosTotal: progress.total,
+                    homeShareTitle: store.homeShareTitle,
                     onKeep: { store.dismissCurrentPhotoModal() }
                 )
                 .id(photoID)
@@ -216,6 +234,8 @@ struct DiaryRootView: View {
                 FestivalSheetView(store: store)
             case .renameCat(let catID):
                 CatRenameSheetView(store: store, initialCat: catID)
+            case .roomCard:
+                RoomCardShareSheetView(store: store)
             }
         }
         .task {

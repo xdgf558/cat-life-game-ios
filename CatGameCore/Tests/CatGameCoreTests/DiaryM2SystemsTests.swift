@@ -1211,4 +1211,51 @@ final class DiaryM2SystemsTests: XCTestCase {
             "Today You%d pushed my slipper all the way under the sofa"
         )
     }
+
+    func testM3FurnitureShareRoutingCollagePhotosAndDynamicMilestoneThresholds() {
+        // 1. Dynamic milestone thresholds read directly from catalog & balance without hardcoded numbers.
+        XCTAssertEqual(DiaryMilestones.corePhotoTotal, DiaryCatalog.photos.count)
+        XCTAssertEqual(DiaryMilestones.diaryHalfThreshold, Int(ceil(Double(DiaryCatalog.photos.count) / 2.0)))
+        XCTAssertEqual(DiaryMilestones.diaryFullThreshold, DiaryCatalog.photos.count)
+        XCTAssertEqual(DiaryMilestones.maxLevelThreshold(), DiaryBalance.default.cat.maxLevel)
+
+        XCTAssertTrue(MilestoneID.diaryHalf.usesPhotoCollageCard)
+        XCTAssertTrue(MilestoneID.diaryFull.usesPhotoCollageCard)
+        XCTAssertTrue(MilestoneID.maxLevel.usesPhotoCollageCard)
+        XCTAssertFalse(MilestoneID.day30.usesPhotoCollageCard)
+        XCTAssertFalse(MilestoneID.growAdult.usesPhotoCollageCard)
+
+        // 2. Furniture first-photo detection & room routing (placed room wins; stored falls back to catalog default room).
+        XCTAssertEqual(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_furn_window_cushion"), .windowCushion)
+        XCTAssertEqual(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_furn_cat_bed"), .catBed)
+        XCTAssertNil(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_toy_01"))
+        XCTAssertNil(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_cozy_01"))
+        XCTAssertNil(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_xmas_01"))
+        XCTAssertNil(DiaryShareContent.firstFurnitureID(forPhotoID: "photo_xq_08"))
+
+        let now = makeUTCDate(year: 2026, month: 6, day: 1, hour: 12)
+        var state = DiaryGameState.fresh(now: now, calendar: utcCal)
+        state.home.layout = []
+        XCTAssertEqual(DiaryShareContent.roomForFurnitureShare(.catBed, in: state), .bedroom)
+        state.home.layout = [PlacedFurniture(id: .catBed, room: .livingroom, x: 0.5, bottom: 0.7, flip: true)]
+        XCTAssertEqual(DiaryShareContent.roomForFurnitureShare(.catBed, in: state), .livingroom)
+
+        // 3. Collage photos take up to 4 latest core photos, excluding extra, Treasure Album, and festival photos.
+        state.diary.photos = [
+            "photo_toy_01",
+            "photo_xq_01",
+            "photo_food_01",
+            "photo_cozy_01",
+            "photo_daily_01",
+            "photo_duo_01",
+            "photo_toy_02",
+            "photo_xmas_01",
+            "photo_daily_02",
+            "photo_toy_02", // duplicate ignored
+        ]
+        XCTAssertEqual(
+            DiaryShareContent.collagePhotoIDs(in: state),
+            ["photo_food_01", "photo_daily_01", "photo_toy_02", "photo_daily_02"]
+        )
+    }
 }

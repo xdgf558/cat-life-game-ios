@@ -1016,5 +1016,21 @@ extension GameStrings {
         "workshop.cellTargetTag": "订单需要",
         "workshop.cellSelectedTag": "已选中",
         "workshop.cellMergeHint": "点按选中或合成，也可拖动移动",
+
+        // MARK: - v1.2.0 M3 Room Card & Milestone Keepsakes
+        "home.shareRoom": "晒猫房",
+        "share.showMyHome": "晒晒我家",
+        "roomCard.sheetTitle": "猫房名片",
+        "roomCard.shareButton": "分享猫房名片",
+        "roomCard.bondFormat": "♥ %@ · 亲密度 %d 级",
+        "roomCard.diaryFormat": "日记 %d/%d",
+        "milestone.card.diaryHalf.title": "小橘的日记 · 上半本",
+        "milestone.card.diaryFull.title": "小橘的日记 · 全部收齐",
+        "milestone.card.maxLevel.title": "和小橘最亲近的人",
+        "milestone.share.diaryHalf": "我和小橘的日记收集过半啦",
+        "milestone.share.diaryFull": "我把小橘的日记全部收齐了",
+        "milestone.share.maxLevel": "我和小橘的亲密度满级啦",
+        "milestone.card.bondProgressFormat": "亲密度 %d 级 · 已收集 %d / %d 张",
+        "milestone.card.photoProgressFormat": "已收集 %d / %d 张",
     ]
 }

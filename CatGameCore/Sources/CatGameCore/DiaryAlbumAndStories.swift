@@ -257,6 +257,16 @@ public enum MilestoneID: String, Codable, CaseIterable, Identifiable, Sendable {
         self == .growJunior || self == .growAdult
     }
 
+    /// Milestones that render and export a 5:4 2x2 Polaroid collage keepsake card.
+    public var usesPhotoCollageCard: Bool {
+        switch self {
+        case .diaryHalf, .diaryFull, .maxLevel:
+            true
+        default:
+            false
+        }
+    }
+
     /// Day milestones that include a companion monthly report (30, 60, 100 days).
     public var hasCompanionReport: Bool {
         self == .day30 || self == .day60 || self == .day100
@@ -280,6 +290,22 @@ public enum MilestoneID: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum DiaryMilestones {
+    public static var corePhotoTotal: Int {
+        DiaryCatalog.photos.count
+    }
+
+    public static var diaryHalfThreshold: Int {
+        Int(ceil(Double(corePhotoTotal) / 2.0))
+    }
+
+    public static var diaryFullThreshold: Int {
+        corePhotoTotal
+    }
+
+    public static func maxLevelThreshold(balance: DiaryBalance = .default) -> Int {
+        balance.cat.maxLevel
+    }
+
     public static func reached(
         _ state: DiaryGameState,
         now: Int64? = nil,
@@ -288,16 +314,16 @@ public enum DiaryMilestones {
     ) -> [MilestoneID] {
         let progress = DiaryHome.photoProgress(state)
         var result: [MilestoneID] = []
-        if progress.got > 0 && progress.got >= Int(ceil(Double(progress.total) / 2.0)) {
+        if progress.got > 0 && progress.got >= diaryHalfThreshold {
             result.append(.diaryHalf)
         }
-        if progress.got > 0 && progress.got == progress.total {
+        if progress.got > 0 && progress.got == diaryFullThreshold {
             result.append(.diaryFull)
         }
         let level = state.primaryCat.level
         if level >= 4 { result.append(.growJunior) }
         if level >= 8 { result.append(.growAdult) }
-        if level >= balance.cat.maxLevel { result.append(.maxLevel) }
+        if level >= maxLevelThreshold(balance: balance) { result.append(.maxLevel) }
         let days = DayClock.daysTogether(createdAt: state.createdAt, now: now ?? state.updatedAt, calendar: calendar)
         for entry in MilestoneID.dayMilestones where days >= entry.days {
             result.append(entry.id)

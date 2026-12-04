@@ -32,6 +32,7 @@
 		96B0B944B72CB2B994BAD0D6E84F8CBB /* DiarySheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A539702452EE43AD3E67CF806EAE6EA /* DiarySheetView.swift */; };
 		9C80135EA3C2C95615381442CBD9A9A3 /* CatGameCore in Frameworks */ = {isa = PBXBuildFile; productRef = CBC52FC000F5EE42F0ECBF8A99FDE313 /* CatGameCore */; };
 		9EEA9816C9866A1A619D69FDA71C4B7A /* Audio in Resources */ = {isa = PBXBuildFile; fileRef = 7B8F4C5E045C279A366063C216822577 /* Audio */; };
+		9F92216C51D0436588F88E76A2DBA971 /* RoomCardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59FEC7640578A6D1645A804048E7091E /* RoomCardViews.swift */; };
 		AE8495541A9822FACD84FF62C1272604 /* AdMobConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */; };
 		B319A78FAF322D5A486FCD6F603DB894 /* WorkshopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3FA123F88090E7410A2D0DD15F0261B /* WorkshopView.swift */; };
 		BF5B1BF295531A569CD090A1BF555981 /* GameAudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C6D23348444E1E727998045E292E0E /* GameAudioController.swift */; };
@@ -77,6 +78,7 @@
 		49FCCEEB04197D12EDD88AE993EABD81 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4AA7D45AFC17AA5E79B65CE1A2D1BCE6 /* GameStrings+EN.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "GameStrings+EN.swift"; path = "Localization/GameStrings+EN.swift"; sourceTree = "<group>"; };
 		4FEAC05500CE33F846E9A79081159076 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		59FEC7640578A6D1645A804048E7091E /* RoomCardViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RoomCardViews.swift; path = Views/RoomCardViews.swift; sourceTree = "<group>"; };
 		5CAEFDCCAD581FD7A99D1F61F95C6223 /* AppRelease.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppRelease.swift; path = Views/AppRelease.swift; sourceTree = "<group>"; };
 		5F9F0C88903D53D607D36409CD8AFC2F /* SettingsSheetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsSheetView.swift; path = Views/SettingsSheetView.swift; sourceTree = "<group>"; };
 		6085847D9C5522C7BC610F18612EA521 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -218,6 +220,7 @@
 				A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */,
 				019FAB478C84B36E53A8933BAEDEC0FB /* M2ModalsView.swift */,
 				F302CBF439641B4C1DCBEA45C06EC49E /* OrderAndAdModalsView.swift */,
+				59FEC7640578A6D1645A804048E7091E /* RoomCardViews.swift */,
 				861AEBCE8D52368291BEF87A95A5FE7C /* RoomTheme.swift */,
 				A82F6958AAF3E03AE4241E750105C612 /* SettingsAudioControl.swift */,
 				5F9F0C88903D53D607D36409CD8AFC2F /* SettingsSheetView.swift */,
@@ -424,6 +427,7 @@
 				243F41E51162752F88AEC27D70F0C641 /* HomeView.swift in Sources */,
 				6EF63C3A77DD40822B0B8D91AAB4A151 /* M2ModalsView.swift in Sources */,
 				E867E4B97F9D3142172E3547B394B44F /* OrderAndAdModalsView.swift in Sources */,
+				9F92216C51D0436588F88E76A2DBA971 /* RoomCardViews.swift in Sources */,
 				6245D11E904EFAD468DD0F723C80D813 /* RoomTheme.swift in Sources */,
 				CE5F9BCCF36CA4697CF9B52F471F7AF9 /* SettingsAudioControl.swift in Sources */,
 				2E3C14209EB703D6DC7CE8426EA40147 /* SettingsSheetView.swift in Sources */,

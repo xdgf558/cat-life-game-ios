@@ -26,18 +26,7 @@ struct HomeView: View {
     private var isTutorial: Bool { store.state.tutorialActive }
 
     private var roomFurniture: [PlacedFurniture] {
-        store.state.home.layout
-            .filter { $0.room == store.activeRoom }
-            .sorted { lhs, rhs in
-                let lLayer = layerOrder(DiaryCatalog.furnitureDef(lhs.id)?.layer ?? .floor)
-                let rLayer = layerOrder(DiaryCatalog.furnitureDef(rhs.id)?.layer ?? .floor)
-                if lLayer != rLayer { return lLayer < rLayer }
-                return lhs.bottom < rhs.bottom
-            }
-    }
-
-    private func layerOrder(_ layer: FurnitureLayer) -> Int {
-        switch layer { case .flat: 0; case .wall: 1; case .floor: 2 }
+        RoomStageSkinMath.sortedRoomFurniture(store.state.home.layout, in: store.activeRoom)
     }
 
     var body: some View {
@@ -275,37 +264,17 @@ struct HomeView: View {
     // MARK: - Room Skin Helpers
 
     private func skinTintColor(_ skin: RoomSkinID) -> Color? {
-        switch skin {
-        case .defaultSkin: nil
-        case .honey: Color(red: 214/255, green: 138/255, blue: 58/255).opacity(0.11)
-        case .mint: Color(red: 118/255, green: 196/255, blue: 156/255).opacity(0.10)
-        case .sakura: Color(red: 240/255, green: 150/255, blue: 172/255).opacity(0.10)
-        }
+        RoomStageSkinMath.tintColor(skin)
     }
 
     private func skinDecoSpot(for room: RoomID) -> (x: Double, bottom: Double, w: Double) {
-        switch room {
-        case .livingroom: (0.68, 0.31, 0.20)
-        case .bedroom: (0.20, 0.25, 0.18)
-        case .entrance: (0.46, 0.36, 0.16)
-        case .balcony: (0.36, 0.47, 0.18)
-        }
+        RoomStageSkinMath.decoSpot(for: room)
     }
 
     // MARK: - Furniture Actor & Decorate Gestures
 
     private func furnitureSize(_ id: FurnitureID, frameWidth: CGFloat) -> CGFloat {
-        switch id {
-        case .xmasStocking: return frameWidth * 0.28
-        case .xmasTree: return frameWidth * 0.30
-        case .xmasGiftbed: return frameWidth * 0.31
-        default: break
-        }
-        switch DiaryCatalog.furnitureDef(id)?.layer ?? .floor {
-        case .flat: return frameWidth * 0.42
-        case .wall: return frameWidth * 0.30
-        case .floor: return frameWidth * 0.31
-        }
+        RoomStageSkinMath.furnitureSize(id, frameWidth: frameWidth)
     }
 
     @ViewBuilder
@@ -854,6 +823,19 @@ struct HomeView: View {
         .background(WarmGlassBackground(cornerRadius: 22))
     }
 
+    private var homeShareRoomHudButton: some View {
+        Button {
+            store.activeSheet = .roomCard
+        } label: {
+            AssetOrSymbol(asset: "ui_camera", symbol: "camera.fill", size: 24, tint: RoomTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(WarmGlassBackground(cornerRadius: 22))
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityLabel(GameStrings.text("home.shareRoom"))
+        .accessibilityIdentifier("homeShareRoomButton")
+    }
+
     private var homeSettingsHudButton: some View {
         Button {
             store.activeSheet = .settings
@@ -887,6 +869,7 @@ struct HomeView: View {
                     Spacer(minLength: 4)
                     coinsHudCapsule
                     if !isTutorial {
+                        homeShareRoomHudButton
                         homeSettingsHudButton
                     }
                 }
@@ -904,7 +887,12 @@ struct HomeView: View {
                             homeSettingsHudButton
                         }
                     }
-                    coinsHudCapsule
+                    HStack(alignment: .center, spacing: 6) {
+                        coinsHudCapsule
+                        if !isTutorial {
+                            homeShareRoomHudButton
+                        }
+                    }
                 }
             }
 

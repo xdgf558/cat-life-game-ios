@@ -433,6 +433,12 @@ struct PhotoRevealOverlayView: View {
     let capturedAt: Int64?
     let createdAt: Int64
     let calendar: Calendar
+    var furnitureRoomSnapshot: RoomStageSnapshotData? = nil
+    var primaryCatName: String = GameStrings.catName(.primary)
+    var bondLevel: Int = 1
+    var photosCollected: Int = 0
+    var photosTotal: Int = DiaryMilestones.corePhotoTotal
+    var homeShareTitle: String = GameStrings.defaultHomeShareTitle()
     let onKeep: () -> Void
 
     var body: some View {
@@ -442,11 +448,14 @@ struct PhotoRevealOverlayView: View {
 
         ZStack {
             Color.black.opacity(0.52).ignoresSafeArea()
-            VStack(spacing: 16) {
-                Text(GameStrings.text("diary.newPhotoTitle"))
-                    .font(RoomTheme.font(19, weight: .heavy, relativeTo: .title3))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Text(GameStrings.text("diary.newPhotoTitle"))
+                            .font(RoomTheme.font(19, weight: .heavy, relativeTo: .title3, maxScale: 1.35))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
 
                 ZStack(alignment: .top) {
                     VStack(spacing: 10) {
@@ -483,20 +492,23 @@ struct PhotoRevealOverlayView: View {
                         }
 
                         Text(GameStrings.photoTitle(photoID))
-                            .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3))
+                            .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3, maxScale: 1.32))
                             .foregroundStyle(RoomTheme.ink)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text(GameStrings.photoRevealSubtitle(photoID))
-                            .font(RoomTheme.controlFont)
+                            .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.32))
                             .foregroundStyle(isRare || albumTier == .season ? RoomTheme.gold : RoomTheme.coralDeep)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("photoRevealSubtitle")
 
                         Text(GameStrings.photoCaption(photoID))
-                            .font(RoomTheme.bodyFont)
+                            .font(RoomTheme.font(15, weight: .medium, relativeTo: .body, maxScale: 1.32))
                             .foregroundStyle(RoomTheme.secondary)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.bottom, 4)
                     }
                     .padding(16)
@@ -524,30 +536,52 @@ struct PhotoRevealOverlayView: View {
                 }
 
                 HStack(spacing: 12) {
-                    PostcardShareButton(
-                        photoID: photoID,
-                        capturedAt: capturedAt,
-                        createdAt: createdAt,
-                        calendar: calendar,
-                        labelKey: "common.share",
-                        expandHorizontally: true
-                    )
-                    .accessibilityIdentifier("photoShareButton")
+                    if let roomSnap = furnitureRoomSnapshot, DiaryShareContent.firstFurnitureID(forPhotoID: photoID) != nil {
+                        RoomCardShareButton(
+                            snapshot: roomSnap,
+                            primaryCatName: primaryCatName,
+                            bondLevel: bondLevel,
+                            photosCollected: photosCollected,
+                            photosTotal: photosTotal,
+                            shareTitle: homeShareTitle,
+                            fallbackAssetName: photoID,
+                            labelKey: "share.showMyHome",
+                            usePrimaryCTAStyle: false,
+                            expandHorizontally: true
+                        )
+                        .accessibilityIdentifier("photoShareButton")
+                    } else {
+                        PostcardShareButton(
+                            photoID: photoID,
+                            capturedAt: capturedAt,
+                            createdAt: createdAt,
+                            calendar: calendar,
+                            labelKey: "common.share",
+                            expandHorizontally: true
+                        )
+                        .accessibilityIdentifier("photoShareButton")
+                    }
 
                     Button {
                         onKeep()
                     } label: {
                         Text(GameStrings.text("diary.keepPhoto"))
-                            .font(.system(size: 15, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline, maxScale: 1.22))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.75)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(WarmButtonStyle(fill: RoomTheme.coral, shadowColor: RoomTheme.coralDeep))
                     .accessibilityIdentifier("photoKeepButton")
                 }
+                    }
+                    .frame(maxWidth: 360)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 28)
         }
     }
 }

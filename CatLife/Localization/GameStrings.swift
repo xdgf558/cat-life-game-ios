@@ -372,6 +372,16 @@ enum GameStrings {
         text("milestone.\(id.rawValue).title")
     }
 
+    static func milestoneCardTitle(_ id: MilestoneID) -> String {
+        let key = "milestone.card.\(id.rawValue).title"
+        return hasKey(key) ? text(key) : milestoneTitle(id)
+    }
+
+    static func milestoneShareTitle(_ id: MilestoneID) -> String {
+        let key = "milestone.share.\(id.rawValue)"
+        return hasKey(key) ? text(key) : milestoneTitle(id)
+    }
+
     static func milestoneBody(_ id: MilestoneID) -> String {
         text("milestone.\(id.rawValue).body")
     }

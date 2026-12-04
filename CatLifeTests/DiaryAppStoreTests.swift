@@ -5076,6 +5076,139 @@ final class DiaryAppStoreTests: XCTestCase {
         try await waitUntil { !store.isSaving }
     }
 
+    func testM3RoomCardSnapshotFurnitureShareMilestoneCollageAndZeroRewardInvariant() async throws {
+        let savedLang = GameLocalization.shared.language
+        defer { GameLocalization.shared.language = savedLang }
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = try XCTUnwrap(utcCal.date(from: DateComponents(year: 2026, month: 5, day: 16, hour: 12)))
+        let clock = MutableTestClock(noon)
+        let nowMs = DayClock.epochMs(noon)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.primaryCat.level = 8
+        initial.primaryCat.customName = "橘座"
+        initial.primaryCat.satiety = 85
+        initial.primaryCat.mood = 90
+        var xq = DiaryCatState(id: .xueqiu, now: nowMs)
+        xq.level = 5
+        xq.satiety = 85
+        xq.mood = 85
+        initial.cats[.xueqiu] = xq
+        initial.home.activeSkin = .honey
+        initial.home.furnitureOwned = [.sofaCover, .wallShelf]
+        initial.home.layout = [
+            PlacedFurniture(id: .wallShelf, room: .livingroom, x: 0.35, bottom: 0.32, flip: false),
+            PlacedFurniture(id: .sofaCover, room: .livingroom, x: 0.72, bottom: 0.62, flip: true),
+        ]
+        // Seed 17 core photos (including all daily photos and placed furniture photos so `visitHome` adds 0 core photos during bootstrap) + 1 extra photo.
+        var seededCore = DiaryCatalog.photos.filter { $0.category == .daily }.map(\.id) + ["photo_furn_sofa_cover", "photo_furn_wall_shelf"]
+        for id in DiaryCatalog.photos.map(\.id) where !seededCore.contains(id) && id != "photo_furn_window_cushion" {
+            if seededCore.count == DiaryMilestones.diaryHalfThreshold - 1 { break }
+            seededCore.append(id)
+        }
+        for id in seededCore {
+            initial.addPhoto(id, now: nowMs)
+        }
+        initial.addPhoto("photo_xq_01", now: nowMs)
+        initial.coins = 500
+
+        let store = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: initial),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        store.forcedXueqiuHangout = .follow
+        try await bootstrapReady(store)
+
+        // 1. RoomStageSnapshotData captures skin, layer-sorted furniture (wall before floor), Xiaoju stage, and Xueqiu room rules.
+        let livingSnap = store.roomStageSnapshot(for: .livingroom, featuredFurniture: .wallShelf)
+        XCTAssertEqual(livingSnap.activeSkin, .honey)
+        XCTAssertEqual(livingSnap.placedFurniture.map(\.id), [.wallShelf, .sofaCover])
+        XCTAssertEqual(livingSnap.placedFurniture.last?.flip, true)
+        XCTAssertEqual(livingSnap.xiaojuStage, .adult)
+        XCTAssertEqual(livingSnap.xiaojuPose, .idle)
+        XCTAssertTrue(livingSnap.showsXueqiu)
+        XCTAssertEqual(livingSnap.featuredFurniture, .wallShelf)
+
+        let entranceSnap = store.roomStageSnapshot(for: .entrance)
+        XCTAssertEqual(entranceSnap.xiaojuStage, .adult)
+        XCTAssertFalse(entranceSnap.showsXueqiu, "Following Xueqiu stays behind when framing Entrance")
+
+        // 2. Personalized trilingual milestone collage titles & share titles.
+        GameLocalization.shared.language = .simplifiedChinese
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.diaryHalf), "橘座的日记 · 上半本")
+        XCTAssertEqual(GameStrings.milestoneShareTitle(.diaryFull), "我把橘座的日记全部收齐了")
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.maxLevel), "和橘座最亲近的人")
+        GameLocalization.shared.language = .english
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.diaryHalf), "橘座's Diary · Part I")
+        XCTAssertEqual(GameStrings.milestoneShareTitle(.maxLevel), "Reached max bond with 橘座!")
+        GameLocalization.shared.language = .simplifiedChinese
+
+        // 3. HD 5:4 (@2x = 1000x800) ImageRenderer exports for Room Card and Milestone Collage keep daylight cream paper.
+        let stateBeforeExport = store.state
+        store.activeSheet = .roomCard
+        let roomImage = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: livingSnap,
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: store.state.primaryCat.level,
+                photosCollected: store.photoProgress.got,
+                photosTotal: store.photoProgress.total
+            )
+        )
+        let roomCG = try XCTUnwrap(roomImage.cgImage)
+        XCTAssertEqual(roomCG.width, 1000)
+        XCTAssertEqual(roomCG.height, 800)
+
+        for count in [0, 1, 4] {
+            let ids = Array(store.collagePhotoIDs.suffix(count))
+            let collageImage = try XCTUnwrap(
+                MilestoneCollagePosterView.renderUIImage(
+                    milestone: count == 0 ? .maxLevel : .diaryHalf,
+                    photoIDs: ids,
+                    bondLevel: 10,
+                    catStage: .adult,
+                    photosCollected: 18,
+                    photosTotal: DiaryMilestones.corePhotoTotal,
+                    date: noon,
+                    calendar: utcCal
+                )
+            )
+            let cg = try XCTUnwrap(collageImage.cgImage)
+            XCTAssertEqual(cg.width, 1000)
+            XCTAssertEqual(cg.height, 800)
+        }
+        store.activeSheet = nil
+        XCTAssertEqual(store.state, stateBeforeExport, "Opening room card sheet and rendering M3 keepsakes must grant zero rewards and never mutate state")
+
+        // 4. Buying the 18th core photo furniture (`windowCushion`) from Shop auto-closes Shop, queues `photo_furn_window_cushion`, then auto-pops `.diaryHalf` once dismissed.
+        XCTAssertEqual(store.photoProgress.got, DiaryMilestones.diaryHalfThreshold - 1)
+        store.activeSheet = .shop
+        store.buyFurniture(.windowCushion, quoted: 120)
+        try await waitUntil { !store.isSaving }
+        XCTAssertNil(store.activeSheet)
+        XCTAssertEqual(store.photoQueue, ["photo_furn_window_cushion", "photo_xq_08"])
+        XCTAssertEqual(store.currentPhotoModalID, "photo_furn_window_cushion")
+        XCTAssertNil(store.milestoneModal, "Collage milestone waits until all queued photo reveal modals are dismissed")
+        store.dismissCurrentPhotoModal()
+        XCTAssertEqual(store.currentPhotoModalID, "photo_xq_08")
+        XCTAssertNil(store.milestoneModal)
+        store.dismissCurrentPhotoModal()
+        XCTAssertEqual(store.milestoneModal, .diaryHalf, "Crossing 18/36 core photos auto-presents diaryHalf collage card")
+        store.dismissMilestoneModal()
+        XCTAssertNil(store.milestoneModal)
+
+        // Re-opening from Diary badge works repeatedly without mutating state.
+        store.showMilestone(.diaryHalf)
+        XCTAssertEqual(store.milestoneModal, .diaryHalf)
+        store.dismissMilestoneModal()
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {
