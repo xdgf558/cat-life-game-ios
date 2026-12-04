@@ -702,15 +702,7 @@ final class DiaryAppStore {
     }
 
     func isXueqiuInRoom(_ room: RoomID) -> Bool {
-        guard hasXueqiu else { return false }
-        if let stay = xueqiuStayRoom { return stay == room }
-        switch xueqiuHangout {
-        case .room(let fixed):
-            return fixed == room
-        case .follow:
-            let lead = (!isXiaojuOut ? xiaojuHungryRoom : nil) ?? room
-            return (lead == .entrance ? xueqiuLastRoom : lead) == room
-        }
+        xueqiuRoom == room
     }
 
     func roomStageSnapshot(for room: RoomID, featuredFurniture: FurnitureID? = nil) -> RoomStageSnapshotData {

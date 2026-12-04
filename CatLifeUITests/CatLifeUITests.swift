@@ -160,11 +160,21 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["photoRevealSubtitle"].exists)
         keepPhoto.tap()
 
+        let rawAssetPredicate = NSPredicate(
+            format: "label BEGINSWITH 'photo_' OR label BEGINSWITH 'cat_' OR label BEGINSWITH 'furn_' OR label BEGINSWITH 'bg_' OR label BEGINSWITH 'skin_'"
+        )
+
         let milestonePoster = app.descendants(matching: .any)["milestoneCollagePoster"]
         XCTAssertTrue(milestonePoster.waitForExistence(timeout: 3), "Reaching 18/36 core photos must present the 2x2 collage MilestoneOverlayView")
         XCTAssertTrue(app.buttons["milestoneShareButton"].exists)
         let milestoneKeep = app.buttons["milestoneKeepButton"]
         XCTAssertTrue(milestoneKeep.exists)
+        XCTAssertTrue(
+            milestonePoster.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "抱住小布球")).firstMatch.exists,
+            "Milestone collage tiles must announce localized photo titles instead of asset filenames"
+        )
+        let collageAssetLeak = milestonePoster.descendants(matching: .any).matching(rawAssetPredicate).firstMatch
+        XCTAssertFalse(collageAssetLeak.exists, "Milestone collage must never expose raw asset filenames to VoiceOver: \(collageAssetLeak.debugDescription)")
         attachScreenshot(named: "01b-Milestone-Collage-AutoPop")
         milestoneKeep.tap()
 
@@ -172,7 +182,14 @@ final class CatLifeUITests: XCTestCase {
         let shareRoomBtn = app.buttons["homeShareRoomButton"]
         XCTAssertTrue(shareRoomBtn.waitForExistence(timeout: 3))
         shareRoomBtn.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["roomCardPreviewPoster"].waitForExistence(timeout: 3))
+        let roomPreview = app.descendants(matching: .any)["roomCardPreviewPoster"]
+        XCTAssertTrue(roomPreview.waitForExistence(timeout: 3))
+        XCTAssertTrue(roomPreview.label.contains("客厅"), "Room card preview must announce room name: \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains("小橘"), "Room card preview must announce primary cat: \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains("雪球"), "Room card preview must announce Xueqiu when present: \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains("18/36"), "Room card preview must announce diary progress: \(roomPreview.label)")
+        let sheetAssetLeak = app.sheets.firstMatch.descendants(matching: .any).matching(rawAssetPredicate).firstMatch
+        XCTAssertFalse(sheetAssetLeak.exists, "Room card sheet must never expose raw asset filenames to VoiceOver: \(sheetAssetLeak.debugDescription)")
         XCTAssertTrue(app.buttons["roomCardPrimaryShareButton"].exists)
         attachScreenshot(named: "01c-Home-RoomCard-Sheet")
         app.buttons["roomCardDoneButton"].tap()

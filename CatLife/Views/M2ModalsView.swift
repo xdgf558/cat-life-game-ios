@@ -591,12 +591,14 @@ struct MilestoneCollagePosterView: View {
         ZStack {
             RoundedRectangle(cornerRadius: max(5, 8 * (width / 156.0)), style: .continuous)
                 .fill(Self.matBorder)
+                .accessibilityHidden(true)
             Image(id)
                 .resizable()
                 .scaledToFill()
                 .frame(width: max(10, width - pad * 2), height: max(10, height - pad * 2))
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: max(3.5, 5.5 * (width / 156.0)), style: .continuous))
+                .accessibilityLabel(GameStrings.photoTitle(id))
         }
         .frame(width: width, height: height)
         .shadow(color: .black.opacity(0.08), radius: 3, y: 1.5)
@@ -636,6 +638,7 @@ struct MilestoneCollagePosterView: View {
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: 148 * scale, height: 148 * scale)
+                                .accessibilityLabel(GameStrings.catName(.primary))
                         }
                     } else if shown.count == 1 {
                         framedPhotoTile(shown[0], width: 244 * scale, height: 180 * scale, pad: 4 * scale)
@@ -692,6 +695,7 @@ struct MilestoneCollagePosterView: View {
         }
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
+        .accessibilityElement(children: .contain)
     }
 
     var body: some View {
@@ -978,6 +982,7 @@ struct PolaroidPostcardView: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(RoomTheme.wood.opacity(0.45), lineWidth: 1.5))
+                        .accessibilityHidden(true)
 
                     // Tilted circular postmark stamp (festive MERRY XMAS stamp for festival photos)
                     let stampColor = festivalPhoto != nil ? xmasBerry : RoomTheme.coralDeep
@@ -1076,6 +1081,7 @@ struct PolaroidPostcardView: View {
         .frame(width: 348, height: 464)
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
+        .accessibilityElement(children: .contain)
     }
 }
 

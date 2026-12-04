@@ -5114,10 +5114,11 @@ final class DiaryAppStoreTests: XCTestCase {
             initial.addPhoto(id, now: nowMs)
         }
         initial.addPhoto("photo_xq_01", now: nowMs)
-        initial.coins = 500
+        initial.coins = 2_000
 
+        let repo = FlakySaveRepository(initialState: initial)
         let store = DiaryAppStore(
-            repository: FlakySaveRepository(initialState: initial),
+            repository: repo,
             adService: MockRewardedAdService(),
             clock: { clock.now },
             calendar: utcCal
@@ -5207,6 +5208,136 @@ final class DiaryAppStoreTests: XCTestCase {
         store.showMilestone(.diaryHalf)
         XCTAssertEqual(store.milestoneModal, .diaryHalf)
         store.dismissMilestoneModal()
+
+        // 5. P3 #1 regression: sequential furniture purchases across rooms while save is paused
+        // (`catBed` in Bedroom then `windowCushion` / `foodBowl` in Living Room) keep following Xueqiu
+        // ONLY in her actual active room (Living Room), never duplicating her into the queued Bedroom card.
+        await repo.setSavePaused(true)
+        store.buyFurniture(.catBed, quoted: 280)
+        store.buyFurniture(.foodBowl, quoted: 250)
+        await repo.setSavePaused(false)
+        try await waitUntil { !store.isSaving }
+
+        XCTAssertEqual(store.activeRoom, .livingroom)
+        XCTAssertEqual(store.xueqiuRoom, .livingroom)
+        XCTAssertEqual(store.currentPhotoModalID, "photo_furn_cat_bed")
+        let queuedBedroomSnap = store.roomStageSnapshot(for: .bedroom, featuredFurniture: .catBed)
+        let activeLivingSnap = store.roomStageSnapshot(for: .livingroom, featuredFurniture: .foodBowl)
+        XCTAssertFalse(queuedBedroomSnap.showsXueqiu, "Following Xueqiu in Living Room must not appear in Bedroom share card")
+        XCTAssertTrue(activeLivingSnap.showsXueqiu, "Following Xueqiu appears in her actual Living Room")
+        while store.currentPhotoModalID != nil {
+            store.dismissCurrentPhotoModal()
+        }
+
+        // 6. P3 #2 regression: localized Room Card VoiceOver summary announces room, resident cats, bond, and diary count.
+        GameLocalization.shared.language = .simplifiedChinese
+        let livingPosterZH = HomeRoomCardPosterView(
+            snapshot: activeLivingSnap,
+            primaryCatName: GameStrings.catName(.primary),
+            bondLevel: store.state.primaryCat.level,
+            photosCollected: store.photoProgress.got,
+            photosTotal: store.photoProgress.total
+        )
+        XCTAssertEqual(livingPosterZH.accessibilitySummary, "客厅，在场猫咪：橘座、雪球，亲密度 8 级，日记 \(store.photoProgress.got)/\(store.photoProgress.total)")
+        let bedroomPosterZH = HomeRoomCardPosterView(
+            snapshot: queuedBedroomSnap,
+            primaryCatName: GameStrings.catName(.primary),
+            bondLevel: store.state.primaryCat.level,
+            photosCollected: store.photoProgress.got,
+            photosTotal: store.photoProgress.total
+        )
+        XCTAssertEqual(bedroomPosterZH.accessibilitySummary, "卧室，在场猫咪：橘座，亲密度 8 级，日记 \(store.photoProgress.got)/\(store.photoProgress.total)")
+
+        GameLocalization.shared.language = .english
+        XCTAssertEqual(
+            HomeRoomCardPosterView(
+                snapshot: activeLivingSnap,
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: store.state.primaryCat.level,
+                photosCollected: store.photoProgress.got,
+                photosTotal: store.photoProgress.total
+            ).accessibilitySummary,
+            "Living Room, cats in room: 橘座 and Snowball, Bond Lv.8, Diary \(store.photoProgress.got)/\(store.photoProgress.total)"
+        )
+        GameLocalization.shared.language = .simplifiedChinese
+
+        // 7. P2 regression: low floor furniture (`foodBowl` at bottom=0.86 & `bookshelf` at bottom=0.87)
+        // must be framed prominently inside the exported 1000x800 `晒晒我家` room card (thousands of changed pixels).
+        func differingPixelCount(_ a: UIImage, _ b: UIImage, minChannelDelta: Int = 24) throws -> (pixels: Int, maxDelta: Int) {
+            let cgA = try XCTUnwrap(a.cgImage)
+            let cgB = try XCTUnwrap(b.cgImage)
+            XCTAssertEqual(cgA.width, cgB.width)
+            XCTAssertEqual(cgA.height, cgB.height)
+            let bpp = 4
+            let bpr = cgA.width * bpp
+            var bufA = [UInt8](repeating: 0, count: cgA.height * bpr)
+            var bufB = [UInt8](repeating: 0, count: cgB.height * bpr)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let info = CGImageAlphaInfo.premultipliedLast.rawValue
+            let ctxA = try XCTUnwrap(CGContext(data: &bufA, width: cgA.width, height: cgA.height, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: info))
+            let ctxB = try XCTUnwrap(CGContext(data: &bufB, width: cgB.width, height: cgB.height, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: info))
+            ctxA.draw(cgA, in: CGRect(x: 0, y: 0, width: cgA.width, height: cgA.height))
+            ctxB.draw(cgB, in: CGRect(x: 0, y: 0, width: cgB.width, height: cgB.height))
+            var count = 0
+            var maxD = 0
+            for idx in stride(from: 0, to: bufA.count, by: 4) {
+                let dr = abs(Int(bufA[idx]) - Int(bufB[idx]))
+                let dg = abs(Int(bufA[idx + 1]) - Int(bufB[idx + 1]))
+                let db = abs(Int(bufA[idx + 2]) - Int(bufB[idx + 2]))
+                let d = max(dr, max(dg, db))
+                if d > maxD { maxD = d }
+                if d >= minChannelDelta { count += 1 }
+            }
+            return (count, maxD)
+        }
+
+        for (furnID, room) in [(FurnitureID.foodBowl, RoomID.livingroom), (FurnitureID.bookshelf, RoomID.bedroom)] {
+            let def = try XCTUnwrap(DiaryCatalog.furnitureDef(furnID))
+            let placed = PlacedFurniture(id: furnID, room: room, x: def.defaultX, bottom: def.defaultBottom, flip: false)
+            let withSnap = RoomStageSnapshotData(
+                room: room,
+                light: .day,
+                activeSkin: .defaultSkin,
+                placedFurniture: [placed],
+                xiaojuStage: .adult,
+                xiaojuPose: .idle,
+                showsXueqiu: false,
+                xueqiuPose: .idle,
+                featuredFurniture: furnID
+            )
+            let withoutSnap = RoomStageSnapshotData(
+                room: room,
+                light: .day,
+                activeSkin: .defaultSkin,
+                placedFurniture: [],
+                xiaojuStage: .adult,
+                xiaojuPose: .idle,
+                showsXueqiu: false,
+                xueqiuPose: .idle,
+                featuredFurniture: furnID
+            )
+            let withImg = try XCTUnwrap(
+                HomeRoomCardPosterView.renderUIImage(
+                    snapshot: withSnap,
+                    primaryCatName: "小橘",
+                    bondLevel: 8,
+                    photosCollected: 18,
+                    photosTotal: 36
+                )
+            )
+            let withoutImg = try XCTUnwrap(
+                HomeRoomCardPosterView.renderUIImage(
+                    snapshot: withoutSnap,
+                    primaryCatName: "小橘",
+                    bondLevel: 8,
+                    photosCollected: 18,
+                    photosTotal: 36
+                )
+            )
+            let diff = try differingPixelCount(withImg, withoutImg)
+            XCTAssertGreaterThan(diff.maxDelta, 60, "\(furnID.rawValue) must produce high-contrast visible pixels in exported room card")
+            XCTAssertGreaterThan(diff.pixels, 5_000, "\(furnID.rawValue) must not be cropped out at default placement (got \(diff.pixels) changed pixels)")
+        }
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {

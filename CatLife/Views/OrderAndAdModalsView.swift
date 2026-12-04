@@ -464,6 +464,7 @@ struct PhotoRevealOverlayView: View {
                             .scaledToFit()
                             .frame(maxHeight: 220)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
 
                         if let fest = festivalPhoto {
                             Text(GameStrings.festivalLimitedTag(fest.festival))

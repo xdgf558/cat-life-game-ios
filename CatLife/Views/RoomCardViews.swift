@@ -128,24 +128,53 @@ struct RoomStageSnapshotView: View {
             return SceneCanvasLayout.sceneFrame(in: size, maxCropTop: 0.16)
         }
         // 5:4 landscape room-card framing (`shareCards.ts:drawHomeCard`):
-        // focus on the warm floor, furniture, and resident cats, zooming out slightly only if a high wall item is featured.
+        // focus on the warm floor, furniture, and resident cats, panning or zooming to keep any `featuredFurniture` fully visible.
         let baseH = W * SceneCanvasLayout.backgroundRatio
         let feetYTarget = H * (250.0 / 336.0)
-        let baseY = min(0, max(H - baseH, feetYTarget - baseH * CGFloat(data.room.defaultXiaojuSpot.y)))
-        var topOverflow: CGFloat = 0
+        let defaultBaseY = min(0, max(H - baseH, feetYTarget - baseH * CGFloat(data.room.defaultXiaojuSpot.y)))
+        var winTop = -defaultBaseY
+        var winBottom = winTop + H
+
         if let featured = data.featuredFurniture,
-           let def = DiaryCatalog.furnitureDef(featured),
-           def.layer == .wall {
-            let bottom = data.placedFurniture.first(where: { $0.id == featured })?.bottom ?? def.defaultBottom
+           let def = DiaryCatalog.furnitureDef(featured) {
+            let placed = data.placedFurniture.first(where: { $0.id == featured })
+            let fBottom = placed?.bottom ?? def.defaultBottom
             let furnSide = RoomStageSkinMath.furnitureSize(featured, frameWidth: W)
-            let approxTop = baseY + baseH * CGFloat(bottom) - furnSide * 0.90 - 10
-            topOverflow = min(0, approxTop)
+            let pad = 12.0 * (W / 500.0)
+            let centerY = baseH * CGFloat(fBottom) - furnSide * 0.42
+            let furnTop = max(0, centerY - furnSide * 0.42 - pad)
+            let furnBottom = min(baseH, centerY + furnSide * 0.42 + pad)
+
+            var reqTop = furnTop
+            var reqBottom = furnBottom
+            if let stage = data.xiaojuStage {
+                let catSize = W * 0.41 * stage.displayScale
+                let catCenterY = baseH * CGFloat(data.room.defaultXiaojuSpot.y)
+                reqTop = min(reqTop, max(0, catCenterY - catSize * 0.48))
+                reqBottom = max(reqBottom, min(baseH, catCenterY + catSize * 0.44))
+            }
+
+            let reqSpan = reqBottom - reqTop
+            if reqSpan > H {
+                let scale = H / reqSpan
+                let finalW = W * scale
+                let finalH = baseH * scale
+                let finalY = -reqTop * scale
+                return CGRect(x: (W - finalW) / 2, y: finalY, width: finalW, height: finalH)
+            }
+
+            if furnBottom > winBottom {
+                winBottom = furnBottom
+                winTop = max(0, winBottom - H)
+            } else if furnTop < winTop {
+                winTop = furnTop
+                winBottom = min(baseH, winTop + H)
+            }
+            winTop = max(0, min(baseH - H, winTop))
+            return CGRect(x: 0, y: -winTop, width: W, height: baseH)
         }
-        let scale = H / (H - topOverflow)
-        let finalW = W * scale
-        let finalH = baseH * scale
-        let finalY = (baseY - topOverflow) * scale
-        return CGRect(x: (W - finalW) / 2, y: finalY, width: finalW, height: finalH)
+
+        return CGRect(x: 0, y: -winTop, width: W, height: baseH)
     }
 
     var body: some View {
@@ -191,15 +220,18 @@ struct RoomStageSnapshotView: View {
                     switch actor {
                     case .furniture(let placed):
                         let size = RoomStageSkinMath.furnitureSize(placed.id, frameWidth: frame.width)
-                        let px = frame.minX + frame.width * CGFloat(placed.x)
+                        let rawPx = frame.minX + frame.width * CGFloat(placed.x)
+                        let px = placed.id == data.featuredFurniture
+                            ? min(frame.maxX - size * 0.28, max(frame.minX + size * 0.28, rawPx))
+                            : rawPx
                         let py = frame.minY + frame.height * CGFloat(placed.bottom) - size * 0.42
                         ZStack {
                             if (DiaryCatalog.furnitureDef(placed.id)?.layer ?? .floor) == .floor {
                                 Ellipse()
                                     .fill(Color.black.opacity(0.14))
-                                    .frame(width: size * 0.72, height: size * 0.16)
+                                    .frame(width: size * 0.68, height: size * 0.14)
                                     .blur(radius: 4)
-                                    .offset(y: size * 0.40)
+                                    .offset(y: size * 0.26)
                             }
                             Image(placed.id.assetName)
                                 .resizable()
@@ -249,6 +281,7 @@ struct RoomStageSnapshotView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
+            .accessibilityHidden(true)
         }
     }
 }
@@ -274,6 +307,25 @@ struct HomeRoomCardPosterView: View {
     private static let walnutMuted = Color(red: 0.431, green: 0.314, blue: 0.235)
     private static let cedarRule = Color(red: 0.871, green: 0.753, blue: 0.608)
     private static let persimmonHeart = Color(red: 0.776, green: 0.298, blue: 0.102)
+
+    var accessibilitySummary: String {
+        let roomLabel = GameStrings.roomName(snapshot.room)
+        var catsPresent: [String] = []
+        if snapshot.xiaojuStage != nil {
+            catsPresent.append(primaryCatName)
+        }
+        if snapshot.showsXueqiu {
+            catsPresent.append(GameStrings.catName(.xueqiu))
+        }
+        if catsPresent.count == 2 {
+            let pair = GameStrings.format("roomCard.a11yCatsPair", catsPresent[0], catsPresent[1])
+            return GameStrings.format("roomCard.a11yWithCats", roomLabel, pair, bondLevel, photosCollected, photosTotal)
+        } else if let onlyCat = catsPresent.first {
+            return GameStrings.format("roomCard.a11yWithCats", roomLabel, onlyCat, bondLevel, photosCollected, photosTotal)
+        } else {
+            return GameStrings.format("roomCard.a11yNoCats", roomLabel, bondLevel, photosCollected, photosTotal)
+        }
+    }
 
     private var cardBody: some View {
         GeometryReader { geo in
@@ -342,6 +394,8 @@ struct HomeRoomCardPosterView: View {
         }
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilitySummary)
     }
 
     var body: some View {
