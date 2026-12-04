@@ -991,5 +991,21 @@ extension GameStrings {
         "catRename.tapHint": "点一下给猫咪改名",
         "catRename.switchOrRenameHint": "点一下切换猫咪，长按给当前猫咪改名",
         "catRename.editButton": "改名",
+
+        // MARK: - v1.2.0 M2 Share Content Upgrades (PR A)
+        "common.share": "分享",
+        "diary.rareSparkleBadge": "✦ 稀有瞬间",
+        "diary.rareRevealSubtitle": "很少有人拍到这一幕",
+        "diary.dreamRevealSubtitle": "小橘做了一个美梦",
+        "diary.albumRevealSubtitle": "珍藏相册新的一页",
+        "diary.extraRevealSubtitle": "雪球与小橘新的一页",
+        "diary.festivalRevealSubtitle": "节日限定的一页",
+        "diary.newPageSubtitle": "新的一页日记",
+        "share.homeDefaultTitle": "来看看我家小橘今天又做了什么",
+        "share.photoTitleNormal": "%@的日记：%@",
+        "share.photoTitleRare": "%@的日记：%@（稀有瞬间）",
+        "share.photoTitleDuo": "%@与%@：%@",
+        "share.photoTitleAlbum": "%@的珍藏相册：%@（%@）",
+        "share.photoTitleFestival": "%@的日记：%@（%@）",
     ]
 }

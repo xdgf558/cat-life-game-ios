@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 import AppTrackingTransparency
 import CatGameCore
@@ -4583,6 +4584,264 @@ final class DiaryAppStoreTests: XCTestCase {
         store.feedCat(at: 0)
         XCTAssertNil(store.xiaojuInteraction)
         XCTAssertEqual(store.displayedPose(for: .primary), .happy)
+    }
+
+    func testM2ShareContentExhaustiveOfflineNotesRareTitlesAndSessionLifecycle() async throws {
+        let savedLang = GameLocalization.shared.language
+        let savedNames = GameLocalization.shared.customCatNames
+        defer {
+            GameLocalization.shared.language = savedLang
+            GameLocalization.shared.customCatNames = savedNames
+        }
+
+        let allNoteKeys = DiaryCatalog.offlineNotes.map(\.id) + DiaryFestival.def(for: .christmas).offlineNotes.map(\.id)
+        XCTAssertEqual(allNoteKeys.count, 35)
+        let enSecondPersonRegex = try NSRegularExpression(
+            pattern: #"\byou(r|rs|rself|rselves|['’]re|['’]ve|['’]d|['’]ll)?\b"#,
+            options: [.caseInsensitive]
+        )
+
+        // 1. Exhaustive verification of all 35 offline notes across ZH, ZHT, and EN.
+        GameLocalization.shared.customCatNames = [:]
+        for lang in GameLanguage.allCases {
+            GameLocalization.shared.language = lang
+            let defaultCat = GameStrings.catName(.xiaoju)
+            for key in allNoteKeys {
+                let shared = GameStrings.offlineNoteShareTitle(key)
+                switch lang {
+                case .simplifiedChinese, .traditionalChinese:
+                    XCTAssertTrue(shared.hasPrefix("我家\(defaultCat)今天"), "[\(lang.rawValue)] \(key) -> \(shared)")
+                    XCTAssertFalse(shared.contains("今天今天"), "[\(lang.rawValue)] \(key) duplicated 今天 -> \(shared)")
+                    XCTAssertFalse(shared.contains("你"), "[\(lang.rawValue)] \(key) still contains 你 -> \(shared)")
+                    XCTAssertFalse(shared.contains("妳"), "[\(lang.rawValue)] \(key) still contains 妳 -> \(shared)")
+                    XCTAssertFalse(shared.contains("您"), "[\(lang.rawValue)] \(key) still contains 您 -> \(shared)")
+                case .english:
+                    XCTAssertTrue(shared.hasPrefix("Today \(defaultCat) "), "[en] \(key) -> \(shared)")
+                    let nsRange = NSRange(shared.startIndex..<shared.endIndex, in: shared)
+                    XCTAssertNil(
+                        enSecondPersonRegex.firstMatch(in: shared, options: [], range: nsRange),
+                        "[en] \(key) still contains second-person pronoun -> \(shared)"
+                    )
+                }
+            }
+        }
+
+        // 2. Adversarial custom cat names ("小你", "You", "%@%d") never get pronoun-mutated or trigger format specifier traps.
+        GameLocalization.shared.language = .simplifiedChinese
+        GameLocalization.shared.customCatNames = [.xiaoju: "小你100%@", .xueqiu: "雪你%d"]
+        XCTAssertEqual(
+            GameStrings.offlineNoteShareTitle("note.01"),
+            "我家小你100%@今天把我的拖鞋推到了沙发底下"
+        )
+        XCTAssertEqual(
+            GameStrings.photoShareTitle("photo_daily_03"),
+            "小你100%@的日记：深夜跑酷（稀有瞬间）"
+        )
+        XCTAssertEqual(
+            GameStrings.photoShareTitle("photo_toy_01"),
+            "小你100%@的日记：抱住小布球"
+        )
+        XCTAssertEqual(
+            GameStrings.photoShareTitle("photo_xq_12"),
+            "雪你%d的日记：月下白猫（稀有瞬间）"
+        )
+        XCTAssertEqual(
+            GameStrings.photoShareTitle("photo_duo_01"),
+            "雪你%d与小你100%@：挤进一个纸箱"
+        )
+        XCTAssertFalse(GameStrings.photoShareTitle("photo_toy_01").contains("稀有瞬间"))
+        XCTAssertEqual(GameStrings.photoRevealSubtitle("photo_daily_03"), "很少有人拍到这一幕")
+        XCTAssertEqual(GameStrings.photoRevealSubtitle("photo_toy_01"), "新的一页日记")
+
+        GameLocalization.shared.language = .english
+        GameLocalization.shared.customCatNames = [.xiaoju: "You%@"]
+        XCTAssertEqual(
+            GameStrings.offlineNoteShareTitle("note.01"),
+            "Today You%@ pushed my slipper all the way under the sofa"
+        )
+        XCTAssertEqual(
+            GameStrings.photoShareTitle("photo_daily_01"),
+            "You%@'s Diary: Dawn Stretch (Rare Moment)"
+        )
+        XCTAssertEqual(GameStrings.photoRevealSubtitle("photo_daily_01"), "Few ever catch a moment like this")
+
+        // 3. Session lifecycle, tutorial guard, midnight / clock-rollback expiry, non-persistence, and zero-reward invariant.
+        GameLocalization.shared.language = .simplifiedChinese
+        GameLocalization.shared.customCatNames = [:]
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var comps = DateComponents()
+        comps.calendar = utcCal
+        comps.timeZone = utcCal.timeZone
+        comps.year = 2026
+        comps.month = 11
+        comps.day = 16
+        comps.hour = 23
+        comps.minute = 55
+        let day1Late = try XCTUnwrap(comps.date)
+        let clock = MutableTestClock(day1Late)
+
+        // 3a. During tutorial, returning after >= 30m must NOT record an unseen offline note (explicit language independent of host locale).
+        var tutorialState = DiaryGameState.fresh(now: DayClock.epochMs(day1Late), calendar: utcCal)
+        tutorialState.settings.language = .simplifiedChinese
+        tutorialState.home.lastVisitAt = DayClock.epochMs(day1Late) - 2 * DiaryBalance.default.home.offlineNoteAfterMs
+        let tutorialStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: tutorialState),
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        await tutorialStore.bootstrap()
+        tutorialStore.enterDiary()
+        XCTAssertTrue(tutorialStore.state.tutorialActive)
+        XCTAssertNil(tutorialStore.offlineNoteID)
+        XCTAssertEqual(tutorialStore.homeShareTitle, "来看看我家小橘今天又做了什么")
+        XCTAssertEqual(
+            GameStrings.offlineNoteShareTitle("note.24"),
+            "我家小橘今天窝在窗外路灯的光影边打了个哈欠"
+        )
+
+        // 3b. Post-tutorial: before seeing an offline note, homeShareTitle uses defaultHomeShareTitle.
+        var postState = DiaryGameState.fresh(now: DayClock.epochMs(day1Late), calendar: utcCal)
+        postState.tutorialActive = false
+        postState.settings.language = .simplifiedChinese
+        postState.primaryCat.customName = "橘座"
+        postState.home.lastVisitAt = DayClock.epochMs(day1Late) // 0ms away -> no note yet
+        let repo = FlakySaveRepository(initialState: postState)
+        let store = DiaryAppStore(
+            repository: repo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        // Leave Home to Workshop, stay away >= 30m on the SAME day (rewind clock to 22:00 then return at 23:55).
+        let earlierSameDay = day1Late.addingTimeInterval(-90 * 60)
+        clock.now = earlierSameDay
+        store.switchScreen(to: .workshop)
+        clock.now = day1Late
+        store.switchScreen(to: .home)
+        let firstNoteID = try XCTUnwrap(store.offlineNoteID)
+        XCTAssertTrue(store.showingOfflineNote)
+        let expectedNoteTitle = GameStrings.offlineNoteShareTitle(firstNoteID)
+        XCTAssertEqual(store.homeShareTitle, expectedNoteTitle)
+        XCTAssertTrue(store.homeShareTitle.hasPrefix("我家橘座今天"))
+
+        // Closing the note card and making a short (< 30m) Workshop round-trip keeps today's note share title.
+        store.toggleOfflineNote()
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.offlineNoteID, firstNoteID)
+        store.switchScreen(to: .workshop)
+        clock.now = day1Late.addingTimeInterval(60)
+        store.switchScreen(to: .home)
+        XCTAssertEqual(store.offlineNoteID, firstNoteID)
+        XCTAssertEqual(store.homeShareTitle, expectedNoteTitle)
+
+        // 3c. Zero-reward invariant: reading share titles and rendering PolaroidPostcardView must not mutate game state.
+        try await waitUntil { !store.isSaving }
+        let stateSnapshotBeforeShare = store.state
+        _ = store.homeShareTitle
+        _ = GameStrings.photoShareTitle("photo_daily_03")
+        let postcard = PolaroidPostcardView(
+            photoID: "photo_daily_03",
+            title: GameStrings.photoTitle("photo_daily_03"),
+            caption: GameStrings.photoCaption("photo_daily_03"),
+            capturedAt: DayClock.epochMs(day1Late),
+            createdAt: store.state.createdAt,
+            calendar: utcCal
+        )
+        let renderer = ImageRenderer(content: postcard)
+        renderer.scale = 2.0
+        XCTAssertNotNil(renderer.uiImage)
+        XCTAssertEqual(store.state, stateSnapshotBeforeShare, "Sharing / rendering postcards must grant zero rewards and never mutate state")
+
+        // 3d. Cold relaunch from persisted save starts with nil offlineNoteID (session-only, never stored in save).
+        let persisted = try await repo.loadOrCreate(now: day1Late)
+        var relaunchState = persisted
+        relaunchState.home.lastVisitAt = DayClock.epochMs(day1Late)
+        let relaunchedStore = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: relaunchState),
+            adService: MockRewardedAdService(),
+            clock: { day1Late },
+            calendar: utcCal
+        )
+        try await bootstrapReady(relaunchedStore)
+        XCTAssertNil(relaunchedStore.offlineNoteID)
+        XCTAssertEqual(relaunchedStore.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        // 3e. Midnight expiry BEFORE refreshDayIfNeeded runs — and dialing clock back to yesterday must NOT resurrect expired note or popup.
+        store.toggleOfflineNote() // re-open note card so showingOfflineNote == true right before midnight
+        XCTAssertTrue(store.showingOfflineNote)
+        let day2Early = day1Late.addingTimeInterval(10 * 60) // 00:05 next day
+        clock.now = day2Early
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        clock.now = day1Late // rollback to 23:55 yesterday
+        XCTAssertNil(store.offlineNoteID, "Once midnight passed, yesterday's offline note must stay expired even on clock rollback")
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+        // Visiting Home while rolled back on an already-passed day must also refuse to surface a yesterday note.
+        store.switchScreen(to: .workshop)
+        clock.now = day1Late.addingTimeInterval(2 * 60) // 23:57 yesterday
+        store.switchScreen(to: .home)
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+
+        // 3f. Receiving a fresh note on Day 2, testing backward clock rollback (both cross-day and earlier-same-day), then Day 3 rollover & resetProgress.
+        clock.now = day2Early
+        store.switchScreen(to: .workshop)
+        let day2Noon = day2Early.addingTimeInterval(3 * 3600)
+        clock.now = day2Noon
+        store.switchScreen(to: .home)
+        XCTAssertNotNil(store.offlineNoteID)
+        XCTAssertTrue(store.showingOfflineNote)
+        XCTAssertTrue(store.homeShareTitle.hasPrefix("我家橘座今天"))
+
+        // Rolling clock backward earlier than receivedAtMs (or to an earlier day) permanently expires that note; returning to day2Noon must NOT revive it.
+        clock.now = day1Late
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        clock.now = day2Noon.addingTimeInterval(60)
+        XCTAssertNil(store.offlineNoteID, "Expired note after backward clock rollback must not reappear when clock returns")
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        // Earn another valid note later on Day 2, then background at midnight on Workshop + rollback -> still expired.
+        store.switchScreen(to: .workshop)
+        let day2Afternoon = day2Noon.addingTimeInterval(2 * 3600)
+        clock.now = day2Afternoon
+        store.switchScreen(to: .home)
+        XCTAssertNotNil(store.offlineNoteID)
+        store.switchScreen(to: .workshop)
+
+        let day3Early = day2Noon.addingTimeInterval(22 * 3600) // 03:05 + 22h = 01:05 on Day 3
+        clock.now = day3Early
+        store.setForeground(false) // backgrounded on Workshop after midnight without calling refreshDayIfNeeded first
+        clock.now = day2Afternoon // rollback to Day 2 while in background
+        store.setForeground(true)
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        clock.now = day3Early
+        XCTAssertTrue(store.refreshDayIfNeeded())
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        // Receive one more note on Day 3, then resetProgress -> resets immediately to default Xiaoju homeShareTitle.
+        store.switchScreen(to: .workshop)
+        clock.now = day3Early.addingTimeInterval(2 * 3600)
+        store.switchScreen(to: .home)
+        XCTAssertNotNil(store.offlineNoteID)
+        store.resetProgress()
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家小橘今天又做了什么")
     }
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {

@@ -702,12 +702,14 @@ struct PolaroidPostcardView: View {
                                 .padding(.vertical, 3)
                                 .background(goldAccent, in: Capsule())
                         } else if isRare {
-                            Text(GameStrings.text("diary.rareBadge"))
+                            Text(GameStrings.text("diary.rareSparkleBadge"))
                                 .font(.system(size: 10, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(RoomTheme.gold, in: Capsule())
+                                .foregroundStyle(RoomTheme.rareBadgeInk)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .frame(height: 20)
+                                .background(RoomTheme.rareBadgeFill, in: Capsule())
                         }
                     }
 
@@ -739,32 +741,53 @@ struct PostcardShareButton: View {
     let capturedAt: Int64?
     let createdAt: Int64
     let calendar: Calendar
+    var labelKey: String = "postcard.share"
+    var expandHorizontally: Bool = false
 
     @State private var renderedImage: Image?
+    @State private var renderedKey: String = ""
+
+    private var cacheKey: String {
+        "\(photoID)|\(capturedAt ?? -1)|\(createdAt)|\(calendar.identifier)|\(calendar.timeZone.identifier)|\(GameLocalization.shared.cacheSignature)"
+    }
+
+    private var fallbackImage: Image {
+        #if canImport(UIKit)
+        if let uiImage = UIImage(named: photoID) ?? UIImage(named: DiaryCatalog.tutorialPhotoID) {
+            return Image(uiImage: uiImage)
+        }
+        #endif
+        return Image(photoID)
+    }
 
     var body: some View {
-        let title = GameStrings.photoTitle(photoID)
-        Group {
-            if let renderedImage {
-                ShareLink(
-                    item: renderedImage,
-                    preview: SharePreview(title, image: renderedImage)
-                ) {
-                    Label(GameStrings.text("postcard.share"), systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(SoftPaperButtonStyle())
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-            }
+        let shareTitle = GameStrings.photoShareTitle(photoID)
+        let currentKey = cacheKey
+        let activeImage = (renderedKey == currentKey ? renderedImage : nil) ?? fallbackImage
+        ShareLink(
+            item: activeImage,
+            subject: Text(shareTitle),
+            message: Text(shareTitle),
+            preview: SharePreview(shareTitle, image: activeImage)
+        ) {
+            Label(GameStrings.text(labelKey), systemImage: "square.and.arrow.up")
+                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .frame(maxWidth: expandHorizontally ? .infinity : nil)
         }
-        .task(id: "\(photoID)-\(GameLocalization.shared.cacheSignature)") {
-            renderPostcard()
+        .buttonStyle(SoftPaperButtonStyle())
+        .onAppear {
+            renderPostcard(for: currentKey)
+        }
+        .onChange(of: currentKey) { _, nextKey in
+            renderPostcard(for: nextKey)
         }
     }
 
     @MainActor
-    private func renderPostcard() {
+    private func renderPostcard(for key: String) {
+        guard renderedKey != key || renderedImage == nil else { return }
         let card = PolaroidPostcardView(
             photoID: photoID,
             title: GameStrings.photoTitle(photoID),
@@ -778,6 +801,10 @@ struct PostcardShareButton: View {
         #if canImport(UIKit)
         if let uiImage = renderer.uiImage {
             renderedImage = Image(uiImage: uiImage)
+            renderedKey = key
+        } else {
+            renderedImage = nil
+            renderedKey = key
         }
         #endif
     }

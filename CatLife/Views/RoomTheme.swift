@@ -29,6 +29,8 @@ enum RoomTheme {
     static let track = Color(red: 0.92, green: 0.86, blue: 0.76)
     static let chipBg = Color(red: 0.96, green: 0.91, blue: 0.83)
     static let gold = Color(red: 0.89, green: 0.62, blue: 0.15)
+    static let rareBadgeFill = Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255)
+    static let rareBadgeInk = Color(red: 82 / 255, green: 54 / 255, blue: 32 / 255)
     static let heartPink = Color(red: 0.93, green: 0.46, blue: 0.54)
     static let matTileLight = Color(red: 0.985, green: 0.953, blue: 0.886)
     static let matTileAlt = Color(red: 0.957, green: 0.912, blue: 0.824)
