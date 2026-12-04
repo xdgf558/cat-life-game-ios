@@ -85,10 +85,13 @@ final class CatLifeUITests: XCTestCase {
 
         let clothCell = app.buttons["boardCell_0"]
         let woodCell = app.buttons["boardCell_1"]
+        let targetCell7 = app.buttons["boardCell_7"]
+        let targetCell8 = app.buttons["boardCell_8"]
         XCTAssertTrue(clothCell.waitForExistence(timeout: 5))
         XCTAssertTrue(clothCell.label.contains("Needed for order"), "Board item required by an active order must announce Needed for order: \(clothCell.label)")
         XCTAssertFalse(woodCell.label.contains("Needed for order"), "Unrelated board item must not announce Needed for order: \(woodCell.label)")
 
+        let unselectedCell7Frame = targetCell7.frame
         clothCell.tap()
         let deliverBtn = app.buttons["workshopQuickDeliverButton"]
         let bringHomeBtn = app.buttons["workshopBringHomeButton"]
@@ -101,7 +104,32 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(deliverBtn.frame.width, 75, "Deliver pill must have single-line horizontal width")
         XCTAssertGreaterThanOrEqual(bringHomeBtn.frame.width, 75, "Bring Home pill must have single-line horizontal width")
         XCTAssertFalse(closeBtn.frame.intersects(sellBtn.frame), "Close and Sell 44pt targets must not overlap")
+        XCTAssertLessThan(
+            abs(targetCell7.frame.midY - unselectedCell7Frame.midY),
+            1.0,
+            "Selecting an item must not shift merge board cell coordinates"
+        )
         attachScreenshot(named: "08-Stress-Workshop-Inspector")
+
+        // Select-then-drag regression: dragging an already-selected cell to `boardCell_7` must land on `boardCell_7` (never a row lower).
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let selectedSrc = origin.withOffset(CGVector(dx: clothCell.frame.midX, dy: clothCell.frame.midY))
+        let selectedDst = origin.withOffset(CGVector(dx: targetCell7.frame.midX, dy: targetCell7.frame.midY))
+        selectedSrc.press(forDuration: 0.12, thenDragTo: selectedDst, withVelocity: .fast, thenHoldForDuration: 0.1)
+        XCTAssertTrue(
+            targetCell7.label.contains("Cloth Ball"),
+            "Dragging a selected item to boardCell_7 must land in boardCell_7, got: \(targetCell7.label)"
+        )
+        attachScreenshot(named: "09-Stress-Drag-From-Selected")
+
+        // Direct unselected drag control check: dragging `boardCell_7` to `boardCell_8` also lands accurately.
+        let directSrc = origin.withOffset(CGVector(dx: targetCell7.frame.midX, dy: targetCell7.frame.midY))
+        let directDst = origin.withOffset(CGVector(dx: targetCell8.frame.midX, dy: targetCell8.frame.midY))
+        directSrc.press(forDuration: 0.12, thenDragTo: directDst, withVelocity: .fast, thenHoldForDuration: 0.1)
+        XCTAssertTrue(
+            targetCell8.label.contains("Cloth Ball"),
+            "Direct unselected drag to boardCell_8 must land in boardCell_8, got: \(targetCell8.label)"
+        )
     }
 
     @MainActor

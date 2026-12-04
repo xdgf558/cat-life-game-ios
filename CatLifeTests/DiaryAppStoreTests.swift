@@ -4873,6 +4873,8 @@ final class DiaryAppStoreTests: XCTestCase {
                 ("cream", RoomTheme.cream),
                 ("warmIvory", RoomTheme.warmIvory),
                 ("recessedLinen", RoomTheme.recessedLinen),
+                ("track", RoomTheme.track),
+                ("chipBg", RoomTheme.chipBg),
                 ("polaroidPaper", RoomTheme.polaroidPaper),
             ] {
                 XCTAssertGreaterThanOrEqual(
@@ -4884,6 +4886,7 @@ final class DiaryAppStoreTests: XCTestCase {
                     "[\(mode)] secondary on \(surfaceName) must meet WCAG AA 4.5:1"
                 )
             }
+            XCTAssertGreaterThanOrEqual(contrastRatio(.white, on: RoomTheme.matInk, style: style), 4.5, "[\(mode)] white on matInk badge")
             XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.paper, style: style), 4.5, "[\(mode)] coralDeep on paper")
             XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.cream, style: style), 4.5, "[\(mode)] coralDeep on cream")
             XCTAssertGreaterThanOrEqual(contrastRatio(RoomTheme.coralDeep, on: RoomTheme.paleCoral, style: style), 4.5, "[\(mode)] coralDeep on paleCoral")

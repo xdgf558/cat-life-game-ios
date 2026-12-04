@@ -31,7 +31,7 @@ struct WorkshopView: View {
                 in: fullSize,
                 safeTop: safeTop,
                 safeBottom: safeBottom,
-                headerHeight: headerHeight
+                headerHeight: layoutHeaderHeight
             )
             let matRect = SceneCanvasLayout.subrect(
                 of: frame,
@@ -91,7 +91,9 @@ struct WorkshopView: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
-                store.refreshDayIfNeeded()
+                if dragFromCell == nil {
+                    store.refreshDayIfNeeded()
+                }
                 if Date().timeIntervalSince(lastTouchAt) >= 2.5 && dragFromCell == nil {
                     let pair = DiaryBoard.findMergeablePair(store.state, excluding: store.reservedBoardCells)
                     if hintPair?.0 != pair?.0 || hintPair?.1 != pair?.1 { hintPair = pair }
@@ -201,6 +203,14 @@ struct WorkshopView: View {
             + (showsFestivalStrip ? Self.weekendStripHeight + Self.headerGap : 0)
     }
 
+    /// Scene & merge-mat framing always reserves `inspectorRowHeight` so selecting, deselecting,
+    /// or dragging an item never shifts `matRect` or board cell coordinates mid-gesture.
+    private var layoutHeaderHeight: CGFloat {
+        Self.inspectorRowHeight
+            + (showsWeekendStrip ? Self.weekendStripHeight + Self.headerGap : 0)
+            + (showsFestivalStrip ? Self.weekendStripHeight + Self.headerGap : 0)
+    }
+
     @ViewBuilder
     private func midHeaderStrip(width: CGFloat) -> some View {
         VStack(spacing: Self.headerGap) {
@@ -297,10 +307,11 @@ struct WorkshopView: View {
             switch status {
             case .saving:
                 Text(GameStrings.text("common.saving"))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(RoomTheme.ink)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(RoomTheme.secondary, in: Capsule())
+                    .background(RoomTheme.track, in: Capsule())
+                    .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.7), lineWidth: 0.9))
             case .retrySave:
                 Text(GameStrings.text("save.retry"))
                     .foregroundStyle(.white)
@@ -592,7 +603,7 @@ struct WorkshopView: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(item.isUsableAtHome ? RoomTheme.coral : RoomTheme.woodDeep, in: Capsule())
+                            .background(item.isUsableAtHome ? RoomTheme.coral : RoomTheme.matInk, in: Capsule())
                     }
                     if isTodayWish(item) {
                         Text(GameStrings.text("wish.itemTag"))
@@ -631,10 +642,11 @@ struct WorkshopView: View {
                     if store.isSaving {
                         Text(GameStrings.text("common.saving"))
                             .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
-                            .foregroundStyle(RoomTheme.secondary)
+                            .foregroundStyle(RoomTheme.ink)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 34)
-                            .background(RoomTheme.chipBg, in: Capsule())
+                            .background(RoomTheme.track, in: Capsule())
+                            .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
                             .frame(minHeight: 44)
                     } else {
                         inspectorActionPill(

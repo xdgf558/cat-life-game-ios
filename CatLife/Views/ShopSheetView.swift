@@ -246,9 +246,10 @@ struct ShopSheetView: View {
             } else if purchaseStatus == .saving {
                 Text(GameStrings.text("common.saving"))
                     .font(RoomTheme.badgeFont)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(RoomTheme.ink)
                     .frame(maxWidth: .infinity, minHeight: 36)
-                    .background(RoomTheme.secondary, in: Capsule())
+                    .background(RoomTheme.track, in: Capsule())
+                    .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
             } else if purchaseStatus == .retrySave {
                 Button(GameStrings.text("save.retry")) {
                     store.retrySaveNow()
@@ -368,9 +369,10 @@ struct ShopSheetView: View {
             } else if purchaseStatus == .saving {
                 Text(GameStrings.text("common.saving"))
                     .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(RoomTheme.ink)
                     .frame(maxWidth: .infinity, minHeight: 38)
-                    .background(RoomTheme.secondary, in: Capsule())
+                    .background(RoomTheme.track, in: Capsule())
+                    .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
             } else if purchaseStatus == .retrySave {
                 Button(GameStrings.text("save.retry")) {
                     store.retrySaveNow()
