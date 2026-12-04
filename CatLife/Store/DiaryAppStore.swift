@@ -365,9 +365,10 @@ final class DiaryAppStore {
     var isVisitingFriend: Bool { activeVisitSession != nil || pendingReplyNote != nil }
 
     @ObservationIgnored private var cachedSelfVisitID: String?
-    @ObservationIgnored private var handledVisitQueries: Set<String> = []
+    @ObservationIgnored private var activeVisitQuery: String?
     @ObservationIgnored private var pendingIncomingURL: URL?
     @ObservationIgnored private var visitPoseTask: Task<Void, Never>?
+    @ObservationIgnored private var hasPersistedOwnSave = false
 
     private var pendingMilestoneQueue: [MilestoneID] = []
     private(set) var arrivalModal: OutingArrival?
@@ -798,7 +799,6 @@ final class DiaryAppStore {
         guard loadError == nil, saveError == nil else { return }
         guard let card = DiaryVisit.decode(url: url, balance: engine.balance) else { return }
         let dedupKey = DiaryVisit.encodeQuery(card, balance: engine.balance)
-        guard handledVisitQueries.insert(dedupKey).inserted else { return }
 
         if card.senderID == selfVisitID {
             if !hasEntered {
@@ -808,6 +808,8 @@ final class DiaryAppStore {
             return
         }
 
+        guard activeVisitQuery != dedupKey else { return }
+        activeVisitQuery = dedupKey
         activeSheet = nil
         isDecorating = false
 
@@ -834,12 +836,13 @@ final class DiaryAppStore {
     func dismissReplyNote() {
         guard pendingReplyNote != nil else { return }
         pendingReplyNote = nil
+        activeVisitQuery = nil
         finishReturningFromVisit()
     }
 
     func selectVisitRoom(_ room: RoomID) {
         guard var session = activeVisitSession,
-              session.card.homeSnapshot.availableRooms.contains(room) else { return }
+              session.card.homeSnapshot.availableRooms(balance: engine.balance).contains(room) else { return }
         session.selectedRoom = room
         session.isShowingHappyPose = false
         activeVisitSession = session
@@ -870,6 +873,7 @@ final class DiaryAppStore {
         visitPoseTask?.cancel()
         visitPoseTask = nil
         activeVisitSession = nil
+        activeVisitQuery = nil
         finishReturningFromVisit(announceNewCatWelcome: wasTutorial)
     }
 
@@ -885,6 +889,7 @@ final class DiaryAppStore {
                 activeScreen = .home
                 notices.show(GameStrings.text("visitHost.adoptWelcomeToast"))
             }
+            _ = refreshDayIfNeeded()
             reconcileAudio()
             presentNextQueuedMilestoneIfPossible()
             if activeScreen == .home {
@@ -1113,7 +1118,9 @@ final class DiaryAppStore {
     var offlineNoteID: String? {
         let now = nowMs
         let today = DayClock.dayKey(for: now, calendar: calendar)
-        maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, max(state.dayKey, today))
+        if !isVisitingFriend {
+            maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, max(state.dayKey, today))
+        }
         guard let storedOfflineNote,
               invalidatedOfflineNoteToken != storedOfflineNote.token
         else {
@@ -1206,8 +1213,22 @@ final class DiaryAppStore {
         loadError = nil
         do {
             let loadNow = clock()
-            let loaded = try await repository.loadOrCreate(now: loadNow)
-            let persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: loaded.updatedAt)
+            let loaded: DiaryGameState
+            let persistedAt: Date?
+            if enterImmediately {
+                let resolved = try await repository.loadOrCreate(now: loadNow)
+                loaded = resolved
+                persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: resolved.updatedAt)
+                hasPersistedOwnSave = true
+            } else if let existing = try await repository.loadExisting() {
+                loaded = existing
+                persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: existing.updatedAt)
+                hasPersistedOwnSave = true
+            } else {
+                loaded = DiaryGameState.fresh(now: DayClock.epochMs(loadNow), calendar: calendar)
+                persistedAt = nil
+                hasPersistedOwnSave = false
+            }
             engine = DiaryGameEngine(
                 state: loaded,
                 adConfig: AdRemoteConfig(adEnabled: adsEnabled),
@@ -1242,6 +1263,21 @@ final class DiaryAppStore {
 
     func enterDiary(revealOverlaysImmediately: Bool = false) {
         guard isLoaded, !hasEntered else { return }
+        if !hasPersistedOwnSave {
+            let preservedLanguage = state.settings.language
+            var fresh = DiaryGameState.fresh(now: nowMs, calendar: calendar)
+            fresh.settings.language = preservedLanguage
+            engine = DiaryGameEngine(
+                state: fresh,
+                adConfig: AdRemoteConfig(adEnabled: adsEnabled),
+                festivalOverride: activeFestivalOverride,
+                calendar: calendar
+            )
+            state = fresh
+            lastPersistedCatIDs = Set(fresh.cats.keys)
+            lastPersistedCatNames = [:]
+            hasPersistedOwnSave = true
+        }
         hasEntered = true
         let startOut = engine.start(now: nowMs)
         syncStateAndApply(events: startOut.events, save: false, allowOutingReturnWalk: false)
@@ -1281,7 +1317,7 @@ final class DiaryAppStore {
 
     @discardableResult
     func refreshDayIfNeeded() -> Bool {
-        guard isLoaded, hasEntered else { return false }
+        guard isLoaded, hasEntered, !isVisitingFriend else { return false }
         purgeExpiredOfflineNote()
         let previousDayKey = state.dayKey
         let out = engine.refreshDay(now: nowMs)
@@ -2737,6 +2773,7 @@ final class DiaryAppStore {
 
     private func persist(_ snapshot: DiaryGameState, now: Date, generation: Int) async throws {
         try await repository.save(snapshot, now: now)
+        hasPersistedOwnSave = true
         let savedAt = await repository.lastSavedAt ?? now
         if stateGeneration == generation {
             lastPersistedAt = savedAt

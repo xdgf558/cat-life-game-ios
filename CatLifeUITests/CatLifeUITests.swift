@@ -369,6 +369,15 @@ final class CatLifeUITests: XCTestCase {
 
     @MainActor
     func testFriendVisitOverlayPetPurrReplySheetAndExit() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        if isPad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        defer {
+            if isPad {
+                XCUIDevice.shared.orientation = .portrait
+            }
+        }
         let lang = UITestLanguage.active()
         let app = XCUIApplication()
         // `r=1-1s` = bit 0 (`window_cushion`) in Living Room + bit 6 (`cat_bed`, 64 == "1s" base36) in Bedroom.
@@ -386,19 +395,23 @@ final class CatLifeUITests: XCTestCase {
         let rawLeak = visitorRoot.descendants(matching: .any).matching(Self.rawAssetPredicate).firstMatch
         XCTAssertFalse(rawLeak.exists, "Visitor overlay must never expose raw asset filenames to VoiceOver: \(rawLeak.debugDescription)")
 
-        // Pet friend's Marmalade 5 times -> triggers `呼噜噜……` / `Purrrr...` bubble.
+        // Pet friend's Marmalade 5 times on upper-face coordinate -> triggers `呼噜噜……` / `Purrrr...` bubble.
         let visitorCat = app.buttons["visitorCatButton"]
         XCTAssertTrue(visitorCat.waitForExistence(timeout: 3))
+        let catFaceCoord = visitorCat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
         for _ in 0..<5 {
-            visitorCat.tap()
+            catFaceCoord.tap()
         }
         let purrBubble = app.descendants(matching: .any)["visitorPurrBubble"]
-        XCTAssertTrue(purrBubble.waitForExistence(timeout: 2), "5 taps on friend's cat must reveal purr bubble")
+        XCTAssertTrue(purrBubble.waitForExistence(timeout: 2), "5 taps on friend's cat face must reveal purr bubble")
         attachScreenshot(named: "10-Visitor-Overlay-Purr")
 
-        // Switch to friend's Bedroom tab (present because `cat_bed` is placed in Bedroom).
+        // Lv.9 host has unlocked all 4 rooms (even though Entrance & Balcony have no furniture placed!).
         let bedroomTab = app.buttons["visitorRoomTab_bedroom"]
+        XCTAssertTrue(app.buttons["visitorRoomTab_livingroom"].exists)
         XCTAssertTrue(bedroomTab.exists)
+        XCTAssertTrue(app.buttons["visitorRoomTab_entrance"].exists, "Unlocked empty Entrance must appear in Visitor room tabs")
+        XCTAssertTrue(app.buttons["visitorRoomTab_balcony"].exists, "Unlocked empty Balcony must appear in Visitor room tabs")
         bedroomTab.tap()
         attachScreenshot(named: "10b-Visitor-Bedroom")
 

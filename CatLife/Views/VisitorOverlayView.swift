@@ -42,76 +42,77 @@ struct VisitorOverlayView: View {
         let rooms = friendSnapshot.availableRooms
         let isNewPlayer = store.state.tutorialActive
 
-        GeometryReader { geo in
-            let frame = SceneCanvasLayout.sceneFrame(in: geo.size, maxCropTop: 0.16)
-            let feet = snap.room.defaultXiaojuSpot
-            let xiaojuX = snap.showsXueqiu ? min(feet.x, RoomID.maxXiaojuXWithXueqiu) : feet.x
-            let stage = snap.xiaojuStage ?? .kitten
-            let catSize = frame.width * 0.41 * stage.displayScale
-            let catX = frame.minX + frame.width * CGFloat(xiaojuX)
-            let catY = frame.minY + frame.height * CGFloat(feet.y)
+        ZStack {
+            // Full-bleed room canvas + interactive cat hitbox sharing the exact same coordinate space
+            GeometryReader { stageGeo in
+                let catRect = RoomStageSnapshotView.primaryCatRect(for: snap, in: stageGeo.size)
+                let catSize = catRect.width
 
-            ZStack {
-                RoomStageSnapshotView(data: snap)
-                    .ignoresSafeArea()
-
-                // Interactive tap target over friend's Marmalade (zero cooldown, zero save mutation)
                 ZStack {
-                    Button {
-                        triggerPetAnimation()
-                    } label: {
-                        Color.clear
-                            .frame(width: max(44, catSize * 0.78), height: max(44, catSize * 0.78))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(GameStrings.text("visitor.petA11y"))
-                    .accessibilityIdentifier("visitorCatButton")
+                    RoomStageSnapshotView(data: snap)
 
-                    if heartBurstToken > 0 && !reduceMotion {
-                        VisitorHeartBurstView(token: heartBurstToken)
-                            .offset(y: -catSize * 0.36)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    // Interactive tap target over friend's Marmalade (zero cooldown, zero save mutation)
+                    ZStack {
+                        Button {
+                            triggerPetAnimation()
+                        } label: {
+                            Color.clear
+                                .frame(width: max(44, catSize * 0.84), height: max(44, catSize * 0.84))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(GameStrings.text("visitor.petA11y"))
+                        .accessibilityIdentifier("visitorCatButton")
 
-                    if session.showsPurrBubble {
-                        Text(GameStrings.text("visitor.purrBubble"))
-                            .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.25))
-                            .foregroundStyle(RoomTheme.ink)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(RoomTheme.paper, in: Capsule())
-                            .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.85), lineWidth: 1.2))
-                            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-                            .offset(y: -catSize * 0.62)
-                            .allowsHitTesting(false)
-                            .accessibilityIdentifier("visitorPurrBubble")
+                        if heartBurstToken > 0 && !reduceMotion {
+                            VisitorHeartBurstView(token: heartBurstToken)
+                                .offset(y: -catSize * 0.36)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+
+                        if session.showsPurrBubble {
+                            Text(GameStrings.text("visitor.purrBubble"))
+                                .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.25))
+                                .foregroundStyle(RoomTheme.ink)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(RoomTheme.paper, in: Capsule())
+                                .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.85), lineWidth: 1.2))
+                                .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                                .offset(y: -catSize * 0.62)
+                                .allowsHitTesting(false)
+                                .accessibilityIdentifier("visitorPurrBubble")
+                        }
                     }
+                    .scaleEffect(happyBounce && !reduceMotion ? 1.05 : 1.0)
+                    .position(x: catRect.midX, y: catRect.midY)
                 }
-                .scaleEffect(happyBounce && !reduceMotion ? 1.05 : 1.0)
-                .position(x: catX, y: catY)
-
-                // Top HUD + Room Switcher + Bottom Action Bar inside Safe Area
-                VStack(spacing: 10) {
-                    visitorTopHeader
-                        .frame(maxWidth: 520)
-
-                    if rooms.count > 1 {
-                        visitorRoomTabs(rooms)
-                            .frame(maxWidth: 520)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    visitorBottomBar(isNewPlayer: isNewPlayer)
-                        .frame(maxWidth: 520)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: stageGeo.size.width, height: stageGeo.size.height)
             }
+            .ignoresSafeArea()
+
+            // Top HUD + Room Switcher + Bottom Action Bar inside Safe Area
+            // Match HomeView's floating HUD cap (`...xxxLarge`) so room art & Marmalade's face stay visible and tappable on SE screens under AX5.
+            VStack(spacing: 10) {
+                visitorTopHeader
+                    .frame(maxWidth: 520)
+
+                if rooms.count > 1 {
+                    visitorRoomTabs(rooms)
+                        .frame(maxWidth: 520)
+                }
+
+                Spacer(minLength: 0)
+
+                visitorBottomBar(isNewPlayer: isNewPlayer)
+                    .frame(maxWidth: 520)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(isPresented: $showingReplySheet) {
             VisitorReplySheetView(store: store, friendVisitID: session.card.senderID)

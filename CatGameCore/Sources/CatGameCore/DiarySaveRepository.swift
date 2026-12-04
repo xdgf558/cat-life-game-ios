@@ -33,8 +33,7 @@ public actor DiarySaveRepository {
         self.backupURL = directory.appendingPathComponent("cat-diary-save-v1.backup.json")
     }
 
-    public func loadOrCreate(now: Date = Date(), calendar: Calendar = .current) async throws -> DiaryGameState {
-        try ensureDirectory()
+    public func loadExisting() async throws -> DiaryGameState? {
         let fm = FileManager.default
         if fm.fileExists(atPath: saveURL.path) {
             let primaryData = try Data(contentsOf: saveURL)
@@ -52,6 +51,14 @@ public actor DiarySaveRepository {
         }
         if fm.fileExists(atPath: backupURL.path) {
             return try recoverBackup()
+        }
+        return nil
+    }
+
+    public func loadOrCreate(now: Date = Date(), calendar: Calendar = .current) async throws -> DiaryGameState {
+        try ensureDirectory()
+        if let existing = try await loadExisting() {
+            return existing
         }
         let fresh = DiaryGameState.fresh(now: DayClock.epochMs(now), calendar: calendar)
         try await save(fresh, now: now)

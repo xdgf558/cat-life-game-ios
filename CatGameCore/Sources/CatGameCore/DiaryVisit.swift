@@ -36,11 +36,18 @@ public struct HomeVisitSnapshot: Equatable, Sendable {
     }
 
     /// Rooms available to browse during a friend visit:
-    /// always includes `.livingroom` and `initialRoom`, plus any room with placed furniture, in `RoomID.allCases` order.
-    public var availableRooms: [RoomID] {
+    /// includes every room unlocked at `level`, plus `.livingroom`, `initialRoom`, and any room with placed furniture, in `RoomID.allCases` order.
+    public func availableRooms(balance: DiaryBalance = .default) -> [RoomID] {
         RoomID.allCases.filter { room in
-            room == .livingroom || room == initialRoom || !(roomFurniture[room]?.isEmpty ?? true)
+            level >= DiaryProgression.unlockLevel(for: .room(room), balance: balance)
+                || room == .livingroom
+                || room == initialRoom
+                || !(roomFurniture[room]?.isEmpty ?? true)
         }
+    }
+
+    public var availableRooms: [RoomID] {
+        availableRooms(balance: .default)
     }
 
     /// Reconstructs `PlacedFurniture` for rendering `room` in `VisitorOverlayView` / `RoomStageSnapshotView`

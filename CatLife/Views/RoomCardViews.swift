@@ -121,7 +121,7 @@ struct RoomStageSnapshotView: View {
         }
     }
 
-    private func stageFrame(in size: CGSize) -> CGRect {
+    static func stageFrame(for data: RoomStageSnapshotData, in size: CGSize) -> CGRect {
         let W = max(1, size.width)
         let H = max(1, size.height)
         if H >= W * 1.4 {
@@ -196,9 +196,20 @@ struct RoomStageSnapshotView: View {
         return CGRect(x: 0, y: -winTop, width: W, height: baseH)
     }
 
+    static func primaryCatRect(for data: RoomStageSnapshotData, in size: CGSize) -> CGRect {
+        let frame = stageFrame(for: data, in: size)
+        let feet = data.room.defaultXiaojuSpot
+        let xiaojuX = data.showsXueqiu ? min(feet.x, RoomID.maxXiaojuXWithXueqiu) : feet.x
+        let stage = data.xiaojuStage ?? .kitten
+        let catSize = frame.width * 0.41 * stage.displayScale
+        let cx = frame.minX + frame.width * CGFloat(xiaojuX)
+        let cy = frame.minY + frame.height * CGFloat(feet.y)
+        return CGRect(x: cx - catSize / 2, y: cy - catSize / 2, width: catSize, height: catSize)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let frame = stageFrame(in: geo.size)
+            let frame = Self.stageFrame(for: data, in: geo.size)
             ZStack {
                 RoomTheme.edgeBackdrop(for: data.light)
 

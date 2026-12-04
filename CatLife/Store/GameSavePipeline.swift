@@ -4,8 +4,15 @@ import CatGameCore
 protocol GameSaveRepository: Sendable {
     var lastLoadDisposition: SaveLoadDisposition { get async }
     var lastSavedAt: Date? { get async }
+    func loadExisting() async throws -> DiaryGameState?
     func loadOrCreate(now: Date) async throws -> DiaryGameState
     func save(_ state: DiaryGameState, now: Date) async throws
+}
+
+extension GameSaveRepository {
+    func loadExisting() async throws -> DiaryGameState? {
+        try await loadOrCreate(now: Date())
+    }
 }
 
 extension DiarySaveRepository: GameSaveRepository {

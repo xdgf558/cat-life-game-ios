@@ -102,6 +102,12 @@ final class DiaryVisitTests: XCTestCase {
         XCTAssertEqual(clamped.homeSnapshot.activeSkin, .sakura)
         XCTAssertEqual(clamped.homeSnapshot.furniture(in: .livingroom), [.windowCushion])
         XCTAssertEqual(clamped.homeSnapshot.furniture(in: .bedroom), [.catBed])
-        XCTAssertEqual(clamped.homeSnapshot.availableRooms, [.livingroom, .bedroom])
+        XCTAssertEqual(clamped.homeSnapshot.availableRooms, RoomID.allCases, "Lv.10 host has unlocked all 4 rooms even when entrance/balcony are empty")
+
+        // Empty-room unlock progression: availableRooms must include every room unlocked by `level`.
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 1, photos: 0).availableRooms, [.livingroom])
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 3, photos: 0).availableRooms, [.livingroom, .bedroom])
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 6, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance])
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 10, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
     }
 }
