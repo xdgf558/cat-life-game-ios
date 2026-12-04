@@ -5469,6 +5469,174 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
+    func testM4VisitIdentityColdAndWarmVisitZeroSaveMutationAndReplyLoop() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+
+        // 1. VisitIdentityStore persists in UserDefaults and survives `resetProgress()`.
+        let suiteA = "CatLife.M4Test.HostA.\(UUID().uuidString)"
+        let defaultsA = try XCTUnwrap(UserDefaults(suiteName: suiteA))
+        defer { defaultsA.removePersistentDomain(forName: suiteA) }
+
+        var hostInitial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        hostInitial.tutorialActive = false
+        hostInitial.primaryCat.level = 8
+        hostInitial.primaryCat.customName = "橘座"
+        hostInitial.home.furnitureOwned = [.windowCushion, .catBed]
+        hostInitial.home.layout = [
+            PlacedFurniture(id: .windowCushion, room: .livingroom, x: 0.16, bottom: 0.63, flip: false),
+            PlacedFurniture(id: .catBed, room: .bedroom, x: 0.20, bottom: 0.75, flip: false),
+        ]
+        for photo in DiaryCatalog.photos.prefix(12) {
+            hostInitial.addPhoto(photo.id, now: nowMs)
+        }
+
+        let hostRepo = FlakySaveRepository(initialState: hostInitial)
+        let hostStore = DiaryAppStore(
+            repository: hostRepo,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsA
+        )
+        try await bootstrapReady(hostStore)
+        let hostVisitID = hostStore.selfVisitID
+        XCTAssertTrue(DiaryVisit.isValidVisitID(hostVisitID))
+        XCTAssertEqual(defaultsA.string(forKey: VisitIdentityStore.storageKey), hostVisitID)
+
+        // QR code & Room Card with QR render cleanly at 1000x800 without mutating state.
+        let stateBeforeQR = hostStore.state
+        let hostShareURL = try XCTUnwrap(hostStore.homeVisitURL(for: .livingroom))
+        XCTAssertFalse(hostShareURL.absoluteString.contains("橘座"), "Visit URL must never contain custom cat names")
+        let qrUIImage = try XCTUnwrap(VisitQRCodeRenderer.makeUIImage(for: hostShareURL))
+        XCTAssertGreaterThan(qrUIImage.size.width, 60)
+        let cardWithQR = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: hostStore.roomStageSnapshot(for: .livingroom),
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: hostStore.state.primaryCat.level,
+                photosCollected: hostStore.photoProgress.got,
+                photosTotal: hostStore.photoProgress.total,
+                qrImage: Image(uiImage: qrUIImage)
+            )
+        )
+        XCTAssertEqual(cardWithQR.cgImage?.width, 1000)
+        XCTAssertEqual(cardWithQR.cgImage?.height, 800)
+        XCTAssertEqual(hostStore.state, stateBeforeQR)
+
+        // Self-card check: opening one's own URL shows toast and never enters Visitor Mode.
+        hostStore.notices.dismiss()
+        hostStore.handleIncomingURL(hostShareURL)
+        XCTAssertNil(hostStore.activeVisitSession)
+        XCTAssertNil(hostStore.pendingReplyNote)
+        XCTAssertEqual(hostStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+
+        // 2. Cold launch on a brand-new player B (`tutorialActive == true`) with Host A's card:
+        // enters Visitor Mode immediately with ZERO disk saves across entering, 10 pets, and room switches!
+        let suiteB = "CatLife.M4Test.VisitorB.\(UUID().uuidString)"
+        let defaultsB = try XCTUnwrap(UserDefaults(suiteName: suiteB))
+        defer { defaultsB.removePersistentDomain(forName: suiteB) }
+
+        let freshB = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        let visitorRepo = FlakySaveRepository(initialState: freshB)
+        let visitorStore = DiaryAppStore(
+            repository: visitorRepo,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsB
+        )
+        visitorStore.handleIncomingURL(hostShareURL)
+        await visitorStore.bootstrap(enterImmediately: false)
+
+        XCTAssertFalse(visitorStore.hasEntered, "Cold-launched visitor mode must not trigger enterDiary() or visitHome save while visiting")
+        XCTAssertNotNil(visitorStore.activeVisitSession)
+        XCTAssertEqual(visitorStore.activeVisitSession?.selectedRoom, .livingroom)
+        let savesOnColdVisitEntry = await visitorRepo.savedHistory.count
+        XCTAssertEqual(savesOnColdVisitEntry, 0, "Entering Visitor Mode must write 0 saves")
+
+        for tap in 1...10 {
+            visitorStore.petVisitedCat()
+            XCTAssertEqual(visitorStore.activeVisitSession?.petCount, tap)
+            XCTAssertEqual(visitorStore.activeVisitSession?.showsPurrBubble, tap >= 5)
+        }
+        visitorStore.selectVisitRoom(.bedroom)
+        XCTAssertEqual(visitorStore.activeVisitSession?.selectedRoom, .bedroom)
+        visitorStore.tickHomePresence()
+        let savesAfterInteractions = await visitorRepo.savedHistory.count
+        XCTAssertEqual(savesAfterInteractions, 0, "Petting 10 times and switching rooms in Visitor Mode must write 0 saves")
+        XCTAssertEqual(visitorStore.state, freshB, "Visitor Mode must never mutate local DiaryGameState")
+
+        // Visitor B builds preset reply index 1 ("你家布置得真舒服") with B's own snapshot.
+        let replyURLFromB = try XCTUnwrap(visitorStore.replyVisitURL(to: hostVisitID, messageIndex: 1, room: .livingroom))
+        let decodedReply = try XCTUnwrap(DiaryVisit.decode(url: replyURLFromB))
+        if case .reply(let fromB, let toA, let mIdx, _) = decodedReply {
+            XCTAssertEqual(fromB, visitorStore.selfVisitID)
+            XCTAssertEqual(toA, hostVisitID)
+            XCTAssertEqual(mIdx, 1)
+        } else {
+            XCTFail("Expected .reply card")
+        }
+
+        // Visitor B taps "我也想养一只" (`closeVisitSession()`): closes Visitor Mode, enters tutorial step 1 on Home, shows welcome toast.
+        visitorStore.closeVisitSession()
+        try await waitUntil { !visitorStore.isSaving }
+        XCTAssertNil(visitorStore.activeVisitSession)
+        XCTAssertTrue(visitorStore.hasEntered)
+        XCTAssertTrue(visitorStore.state.tutorialActive)
+        XCTAssertEqual(visitorStore.activeScreen, .home)
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.adoptWelcomeToast"))
+
+        // 3. Host A receives B's reply while playing on Workshop (warm launch):
+        // first shows `pendingReplyNote`, then "去他家看看" transitions into Visitor Mode showing B's home,
+        // and duplicate delivery of the same URL in the same session is ignored.
+        hostStore.switchScreen(to: .workshop)
+        try await waitUntil { !hostStore.isSaving }
+        await hostRepo.clearSavedHistory()
+
+        hostStore.handleIncomingURL(replyURLFromB)
+        XCTAssertNotNil(hostStore.pendingReplyNote, "Reply addressed to selfVisitID must show reply arrival note first")
+        XCTAssertNil(hostStore.activeVisitSession)
+        let hostSavesDuringReply = await hostRepo.savedHistory.count
+        XCTAssertEqual(hostSavesDuringReply, 0)
+
+        hostStore.openReplyNoteVisitBack()
+        XCTAssertNil(hostStore.pendingReplyNote)
+        XCTAssertEqual(hostStore.activeVisitSession?.card.senderID, visitorStore.selfVisitID)
+
+        hostStore.closeVisitSession()
+        XCTAssertNil(hostStore.activeVisitSession)
+        XCTAssertEqual(hostStore.activeScreen, .workshop, "Closing warm-launched Visitor Mode must return to previous screen")
+
+        // Duplicate delivery of the exact same reply URL in the same session must be ignored.
+        hostStore.handleIncomingURL(replyURLFromB)
+        XCTAssertNil(hostStore.pendingReplyNote)
+        XCTAssertNil(hostStore.activeVisitSession)
+
+        // Third-party player C opening B->A reply URL skips the note and opens B's room directly.
+        let suiteC = "CatLife.M4Test.ThirdC.\(UUID().uuidString)"
+        let defaultsC = try XCTUnwrap(UserDefaults(suiteName: suiteC))
+        defer { defaultsC.removePersistentDomain(forName: suiteC) }
+        let storeC = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: hostInitial),
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsC
+        )
+        try await bootstrapReady(storeC)
+        storeC.handleIncomingURL(replyURLFromB)
+        XCTAssertNil(storeC.pendingReplyNote)
+        XCTAssertEqual(storeC.activeVisitSession?.card.senderID, visitorStore.selfVisitID)
+
+        // `resetProgress()` must NOT reset `selfVisitID`.
+        hostStore.resetProgress()
+        try await waitUntil { !hostStore.isSaving }
+        XCTAssertEqual(hostStore.selfVisitID, hostVisitID, "resetProgress() must preserve selfVisitID")
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {

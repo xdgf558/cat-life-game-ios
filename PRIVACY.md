@@ -8,7 +8,7 @@
 
 游戏进度、猫咪记录及游戏设置仅保存在设备本机（当前版本不提供游戏内手动导入或导出存档功能）。游戏不要求注册或登录账号，也不将这些游戏数据上传给 Station Cat。如果你启用了 Apple 设备备份，系统备份可能包含本机游戏数据，具体取决于你的设备设置。
 
-当你使用「分享明信片」或「分享节日贺卡」时，系统分享面板只会把你主动选择的图片与文案交给你选择的目标 App 处理。
+当你使用「分享明信片」「分享节日贺卡」「分享猫房名片」「分享纪念卡」或「串门回信」时，系统分享面板只会把你主动选择的图片与文案交给你选择的目标 App 处理。猫房名片二维码与串门链接仅携带你家摆设的家具、亲密度等级、日记收集数，以及一个本机随机生成、无法识别个人身份的串门编号；游戏没有在线自由聊天功能，玩家仅能查看对方摆设的猫房或发送游戏内预设问候语。
 
 ## 可选激励视频广告（Google AdMob）
 
@@ -44,7 +44,7 @@
 
 遊戲進度、貓咪紀錄及遊戲設定僅儲存在裝置本機（目前版本不提供遊戲內手動匯入或匯出存檔功能）。遊戲不要求註冊或登入帳號，也不會將這些遊戲資料上傳至 Station Cat。如果你啟用了 Apple 裝置備份，系統備份可能包含本機遊戲資料，具體取決於你的裝置設定。
 
-當你使用「分享明信片」或「分享節日賀卡」時，系統分享面板只會把你主動選擇的圖片與文案交給你選擇的目標 App 處理。
+當你使用「分享明信片」「分享節日賀卡」「分享貓房名片」「分享紀念卡」或「串門回信」時，系統分享面板只會把你主動選擇的圖片與文案交給你選擇的目標 App 處理。貓房名片二維碼與串門連結僅攜帶你家擺設的家具、親密度等級、日記收集數，以及一個本機隨機產生、無法識別個人身分的串門編號；遊戲沒有線上自由聊天功能，玩家僅能檢視對方擺設的貓房或傳送遊戲內預設問候語。
 
 ## 可選激勵影片廣告（Google AdMob）
 
@@ -80,7 +80,7 @@ This policy applies to Cat Diary for iPhone and iPad, provided by Station Cat th
 
 Game progress, cat records, and game settings are stored only on your device (the current version does not include in-app manual save export or import). The game does not require an account or login and does not upload your game save data to Station Cat. If you enable Apple device backups, a system backup may include local game data depending on your device settings.
 
-When you use Share Postcard or Share Holiday Card, the iOS share sheet sends only the image and text you choose to the app or destination you select.
+When you use Share Postcard, Share Holiday Card, Share Room Card, Share Keepsake Collage, or Send Reply Card, the iOS share sheet sends only the image and text you choose to the app or destination you select. Room card QR codes and visit links carry only your placed furniture, bond level, diary photo count, and a random on-device visit code that cannot identify you; there is no free-text online chat, and players can only view shared cat rooms or send preset in-game greetings.
 
 ## Optional Rewarded Video Ads (Google AdMob)
 

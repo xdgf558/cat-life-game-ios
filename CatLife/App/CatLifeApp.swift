@@ -15,17 +15,23 @@ struct CatLifeApp: App {
             }
             return nil
         }()
-        if args.contains("-uiTestFreshTutorial") {
-            return DiaryAppStore.makeUITestFreshTutorialStore(english: uiTestLanguage == .english)
+        let store: DiaryAppStore = if args.contains("-uiTestFreshTutorial") {
+            DiaryAppStore.makeUITestFreshTutorialStore(english: uiTestLanguage == .english)
+        } else if args.contains("-uiTestSmallScreenStress") {
+            DiaryAppStore.makeUITestSmallScreenStressStore()
+        } else if args.contains("-uiTestMultiRoom") {
+            DiaryAppStore.makeUITestMultiRoomStore(language: uiTestLanguage)
+        } else {
+            DiaryAppStore()
         }
-        if args.contains("-uiTestSmallScreenStress") {
-            return DiaryAppStore.makeUITestSmallScreenStressStore()
+        if let idx = args.firstIndex(of: "-uiTestVisitURL"), idx + 1 < args.count,
+           let visitURL = URL(string: args[idx + 1]) {
+            store.handleIncomingURL(visitURL)
         }
-        if args.contains("-uiTestMultiRoom") {
-            return DiaryAppStore.makeUITestMultiRoomStore(language: uiTestLanguage)
-        }
-        #endif
+        return store
+        #else
         return DiaryAppStore()
+        #endif
     }()
 
     var body: some Scene {

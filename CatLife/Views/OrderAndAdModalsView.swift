@@ -439,6 +439,7 @@ struct PhotoRevealOverlayView: View {
     var photosCollected: Int = 0
     var photosTotal: Int = DiaryMilestones.corePhotoTotal
     var homeShareTitle: String = GameStrings.defaultHomeShareTitle()
+    var furnitureVisitURL: URL? = nil
     let onKeep: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -550,6 +551,7 @@ struct PhotoRevealOverlayView: View {
                             photosCollected: photosCollected,
                             photosTotal: photosTotal,
                             shareTitle: homeShareTitle,
+                            visitURL: furnitureVisitURL,
                             fallbackAssetName: photoID,
                             labelKey: "share.showMyHome",
                             usePrimaryCTAStyle: false,

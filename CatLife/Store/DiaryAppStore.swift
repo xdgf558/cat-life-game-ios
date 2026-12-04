@@ -352,6 +352,23 @@ final class DiaryAppStore {
     private(set) var photoQueue: [String] = []
     private(set) var levelUpQueue: [LevelUpModalItem] = []
     private(set) var storyQueue: [StoryUnlock] = []
+    struct VisitSession: Equatable {
+        let card: VisitCard
+        var selectedRoom: RoomID
+        var petCount: Int = 0
+        var isShowingHappyPose: Bool = false
+        var showsPurrBubble: Bool = false
+    }
+
+    private(set) var activeVisitSession: VisitSession?
+    private(set) var pendingReplyNote: VisitCard?
+    var isVisitingFriend: Bool { activeVisitSession != nil || pendingReplyNote != nil }
+
+    @ObservationIgnored private var cachedSelfVisitID: String?
+    @ObservationIgnored private var handledVisitQueries: Set<String> = []
+    @ObservationIgnored private var pendingIncomingURL: URL?
+    @ObservationIgnored private var visitPoseTask: Task<Void, Never>?
+
     private var pendingMilestoneQueue: [MilestoneID] = []
     private(set) var arrivalModal: OutingArrival?
     private(set) var showingAdoptionModal = false
@@ -560,6 +577,7 @@ final class DiaryAppStore {
             && hasEntered
             && overlaysReady
             && isForeground
+            && !isVisitingFriend
             && activeScreen == .home
             && !isDecorating
             && activeSheet == nil
@@ -570,12 +588,13 @@ final class DiaryAppStore {
             && !isAdPlaybackActive
     }
 
-    // AdOfferOverlayView is hidden behind cover, overlay reveal delay, sheets, decorate mode, or higher-priority modals in DiaryRootView.
+    // AdOfferOverlayView is hidden behind cover, overlay reveal delay, sheets, decorate mode, friend visits, or higher-priority modals in DiaryRootView.
     var canPresentAdOfferOverlay: Bool {
         isLoaded
             && hasEntered
             && overlaysReady
             && isForeground
+            && !isVisitingFriend
             && saveError == nil
             && !isDecorating
             && activeSheet == nil
@@ -705,9 +724,13 @@ final class DiaryAppStore {
         xueqiuRoom == room
     }
 
-    func roomStageSnapshot(for room: RoomID, featuredFurniture: FurnitureID? = nil) -> RoomStageSnapshotData {
+    func roomStageSnapshot(
+        for room: RoomID,
+        featuredFurniture: FurnitureID? = nil,
+        forceShowPrimaryCat: Bool = false
+    ) -> RoomStageSnapshotData {
         let light = sceneLight
-        let xjStage: CatGrowthStage? = isXiaojuInRoom(room)
+        let xjStage: CatGrowthStage? = (forceShowPrimaryCat || isXiaojuInRoom(room))
             ? CatGrowthStage.stage(forLevel: state.primaryCat.level)
             : nil
         let xjPose: CatHomePose = DiaryHome.isHungry(state.primaryCat, balance: engine.balance)
@@ -728,6 +751,146 @@ final class DiaryAppStore {
             xueqiuPose: xqPose,
             featuredFurniture: featuredFurniture
         )
+    }
+
+    // MARK: - M4 Serverless Friend Visit & Preset Reply Helpers
+
+    var selfVisitID: String {
+        VisitIdentityStore.loadOrCreate(userDefaults: userDefaults, FallbackCache: &cachedSelfVisitID)
+    }
+
+    func homeVisitCard(for room: RoomID) -> VisitCard {
+        .home(
+            from: selfVisitID,
+            home: DiaryVisit.snapshot(of: state, initialRoom: room, balance: engine.balance)
+        )
+    }
+
+    func homeVisitURL(for room: RoomID) -> URL? {
+        DiaryVisit.universalLinkURL(for: homeVisitCard(for: room), balance: engine.balance)
+    }
+
+    func replyVisitCard(to friendID: String, messageIndex: Int, room: RoomID) -> VisitCard {
+        .reply(
+            from: selfVisitID,
+            to: friendID,
+            messageIndex: messageIndex,
+            home: DiaryVisit.snapshot(of: state, initialRoom: room, balance: engine.balance)
+        )
+    }
+
+    func replyVisitURL(to friendID: String, messageIndex: Int, room: RoomID) -> URL? {
+        DiaryVisit.universalLinkURL(
+            for: replyVisitCard(to: friendID, messageIndex: messageIndex, room: room),
+            balance: engine.balance
+        )
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        if !isLoaded {
+            pendingIncomingURL = url
+            return
+        }
+        processDecodedVisitURL(url)
+    }
+
+    private func processDecodedVisitURL(_ url: URL) {
+        guard loadError == nil, saveError == nil else { return }
+        guard let card = DiaryVisit.decode(url: url, balance: engine.balance) else { return }
+        let dedupKey = DiaryVisit.encodeQuery(card, balance: engine.balance)
+        guard handledVisitQueries.insert(dedupKey).inserted else { return }
+
+        if card.senderID == selfVisitID {
+            if !hasEntered {
+                enterDiary(revealOverlaysImmediately: true)
+            }
+            notices.show(GameStrings.text("visitHost.selfCardToast"))
+            return
+        }
+
+        activeSheet = nil
+        isDecorating = false
+
+        if case .reply(_, let recipientID, _, _) = card, recipientID == selfVisitID {
+            visitPoseTask?.cancel()
+            activeVisitSession = nil
+            pendingReplyNote = card
+        } else {
+            visitPoseTask?.cancel()
+            pendingReplyNote = nil
+            activeVisitSession = VisitSession(card: card, selectedRoom: card.homeSnapshot.initialRoom)
+        }
+        reconcileAudio()
+    }
+
+    func openReplyNoteVisitBack() {
+        guard let card = pendingReplyNote else { return }
+        pendingReplyNote = nil
+        visitPoseTask?.cancel()
+        activeVisitSession = VisitSession(card: card, selectedRoom: card.homeSnapshot.initialRoom)
+        reconcileAudio()
+    }
+
+    func dismissReplyNote() {
+        guard pendingReplyNote != nil else { return }
+        pendingReplyNote = nil
+        finishReturningFromVisit()
+    }
+
+    func selectVisitRoom(_ room: RoomID) {
+        guard var session = activeVisitSession,
+              session.card.homeSnapshot.availableRooms.contains(room) else { return }
+        session.selectedRoom = room
+        session.isShowingHappyPose = false
+        activeVisitSession = session
+    }
+
+    func petVisitedCat() {
+        guard var session = activeVisitSession else { return }
+        session.petCount += 1
+        session.isShowingHappyPose = true
+        if session.petCount >= 5 {
+            session.showsPurrBubble = true
+        }
+        activeVisitSession = session
+        audio.play(.catHappy, userInitiated: true)
+
+        visitPoseTask?.cancel()
+        visitPoseTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled, let self, var current = self.activeVisitSession else { return }
+            current.isShowingHappyPose = false
+            self.activeVisitSession = current
+        }
+    }
+
+    func closeVisitSession() {
+        guard activeVisitSession != nil else { return }
+        let wasTutorial = state.tutorialActive
+        visitPoseTask?.cancel()
+        visitPoseTask = nil
+        activeVisitSession = nil
+        finishReturningFromVisit(announceNewCatWelcome: wasTutorial)
+    }
+
+    private func finishReturningFromVisit(announceNewCatWelcome: Bool = false) {
+        if !hasEntered {
+            activeScreen = .home
+            enterDiary(revealOverlaysImmediately: true)
+            if announceNewCatWelcome {
+                notices.show(GameStrings.text("visitHost.adoptWelcomeToast"))
+            }
+        } else {
+            if announceNewCatWelcome {
+                activeScreen = .home
+                notices.show(GameStrings.text("visitHost.adoptWelcomeToast"))
+            }
+            reconcileAudio()
+            presentNextQueuedMilestoneIfPossible()
+            if activeScreen == .home {
+                checkDayMilestoneIfNeeded()
+            }
+        }
     }
 
     var collagePhotoIDs: [String] {
@@ -968,7 +1131,7 @@ final class DiaryAppStore {
         isOfflineNoteExpanded && offlineNoteID != nil
     }
     var homeShareTitle: String { GameStrings.offlineNoteShareTitle(offlineNoteID) }
-    var currentMusicTrack: GameMusicTrack { activeScreen == .home ? homeTrack : workshopTrack }
+    var currentMusicTrack: GameMusicTrack { (isVisitingFriend || activeScreen == .home) ? homeTrack : workshopTrack }
 
     var displayedCatPose: CatHomePose { displayedPose(for: .primary) }
 
@@ -1060,7 +1223,13 @@ final class DiaryAppStore {
             applyCatNamesPreference()
             isLoaded = true
             loadError = nil
-            if enterImmediately {
+            if let queuedURL = pendingIncomingURL {
+                pendingIncomingURL = nil
+                processDecodedVisitURL(queuedURL)
+            }
+            if isVisitingFriend {
+                reconcileAudio()
+            } else if enterImmediately {
                 enterDiary(revealOverlaysImmediately: true)
             } else {
                 // Keep audio settings synced (so cover haptics honor the player's toggle) without starting BGM yet.
@@ -1122,7 +1291,7 @@ final class DiaryAppStore {
     }
 
     func tickHomePresence() {
-        guard isLoaded, hasEntered, isForeground, activeScreen == .home else { return }
+        guard isLoaded, hasEntered, isForeground, !isVisitingFriend, activeScreen == .home else { return }
         purgeExpiredOfflineNote()
         _ = refreshDayIfNeeded()
         if let outing = state.home.outing, nowMs >= outing.returnAt {
@@ -1153,11 +1322,11 @@ final class DiaryAppStore {
                 milestoneModal = nil
                 pendingSeenDayMilestones = nil
             }
-            if activeScreen == .home {
+            if activeScreen == .home && !isVisitingFriend {
                 let out = engine.leaveHome(now: nowMs)
                 syncStateAndApply(events: out.events, save: true)
             }
-        } else if !wasForeground, foreground, isLoaded, hasEntered {
+        } else if !wasForeground, foreground, isLoaded, hasEntered, !isVisitingFriend {
             overlaysReady = true
             let hadOuting = (state.home.outing != nil)
             let dayOut = engine.refreshDay(now: nowMs)
@@ -2374,6 +2543,7 @@ final class DiaryAppStore {
               hasEntered,
               overlaysReady,
               isForeground,
+              !isVisitingFriend,
               activeScreen == .home,
               !state.tutorialActive,
               !isDecorating,
@@ -3463,7 +3633,7 @@ final class DiaryAppStore {
             settings: state.settings.audio,
             track: currentMusicTrack,
             foreground: isForeground,
-            ready: isLoaded && hasEntered,
+            ready: isLoaded && (hasEntered || isVisitingFriend),
             now: clock()
         )
     }
