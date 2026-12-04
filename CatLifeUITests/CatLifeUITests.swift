@@ -76,10 +76,20 @@ final class CatLifeUITests: XCTestCase {
         enterFromCover(app, enterButton: enter)
 
         let keepPhoto = app.buttons["photoKeepButton"]
-        for _ in 0..<3 where keepPhoto.waitForExistence(timeout: 0.8) {
-            XCTAssertTrue(app.buttons["photoShareButton"].exists, "Photo reveal modal must display Share button alongside Keep")
+        // Wait past the 800ms cover->home overlay reveal delay to drain any initial daily-moment photo modal.
+        for _ in 0..<3 where keepPhoto.waitForExistence(timeout: 1.4) {
             keepPhoto.tap()
         }
+
+        // Deterministically trigger a brand-new photo reveal (`photo_toy_01`) by playing with the seeded cloth_3 toy,
+        // guaranteeing the Share + Keep + Subtitle assertions execute on every run.
+        let clothToyTile = app.buttons["homeTrayTile_cloth_3"]
+        XCTAssertTrue(clothToyTile.waitForExistence(timeout: 5))
+        clothToyTile.tap()
+        XCTAssertTrue(keepPhoto.waitForExistence(timeout: 3), "First play with cloth_3 must present PhotoRevealOverlayView")
+        XCTAssertTrue(app.buttons["photoShareButton"].exists, "Photo reveal modal must display Share button alongside Keep")
+        XCTAssertTrue(app.descendants(matching: .any)["photoRevealSubtitle"].exists)
+        keepPhoto.tap()
 
         let livingTab = app.buttons["roomTab_livingroom"]
         let bedroomTab = app.buttons["roomTab_bedroom"]

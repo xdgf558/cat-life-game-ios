@@ -357,9 +357,17 @@ final class DiaryAppStore {
     #if DEBUG
     private(set) var playingMockAdSlot: AdSlot?
     #endif
-    private var storedOfflineNote: (id: String, dayKey: Int)?
+    private struct StoredOfflineNote: Equatable {
+        let token: Int
+        let id: String
+        let dayKey: Int
+        let receivedAtMs: Int64
+    }
+    private var storedOfflineNote: StoredOfflineNote?
+    private var isOfflineNoteExpanded = false
+    @ObservationIgnored private var nextOfflineNoteToken: Int = 1
+    @ObservationIgnored private var invalidatedOfflineNoteToken: Int?
     @ObservationIgnored private var maxSeenDayKeyForOfflineNote: Int = .min
-    private(set) var showingOfflineNote = false
     private(set) var catBubbleKey: String?
     private(set) var xueqiuBubbleKey: String?
     private(set) var strayBubbleKey: String?
@@ -872,15 +880,24 @@ final class DiaryAppStore {
     var daysTogether: Int { DayClock.daysTogether(createdAt: state.createdAt, now: nowMs, calendar: calendar) }
     var photoProgress: (got: Int, total: Int) { DiaryHome.photoProgress(state) }
     var offlineNoteID: String? {
-        guard let storedOfflineNote else { return nil }
-        let today = DayClock.dayKey(for: nowMs, calendar: calendar)
-        maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, today)
-        guard today == storedOfflineNote.dayKey,
-              maxSeenDayKeyForOfflineNote == storedOfflineNote.dayKey
+        let now = nowMs
+        let today = DayClock.dayKey(for: now, calendar: calendar)
+        maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, max(state.dayKey, today))
+        guard let storedOfflineNote,
+              invalidatedOfflineNoteToken != storedOfflineNote.token
         else {
             return nil
         }
+        if today != storedOfflineNote.dayKey
+            || maxSeenDayKeyForOfflineNote != storedOfflineNote.dayKey
+            || now < storedOfflineNote.receivedAtMs {
+            invalidatedOfflineNoteToken = storedOfflineNote.token
+            return nil
+        }
         return storedOfflineNote.id
+    }
+    var showingOfflineNote: Bool {
+        isOfflineNoteExpanded && offlineNoteID != nil
     }
     var homeShareTitle: String { GameStrings.offlineNoteShareTitle(offlineNoteID) }
     var currentMusicTrack: GameMusicTrack { activeScreen == .home ? homeTrack : workshopTrack }
@@ -1027,6 +1044,7 @@ final class DiaryAppStore {
     @discardableResult
     func refreshDayIfNeeded() -> Bool {
         guard isLoaded, hasEntered else { return false }
+        purgeExpiredOfflineNote()
         let previousDayKey = state.dayKey
         let out = engine.refreshDay(now: nowMs)
         guard out.didMutate || engine.state != state else { return false }
@@ -1036,6 +1054,7 @@ final class DiaryAppStore {
 
     func tickHomePresence() {
         guard isLoaded, hasEntered, isForeground, activeScreen == .home else { return }
+        purgeExpiredOfflineNote()
         _ = refreshDayIfNeeded()
         if let outing = state.home.outing, nowMs >= outing.returnAt {
             let out = engine.checkOuting(now: nowMs)
@@ -1055,6 +1074,7 @@ final class DiaryAppStore {
     func setForeground(_ foreground: Bool) {
         let wasForeground = isForeground
         isForeground = foreground
+        purgeExpiredOfflineNote()
         if !foreground, isLoaded, hasEntered {
             stopWalk(for: .primary)
             stopWalk(for: .xueqiu)
@@ -1098,6 +1118,7 @@ final class DiaryAppStore {
     }
 
     func switchScreen(to screen: AppScreen) {
+        purgeExpiredOfflineNote()
         guard activeScreen != screen else { return }
         isDecorating = false
         expiredWishGuardGoal = nil
@@ -1837,7 +1858,18 @@ final class DiaryAppStore {
     }
 
     func toggleOfflineNote() {
-        showingOfflineNote.toggle()
+        guard offlineNoteID != nil else {
+            purgeExpiredOfflineNote()
+            return
+        }
+        isOfflineNoteExpanded.toggle()
+    }
+
+    private func purgeExpiredOfflineNote() {
+        if offlineNoteID == nil, storedOfflineNote != nil || isOfflineNoteExpanded {
+            storedOfflineNote = nil
+            isOfflineNoteExpanded = false
+        }
     }
 
     // MARK: - Ads
@@ -2180,8 +2212,9 @@ final class DiaryAppStore {
         festivalCardModal = nil
         activeAdOffer = nil
         storedOfflineNote = nil
+        isOfflineNoteExpanded = false
+        invalidatedOfflineNoteToken = nil
         maxSeenDayKeyForOfflineNote = .min
-        showingOfflineNote = false
         isDecorating = false
         selectedCatID = .primary
         activeScreen = .home
@@ -2263,10 +2296,6 @@ final class DiaryAppStore {
         let nextState = engine.state
         let dayRolled = nextState.dayKey != previousDayKey
             || events.contains(where: { if case .dayStarted = $0 { return true } else { return false } })
-        if dayRolled {
-            storedOfflineNote = nil
-            showingOfflineNote = false
-        }
         if dayRolled,
            let previousWish,
            !previousWish.completed,
@@ -2279,6 +2308,14 @@ final class DiaryAppStore {
             }
         }
         state = nextState
+        if dayRolled {
+            let today = DayClock.dayKey(for: nowMs, calendar: calendar)
+            maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, max(state.dayKey, today))
+            storedOfflineNote = nil
+            isOfflineNoteExpanded = false
+        } else {
+            purgeExpiredOfflineNote()
+        }
         applyCatNamesPreference()
         if selectedCatID == .xueqiu && state.cats[.xueqiu] == nil {
             selectedCatID = .primary
@@ -2325,10 +2362,20 @@ final class DiaryAppStore {
                 notices.show(GameStrings.format("wish.completedNotice", bonusXP))
             case .homeVisited(let noteID):
                 if let noteID, !state.tutorialActive {
-                    let today = DayClock.dayKey(for: nowMs, calendar: calendar)
-                    storedOfflineNote = (id: noteID, dayKey: today)
-                    maxSeenDayKeyForOfflineNote = today
-                    showingOfflineNote = true
+                    let now = nowMs
+                    let today = DayClock.dayKey(for: now, calendar: calendar)
+                    maxSeenDayKeyForOfflineNote = max(maxSeenDayKeyForOfflineNote, max(state.dayKey, today))
+                    if today == maxSeenDayKeyForOfflineNote {
+                        let token = nextOfflineNoteToken
+                        nextOfflineNoteToken &+= 1
+                        storedOfflineNote = StoredOfflineNote(
+                            token: token,
+                            id: noteID,
+                            dayKey: today,
+                            receivedAtMs: now
+                        )
+                        isOfflineNoteExpanded = true
+                    }
                 }
             default:
                 break

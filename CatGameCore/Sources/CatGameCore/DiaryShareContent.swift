@@ -20,10 +20,13 @@ public enum DiaryShareContent {
                 .replacingOccurrences(of: "你们", with: "我们")
                 .replacingOccurrences(of: "你", with: "我")
                 .replacingOccurrences(of: "您", with: "我")
+                .replacingOccurrences(of: "决定今天不出远门", with: "决定不出远门")
             if body.hasPrefix("今天") {
                 body.removeFirst(2)
             } else if body.hasPrefix("阿健托它带话：") {
                 body = "帮阿健带话：" + body.dropFirst("阿健托它带话：".count)
+            } else if body.hasPrefix("窗外路灯亮着，它窝在") {
+                body = "窝在窗外路灯的" + body.dropFirst("窗外路灯亮着，它窝在".count)
             }
             return body
 
@@ -34,12 +37,15 @@ public enum DiaryShareContent {
                 .replacingOccurrences(of: "你", with: "我")
                 .replacingOccurrences(of: "妳", with: "我")
                 .replacingOccurrences(of: "您", with: "我")
+                .replacingOccurrences(of: "決定今天不出遠門", with: "決定不出遠門")
             if body.hasPrefix("今天") {
                 body.removeFirst(2)
             } else if body.hasPrefix("阿健托牠帶話：") {
                 body = "幫阿健帶話：" + body.dropFirst("阿健托牠帶話：".count)
             } else if body.hasPrefix("阿健託牠帶話：") {
                 body = "幫阿健帶話：" + body.dropFirst("阿健託牠帶話：".count)
+            } else if body.hasPrefix("窗外路燈亮著，牠窩在") {
+                body = "窩在窗外路燈的" + body.dropFirst("窗外路燈亮著，牠窩在".count)
             }
             return body
 

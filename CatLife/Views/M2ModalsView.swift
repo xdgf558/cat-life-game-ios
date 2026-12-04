@@ -704,12 +704,12 @@ struct PolaroidPostcardView: View {
                         } else if isRare {
                             Text(GameStrings.text("diary.rareSparkleBadge"))
                                 .font(.system(size: 10, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
                                 .frame(height: 20)
-                                .background(Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255), in: Capsule())
+                                .background(RoomTheme.rareBadgeFill, in: Capsule())
                         }
                     }
 

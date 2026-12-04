@@ -378,9 +378,10 @@ struct DiarySheetView: View {
                     } else if unlocked && isRare {
                         Text("✦")
                             .font(.system(size: 10.5, weight: .black, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(RoomTheme.rareBadgeInk)
                             .frame(width: 18, height: 18)
-                            .background(Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255), in: Circle())
+                            .background(RoomTheme.rareBadgeFill, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
                             .padding(4)
                             .accessibilityIdentifier("diaryRareGridBadge_\(id)")
                     }
@@ -579,12 +580,12 @@ private struct PhotoDetailSheet: View {
                                     } else if isRare {
                                         Text(GameStrings.text("diary.rareSparkleBadge"))
                                             .font(.system(size: 10.5, weight: .black))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(RoomTheme.rareBadgeInk)
                                             .lineLimit(1)
                                             .fixedSize(horizontal: true, vertical: false)
                                             .padding(.horizontal, 8)
                                             .frame(height: 20)
-                                            .background(Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255), in: Capsule())
+                                            .background(RoomTheme.rareBadgeFill, in: Capsule())
                                     }
                                     Spacer()
                                 }

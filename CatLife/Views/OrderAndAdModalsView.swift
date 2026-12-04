@@ -433,8 +433,6 @@ struct PhotoRevealOverlayView: View {
     let calendar: Calendar
     let onKeep: () -> Void
 
-    private static let rareGold = Color(red: 242 / 255, green: 193 / 255, blue: 78 / 255)
-
     var body: some View {
         let isRare = DiaryShareContent.isRarePhoto(id: photoID)
         let albumTier = DiaryCatalog.albumPhotoDef(photoID)?.tier
@@ -468,18 +466,19 @@ struct PhotoRevealOverlayView: View {
                         } else if let tier = albumTier {
                             Text("\(tier.stars) \(GameStrings.albumTierName(tier))")
                                 .font(.system(size: 11, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 9)
-                                .frame(height: 20)
-                                .background(Self.rareGold, in: Capsule())
-                        } else if isRare {
-                            Text(GameStrings.text("diary.rareSparkleBadge"))
-                                .font(.system(size: 11, weight: .black, design: .rounded))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(RoomTheme.rareBadgeInk)
                                 .lineLimit(1)
                                 .padding(.horizontal, 9)
                                 .frame(height: 20)
-                                .background(Self.rareGold, in: Capsule())
+                                .background(RoomTheme.rareBadgeFill, in: Capsule())
+                        } else if isRare {
+                            Text(GameStrings.text("diary.rareSparkleBadge"))
+                                .font(.system(size: 11, weight: .black, design: .rounded))
+                                .foregroundStyle(RoomTheme.rareBadgeInk)
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .frame(height: 20)
+                                .background(RoomTheme.rareBadgeFill, in: Capsule())
                                 .accessibilityIdentifier("photoRevealRareBadge")
                         }
 

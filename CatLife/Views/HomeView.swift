@@ -1577,6 +1577,7 @@ struct HomeView: View {
         }
         .buttonStyle(CraftIconBadgeButtonStyle())
         .accessibilityLabel(durabilityDots.map { GameStrings.itemName(item) + " · " + GameStrings.format("home.toyUses", $0) } ?? GameStrings.itemName(item))
+        .accessibilityIdentifier("homeTrayTile_\(item.rawID)")
     }
 }
 

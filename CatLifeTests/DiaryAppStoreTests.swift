@@ -4682,8 +4682,9 @@ final class DiaryAppStoreTests: XCTestCase {
         let day1Late = try XCTUnwrap(comps.date)
         let clock = MutableTestClock(day1Late)
 
-        // 3a. During tutorial, returning after >= 30m must NOT record an unseen offline note.
+        // 3a. During tutorial, returning after >= 30m must NOT record an unseen offline note (explicit language independent of host locale).
         var tutorialState = DiaryGameState.fresh(now: DayClock.epochMs(day1Late), calendar: utcCal)
+        tutorialState.settings.language = .simplifiedChinese
         tutorialState.home.lastVisitAt = DayClock.epochMs(day1Late) - 2 * DiaryBalance.default.home.offlineNoteAfterMs
         let tutorialStore = DiaryAppStore(
             repository: FlakySaveRepository(initialState: tutorialState),
@@ -4696,10 +4697,15 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertTrue(tutorialStore.state.tutorialActive)
         XCTAssertNil(tutorialStore.offlineNoteID)
         XCTAssertEqual(tutorialStore.homeShareTitle, "来看看我家小橘今天又做了什么")
+        XCTAssertEqual(
+            GameStrings.offlineNoteShareTitle("note.24"),
+            "我家小橘今天窝在窗外路灯的光影边打了个哈欠"
+        )
 
         // 3b. Post-tutorial: before seeing an offline note, homeShareTitle uses defaultHomeShareTitle.
         var postState = DiaryGameState.fresh(now: DayClock.epochMs(day1Late), calendar: utcCal)
         postState.tutorialActive = false
+        postState.settings.language = .simplifiedChinese
         postState.primaryCat.customName = "橘座"
         postState.home.lastVisitAt = DayClock.epochMs(day1Late) // 0ms away -> no note yet
         let repo = FlakySaveRepository(initialState: postState)
@@ -4767,25 +4773,61 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertNil(relaunchedStore.offlineNoteID)
         XCTAssertEqual(relaunchedStore.homeShareTitle, "来看看我家橘座今天又做了什么")
 
-        // 3e. Midnight expiry BEFORE refreshDayIfNeeded runs — and dialing clock back to yesterday must NOT resurrect expired note.
+        // 3e. Midnight expiry BEFORE refreshDayIfNeeded runs — and dialing clock back to yesterday must NOT resurrect expired note or popup.
+        store.toggleOfflineNote() // re-open note card so showingOfflineNote == true right before midnight
+        XCTAssertTrue(store.showingOfflineNote)
         let day2Early = day1Late.addingTimeInterval(10 * 60) // 00:05 next day
         clock.now = day2Early
         XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
         XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
         clock.now = day1Late // rollback to 23:55 yesterday
         XCTAssertNil(store.offlineNoteID, "Once midnight passed, yesterday's offline note must stay expired even on clock rollback")
+        XCTAssertFalse(store.showingOfflineNote)
         XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+        // Visiting Home while rolled back on an already-passed day must also refuse to surface a yesterday note.
+        store.switchScreen(to: .workshop)
+        clock.now = day1Late.addingTimeInterval(2 * 60) // 23:57 yesterday
+        store.switchScreen(to: .home)
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
 
-        // 3f. Receiving a fresh note on Day 2 and then rolling into Day 3 via refreshDayIfNeeded clears note & resetProgress clears note.
+        // 3f. Receiving a fresh note on Day 2, testing backward clock rollback (both cross-day and earlier-same-day), then Day 3 rollover & resetProgress.
         clock.now = day2Early
         store.switchScreen(to: .workshop)
         let day2Noon = day2Early.addingTimeInterval(3 * 3600)
         clock.now = day2Noon
         store.switchScreen(to: .home)
         XCTAssertNotNil(store.offlineNoteID)
+        XCTAssertTrue(store.showingOfflineNote)
         XCTAssertTrue(store.homeShareTitle.hasPrefix("我家橘座今天"))
 
+        // Rolling clock backward earlier than receivedAtMs (or to an earlier day) permanently expires that note; returning to day2Noon must NOT revive it.
+        clock.now = day1Late
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        clock.now = day2Noon.addingTimeInterval(60)
+        XCTAssertNil(store.offlineNoteID, "Expired note after backward clock rollback must not reappear when clock returns")
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
+        // Earn another valid note later on Day 2, then background at midnight on Workshop + rollback -> still expired.
+        store.switchScreen(to: .workshop)
+        let day2Afternoon = day2Noon.addingTimeInterval(2 * 3600)
+        clock.now = day2Afternoon
+        store.switchScreen(to: .home)
+        XCTAssertNotNil(store.offlineNoteID)
+        store.switchScreen(to: .workshop)
+
         let day3Early = day2Noon.addingTimeInterval(22 * 3600) // 03:05 + 22h = 01:05 on Day 3
+        clock.now = day3Early
+        store.setForeground(false) // backgrounded on Workshop after midnight without calling refreshDayIfNeeded first
+        clock.now = day2Afternoon // rollback to Day 2 while in background
+        store.setForeground(true)
+        XCTAssertNil(store.offlineNoteID)
+        XCTAssertFalse(store.showingOfflineNote)
+        XCTAssertEqual(store.homeShareTitle, "来看看我家橘座今天又做了什么")
+
         clock.now = day3Early
         XCTAssertTrue(store.refreshDayIfNeeded())
         XCTAssertNil(store.offlineNoteID)

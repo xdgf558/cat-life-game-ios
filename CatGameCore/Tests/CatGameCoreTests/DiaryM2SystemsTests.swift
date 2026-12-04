@@ -1168,6 +1168,24 @@ final class DiaryM2SystemsTests: XCTestCase {
             "我家小橘今天幫阿健帶話：天冷了，小工坊的爐子一直燒著，路過進來暖暖手"
         )
 
+        let zhNote24 = DiaryShareContent.noteFirstPersonBody("窗外路灯亮着，它窝在光影边打了个哈欠", language: .simplifiedChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhNote24, catName: "小橘", language: .simplifiedChinese),
+            "我家小橘今天窝在窗外路灯的光影边打了个哈欠"
+        )
+
+        let zhtNote24 = DiaryShareContent.noteFirstPersonBody("窗外路燈亮著，牠窩在光影邊打了個哈欠", language: .traditionalChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhtNote24, catName: "小橘", language: .traditionalChinese),
+            "我家小橘今天窩在窗外路燈的光影邊打了個哈欠"
+        )
+
+        let zhNote16 = DiaryShareContent.noteFirstPersonBody("对着窗外潮湿的空气嗅了半天，决定今天不出远门", language: .simplifiedChinese)
+        XCTAssertEqual(
+            DiaryShareContent.noteShareTitle(noteBody: zhNote16, catName: "小橘", language: .simplifiedChinese),
+            "我家小橘今天对着窗外潮湿的空气嗅了半天，决定不出远门"
+        )
+
         let enSlipper = DiaryShareContent.noteFirstPersonBody("Pushed your slipper all the way under the sofa", language: .english)
         XCTAssertEqual(
             DiaryShareContent.noteShareTitle(noteBody: enSlipper, catName: "Marmalade", language: .english),
