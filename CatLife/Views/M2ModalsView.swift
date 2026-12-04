@@ -1004,17 +1004,17 @@ struct PolaroidPostcardView: View {
                             VStack(spacing: 1) {
                                 HStack(spacing: 3) {
                                     Image(systemName: "snowflake")
-                                        .font(.system(size: 7.5, weight: .bold))
+                                        .font(.system(size: 7.5, weight: .bold)) // lint:allow-decorative-stamp
                                         .foregroundStyle(xmasPine)
                                     Image(systemName: "pawprint.fill")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(xmasBerry.opacity(0.88))
                                     Image(systemName: "snowflake")
-                                        .font(.system(size: 7.5, weight: .bold))
+                                        .font(.system(size: 7.5, weight: .bold)) // lint:allow-decorative-stamp
                                         .foregroundStyle(xmasPine)
                                 }
                                 Text("MERRY XMAS")
-                                    .font(.system(size: 6.2, weight: .black, design: .rounded))
+                                    .font(.system(size: 6.2, weight: .black, design: .rounded)) // lint:allow-decorative-stamp
                                     .foregroundStyle(xmasBerry.opacity(0.9))
                             }
                         } else {
@@ -1023,7 +1023,7 @@ struct PolaroidPostcardView: View {
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
                                 Text(dayNumber.map { GameStrings.format("postcard.dayStamp", $0) } ?? GameStrings.text("postcard.memoryStamp"))
-                                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                                    .font(.system(size: 8.5, weight: .black, design: .rounded)) // lint:allow-decorative-stamp
                                     .foregroundStyle(RoomTheme.coralDeep.opacity(0.82))
                             }
                         }
@@ -1424,7 +1424,7 @@ struct FestivalCardPosterView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(berry)
                             Text("MERRY XMAS")
-                                .font(.system(size: 5.5, weight: .black, design: .rounded))
+                                .font(.system(size: 5.5, weight: .black, design: .rounded)) // lint:allow-decorative-stamp
                                 .foregroundStyle(berry)
                         }
                     }

@@ -148,8 +148,11 @@ class RuntimeAssetPreflightTests(unittest.TestCase):
                    if value["isa"] == "PBXNativeTarget" and value["name"] == "CatLife")
         resources = next(original[identifier] for identifier in app["buildPhases"]
                          if original[identifier]["isa"] == "PBXResourcesBuildPhase")
-        resource_paths = [original[original[identifier]["fileRef"]]["path"]
-                          for identifier in resources["files"]]
+        resource_paths = [
+            original[original[identifier]["fileRef"]].get("path")
+            or original[original[identifier]["fileRef"]].get("name")
+            for identifier in resources["files"]
+        ]
         self.assertEqual(resource_paths.count("PrivacyInfo.xcprivacy"), 1)
         for reference in ET.fromstring(baseline[1]).iter("BuildableReference"):
             self.assertEqual(original[reference.attrib["BlueprintIdentifier"]]["isa"], "PBXNativeTarget")

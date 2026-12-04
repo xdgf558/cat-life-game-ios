@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check_repo_rules.py covering every enforced rule."""
+from __future__ import annotations
+
+import plistlib
+from pathlib import Path
+import tempfile
+import unittest
+
+import check_repo_rules
+
+
+def build_minimal_valid_repo(root: Path) -> None:
+    (root / "CatGameCore" / "Sources" / "CatGameCore").mkdir(parents=True)
+    (root / "CatLife" / "Views").mkdir(parents=True)
+    (root / "CatLife" / "Localization").mkdir(parents=True)
+    (root / "CatLife" / "Store").mkdir(parents=True)
+
+    (root / "CatGameCore" / "Sources" / "CatGameCore" / "Core.swift").write_text(
+        "import Foundation\npublic struct CoreModel {}\n", encoding="utf-8"
+    )
+    (root / "CatGameCore" / "Sources" / "CatGameCore" / "DiaryShareContent.swift").write_text(
+        "import Foundation\npublic enum DiaryShareContent {\n    public static func title(in state: Int) -> String { \"ok\" }\n}\n",
+        encoding="utf-8",
+    )
+    (root / "CatLife" / "Views" / "CoverView.swift").write_text(
+        'import SwiftUI\nlet url = "https://github.com/xdgf558/cat-life-game-ios/blob/main/PRIVACY.md"\n',
+        encoding="utf-8",
+    )
+    (root / "CatLife" / "Views" / "CardView.swift").write_text(
+        "import SwiftUI\nstruct CardView: View {\n    var body: some View {\n        let _ = ImageRenderer(content: Text(\"x\").environment(\\.colorScheme, .light))\n        return Text(\"x\").font(RoomTheme.font(12)).shadow(color: .black, radius: 4, y: 2)\n    }\n}\n",
+        encoding="utf-8",
+    )
+    (root / "CatLife" / "Views" / "AppRelease.swift").write_text(
+        """import Foundation
+struct AppRelease {
+    static let history: [AppRelease] = [
+        .init(build: 75, version: "1.1.0", date: "2026-12-03", isPublicRelease: true),
+        .init(build: 13, version: "0.1.0", date: "2026-11-01"),
+        .init(build: 12, version: "0.1.0", date: "2026-11-01"),
+        .init(build: 11, version: "0.1.0", date: "2026-11-01"),
+        .init(build: 10, version: "0.1.0", date: "2026-10-31")
+    ]
+}
+""",
+        encoding="utf-8",
+    )
+    (root / "CatLife" / "Store" / "Store.swift").write_text(
+        "#if DEBUG\nlet m = MockRewardedAdService()\n#endif\n", encoding="utf-8"
+    )
+    strings = 'let dict = [\n    "greeting": "Hi %@ (%d)",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n'
+    for name in ("GameStrings+ZH.swift", "GameStrings+ZHT.swift", "GameStrings+EN.swift"):
+        (root / "CatLife" / "Localization" / name).write_text(strings, encoding="utf-8")
+    with (root / "CatLife" / "Info.plist").open("wb") as fh:
+        plistlib.dump({"CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "75"}, fh)
+    (root / "PRIVACY.md").write_text("# Privacy\n", encoding="utf-8")
+
+
+class RepoRulesTests(unittest.TestCase):
+    def test_valid_fixture_passes_all_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            self.assertEqual(check_repo_rules.run_all_checks(root), [])
+
+    def test_catches_non_foundation_core_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatGameCore" / "Sources" / "CatGameCore" / "Bad.swift").write_text("import SwiftUI\n", encoding="utf-8")
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("core-foundation-only", rules)
+
+    def test_catches_view_io_and_network_apis(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Views" / "BadView.swift").write_text(
+                "let _ = DiarySaveRepository()\nlet _ = URLSession.shared\n", encoding="utf-8"
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("views-no-persistence-io", rules)
+            self.assertIn("offline-no-network", rules)
+
+    def test_catches_unguarded_debug_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Store" / "Bad.swift").write_text("let s = MockRewardedAdService()\n", encoding="utf-8")
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("debug-only-test-hooks", rules)
+
+    def test_catches_trilingual_format_and_key_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "Hi %@",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n', encoding="utf-8"
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("trilingual-parity", rules)
+
+    def test_catches_design_violations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Views" / "BadDesign.swift").write_text(
+                """import SwiftUI
+struct BadDesign: View {
+    var body: some View {
+        let _ = ImageRenderer(content: Text("a"))
+        return Text("a")
+            .background(.ultraThinMaterial)
+            .shadow(color: .black, radius: 0, y: 2)
+            .font(RoomTheme.font(9))
+            .background(RoomTheme.rareBadgeFill).foregroundStyle(.white)
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertTrue(
+                {
+                    "design-no-system-blur",
+                    "design-diffuse-shadows",
+                    "design-11pt-floor",
+                    "design-gold-takes-espresso",
+                    "design-daylight-keepsake-export",
+                }.issubset(rules)
+            )
+
+    def test_catches_share_reward_mutation_and_version_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatGameCore" / "Sources" / "CatGameCore" / "DiaryShareContent.swift").write_text(
+                "func share(state: inout DiaryGameState) { state.coins += 10 }\n", encoding="utf-8"
+            )
+            with (root / "CatLife" / "Info.plist").open("wb") as fh:
+                plistlib.dump({"CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "76"}, fh)
+            (root / "PRIVACY.md").unlink()
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("share-zero-reward-immutability", rules)
+            self.assertIn("version-release-sync", rules)
+            self.assertIn("privacy-url-target", rules)
+
+    def test_catches_personal_path_leak(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Store" / "Leak.swift").write_text('let p = "/Users/alice/secret"\n', encoding="utf-8")
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("repo-sanitization", rules)
+
+
+if __name__ == "__main__":
+    unittest.main()

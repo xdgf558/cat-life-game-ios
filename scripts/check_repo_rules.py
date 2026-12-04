@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Mechanically enforce architecture, design system, localization, release, and privacy rules.
+
+Replaces unstructured prose rules from AGENTS.md, DESIGN.md, PRODUCT.md, and README.md
+with fast deterministic checks runnable locally and in CI.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import plistlib
+import re
+import sys
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    path: str
+    line: int | None
+    message: str
+
+    def format(self) -> str:
+        loc = f"{self.path}:{self.line}" if self.line else self.path
+        return f"[{self.rule}] {loc}: {self.message}"
+
+
+IMPORT_RE = re.compile(r"^\s*(?:@\w+\s+)*import\s+([A-Za-z_][A-Za-z0-9_]*)")
+SYSTEM_BLUR_RE = re.compile(r"\.(ultraThin|thin|regular|thick|ultraThick)Material\b")
+ZERO_SHADOW_RE = re.compile(r"\.shadow\([^)]*radius:\s*0(?:\.0+)?\b")
+FONT_SIZE_RE = re.compile(r"(?:\.system\(\s*size:|RoomTheme\.font\()\s*([0-9]+(?:\.[0-9]+)?)")
+STRING_ENTRY_RE = re.compile(r'"([^"\\]+)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+PRINTF_SPEC_RE = re.compile(r"%(?:\d+\$)?(?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF]")
+APP_RELEASE_ENTRY_RE = re.compile(
+    r'\.init\(\s*build:\s*(\d+)\s*,\s*version:\s*"([^"]+)"\s*,\s*date:\s*"([^"]+)"(?:\s*,\s*isPublicRelease:\s*(true|false))?\s*\)'
+)
+PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+PERSONAL_PATH_RE = re.compile(r"(?:/Users/[^/\s\"']+|/Volumes/AI作品素材)")
+UDID_RE = re.compile(r"\b00008\d{3}-[0-9A-Fa-f]{16}\b")
+
+NETWORK_SYMBOLS = ("URLSession", "WKWebView", "NWConnection", "CFNetwork", "URLRequest")
+VIEW_FORBIDDEN_IO = ("DiarySaveRepository", "FileManager", "URLSession")
+DEBUG_ONLY_TOKENS = ("MockRewardedAdService", "-uiTest", "-useMockAds", "UITEST_")
+
+
+def strip_line_comment(line: str) -> str:
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_str:
+            escaped = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if not in_str and ch == "/" and idx + 1 < len(line) and line[idx + 1] == "/":
+            return line[:idx]
+    return line
+
+
+def iter_swift_files(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(directory.rglob("*.swift"))
+
+
+def rel(root: Path, path: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def check_core_foundation_only(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in iter_swift_files(root / "CatGameCore" / "Sources"):
+        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            m = IMPORT_RE.match(strip_line_comment(raw))
+            if m and m.group(1) != "Foundation":
+                violations.append(
+                    Violation(
+                        "core-foundation-only",
+                        rel(root, path),
+                        lineno,
+                        f"CatGameCore may only import Foundation, found `import {m.group(1)}`",
+                    )
+                )
+    return violations
+
+
+def check_views_no_persistence_io(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in iter_swift_files(root / "CatLife" / "Views"):
+        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = strip_line_comment(raw)
+            for sym in VIEW_FORBIDDEN_IO:
+                if re.search(rf"\b{sym}\b", code):
+                    violations.append(
+                        Violation(
+                            "views-no-persistence-io",
+                            rel(root, path),
+                            lineno,
+                            f"Views must not directly reference `{sym}`; coordinate via DiaryAppStore/CatGameCore",
+                        )
+                    )
+    return violations
+
+
+def check_offline_no_network(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for directory in (root / "CatGameCore" / "Sources", root / "CatLife"):
+        for path in iter_swift_files(directory):
+            for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                code = strip_line_comment(raw)
+                for sym in NETWORK_SYMBOLS:
+                    if re.search(rf"\b{sym}\b", code):
+                        violations.append(
+                            Violation(
+                                "offline-no-network",
+                                rel(root, path),
+                                lineno,
+                                f"Offline-first app forbids direct networking API `{sym}`",
+                            )
+                        )
+    return violations
+
+
+def check_debug_only_test_hooks(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in iter_swift_files(root / "CatLife"):
+        # Stack entries: None for non-DEBUG #if, "DEBUG" for #if DEBUG, "ELSE_OF_DEBUG" after #else
+        stack: list[str] = []
+        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = raw.strip()
+            if stripped.startswith("#if "):
+                cond = stripped[4:].strip()
+                stack.append("DEBUG" if re.search(r"\bDEBUG\b", cond) and "!" not in cond else "OTHER")
+                continue
+            if stripped.startswith("#elseif "):
+                if stack:
+                    cond = stripped[8:].strip()
+                    stack[-1] = "DEBUG" if re.search(r"\bDEBUG\b", cond) and "!" not in cond else "OTHER"
+                continue
+            if stripped.startswith("#else"):
+                if stack:
+                    stack[-1] = "ELSE_OF_DEBUG" if stack[-1] == "DEBUG" else "OTHER"
+                continue
+            if stripped.startswith("#endif"):
+                if stack:
+                    stack.pop()
+                continue
+            in_debug = "DEBUG" in stack and "ELSE_OF_DEBUG" not in stack
+            if in_debug:
+                continue
+            code = strip_line_comment(raw)
+            for token in DEBUG_ONLY_TOKENS:
+                if token in code:
+                    violations.append(
+                        Violation(
+                            "debug-only-test-hooks",
+                            rel(root, path),
+                            lineno,
+                            f"`{token}` must be gated inside `#if DEBUG` so it never ships in Release",
+                        )
+                    )
+    return violations
+
+
+def parse_localization_file(path: Path) -> dict[str, str]:
+    pairs: dict[str, str] = {}
+    for m in STRING_ENTRY_RE.finditer(path.read_text(encoding="utf-8")):
+        pairs[m.group(1)] = m.group(2)
+    return pairs
+
+
+def normalize_format_specs(value: str) -> list[str]:
+    cleaned = value.replace("%%", "")
+    specs = PRINTF_SPEC_RE.findall(cleaned)
+    if any("$" in s for s in specs):
+        return sorted(re.sub(r"%\d+\$", "%", s) for s in specs)
+    return specs
+
+
+def check_trilingual_parity(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    loc_dir = root / "CatLife" / "Localization"
+    files = {
+        "zh-Hans": loc_dir / "GameStrings+ZH.swift",
+        "zh-Hant": loc_dir / "GameStrings+ZHT.swift",
+        "en": loc_dir / "GameStrings+EN.swift",
+    }
+    tables: dict[str, dict[str, str]] = {}
+    for lang, path in files.items():
+        if not path.is_file():
+            violations.append(Violation("trilingual-parity", rel(root, path), None, f"Missing localization file for {lang}"))
+            return violations
+        tables[lang] = parse_localization_file(path)
+
+    all_keys = sorted(set().union(*tables.values()))
+    for key in all_keys:
+        missing = [lang for lang, table in tables.items() if key not in table]
+        if missing:
+            violations.append(
+                Violation(
+                    "trilingual-parity",
+                    "CatLife/Localization",
+                    None,
+                    f"Key `{key}` missing from: {', '.join(missing)}",
+                )
+            )
+            continue
+        empties = [lang for lang, table in tables.items() if not table[key].strip()]
+        if empties and len(empties) < len(tables):
+            violations.append(
+                Violation(
+                    "trilingual-parity",
+                    "CatLife/Localization",
+                    None,
+                    f"Key `{key}` is empty in {', '.join(empties)} but non-empty in other locales",
+                )
+            )
+        specs = {lang: normalize_format_specs(table[key]) for lang, table in tables.items()}
+        if not (specs["zh-Hans"] == specs["zh-Hant"] == specs["en"]):
+            violations.append(
+                Violation(
+                    "trilingual-parity",
+                    "CatLife/Localization",
+                    None,
+                    f"Format specifier mismatch for `{key}`: zh-Hans={specs['zh-Hans']}, zh-Hant={specs['zh-Hant']}, en={specs['en']}",
+                )
+            )
+    return violations
+
+
+def check_design_rules(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in iter_swift_files(root / "CatLife" / "Views"):
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        has_image_renderer = False
+        has_light_pin = False
+        for lineno, raw in enumerate(lines, 1):
+            code = strip_line_comment(raw)
+            if SYSTEM_BLUR_RE.search(code):
+                violations.append(
+                    Violation(
+                        "design-no-system-blur",
+                        rel(root, path),
+                        lineno,
+                        "System blur material is banned; use WarmGlassBackground / PaperCard tokens",
+                    )
+                )
+            if ZERO_SHADOW_RE.search(code):
+                violations.append(
+                    Violation(
+                        "design-diffuse-shadows",
+                        rel(root, path),
+                        lineno,
+                        "Hard `radius: 0` shadow is banned; use diffuse shadows (radius >= 2)",
+                    )
+                )
+            if "lint:allow-decorative-stamp" not in raw:
+                for m in FONT_SIZE_RE.finditer(code):
+                    size = float(m.group(1))
+                    if size < 11.0:
+                        violations.append(
+                            Violation(
+                                "design-11pt-floor",
+                                rel(root, path),
+                                lineno,
+                                f"Font size {size:g}pt violates 11pt floor (use RoomTheme.font >= 11pt)",
+                            )
+                        )
+            if "ImageRenderer(" in code:
+                has_image_renderer = True
+            if ".environment(\\.colorScheme, .light)" in code:
+                has_light_pin = True
+            if ("rareBadgeFill" in code or "RoomTheme.gold" in code) and (".foregroundStyle(.white)" in code or ".foregroundColor(.white)" in code):
+                violations.append(
+                    Violation(
+                        "design-gold-takes-espresso",
+                        rel(root, path),
+                        lineno,
+                        "White text on gold fill is banned; pair gold surfaces with RoomTheme.rareBadgeInk",
+                    )
+                )
+        if has_image_renderer and not has_light_pin:
+            violations.append(
+                Violation(
+                    "design-daylight-keepsake-export",
+                    rel(root, path),
+                    None,
+                    "Views using ImageRenderer must pin `.environment(\\.colorScheme, .light)` for daylight keepsakes",
+                )
+            )
+    return violations
+
+
+def check_share_immutability(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    share_file = root / "CatGameCore" / "Sources" / "CatGameCore" / "DiaryShareContent.swift"
+    if not share_file.is_file():
+        return violations
+    for lineno, raw in enumerate(share_file.read_text(encoding="utf-8").splitlines(), 1):
+        code = strip_line_comment(raw)
+        if "inout DiaryGameState" in code or re.search(r"\b(coins|energy|xp|ownedFurniture)\s*[+\-]?=", code):
+            violations.append(
+                Violation(
+                    "share-zero-reward-immutability",
+                    rel(root, share_file),
+                    lineno,
+                    "Sharing helpers must stay pure and never grant coins, energy, XP, or items",
+                )
+            )
+    return violations
+
+
+def check_version_release_sync(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    plist_path = root / "CatLife" / "Info.plist"
+    release_path = root / "CatLife" / "Views" / "AppRelease.swift"
+    if not plist_path.is_file() or not release_path.is_file():
+        return violations
+
+    with plist_path.open("rb") as fh:
+        plist = plistlib.load(fh)
+    plist_version = str(plist.get("CFBundleShortVersionString", ""))
+    plist_build_str = str(plist.get("CFBundleVersion", ""))
+    try:
+        plist_build = int(plist_build_str)
+    except ValueError:
+        violations.append(
+            Violation("version-release-sync", rel(root, plist_path), None, f"CFBundleVersion must be an integer, got `{plist_build_str}`")
+        )
+        return violations
+
+    entries: list[tuple[int, str, str, bool]] = []
+    for m in APP_RELEASE_ENTRY_RE.finditer(release_path.read_text(encoding="utf-8")):
+        entries.append((int(m.group(1)), m.group(2), m.group(3), m.group(4) == "true"))
+
+    if not entries:
+        violations.append(Violation("version-release-sync", rel(root, release_path), None, "No AppRelease.history entries found"))
+        return violations
+
+    latest_build, latest_version, _, _ = entries[0]
+    if latest_build != plist_build or latest_version != plist_version:
+        violations.append(
+            Violation(
+                "version-release-sync",
+                rel(root, release_path),
+                None,
+                f"AppRelease.history.first ({latest_version} ({latest_build})) does not match Info.plist ({plist_version} ({plist_build}))",
+            )
+        )
+
+    for prev, curr in zip(entries, entries[1:]):
+        if prev[0] <= curr[0]:
+            violations.append(
+                Violation(
+                    "version-release-sync",
+                    rel(root, release_path),
+                    None,
+                    f"AppRelease.history builds must be strictly descending ({prev[0]} followed by {curr[0]})",
+                )
+            )
+            break
+
+    by_build = {b: v for b, v, _, _ in entries}
+    for legacy_build in (10, 11, 12, 13):
+        if by_build.get(legacy_build) != "0.1.0":
+            violations.append(
+                Violation(
+                    "version-release-sync",
+                    rel(root, release_path),
+                    None,
+                    f"Historical build {legacy_build} must remain version 0.1.0 (got {by_build.get(legacy_build)!r})",
+                )
+            )
+
+    loc_dir = root / "CatLife" / "Localization"
+    zh = parse_localization_file(loc_dir / "GameStrings+ZH.swift") if (loc_dir / "GameStrings+ZH.swift").is_file() else {}
+    for build, version, _, is_public in entries:
+        if is_public:
+            for suffix in ("title", "body"):
+                key = f"release.{build}.{suffix}"
+                if key not in zh:
+                    violations.append(
+                        Violation(
+                            "version-release-sync",
+                            rel(root, release_path),
+                            None,
+                            f"Public release {version} ({build}) is missing localized release notes key `{key}`",
+                        )
+                    )
+    return violations
+
+
+def check_privacy_target(root: Path) -> list[Violation]:
+    cover = root / "CatLife" / "Views" / "CoverView.swift"
+    if cover.is_file() and "PRIVACY.md" in cover.read_text(encoding="utf-8"):
+        if not (root / "PRIVACY.md").is_file():
+            return [
+                Violation(
+                    "privacy-url-target",
+                    "PRIVACY.md",
+                    None,
+                    "PRIVACY.md is linked by CoverView.swift and must exist at repository root",
+                )
+            ]
+    return []
+
+
+def check_repo_sanitization(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    scan_dirs = [
+        root / "CatLife",
+        root / "CatGameCore" / "Sources",
+        root / "CatGameCore" / "Tests",
+        root / "CatLifeTests",
+        root / "CatLifeUITests",
+        root / "scripts",
+    ]
+    exempt_personal_path = {
+        "scripts/verify.sh",
+        "scripts/check_repo_rules.py",
+        "scripts/test_check_repo_rules.py",
+    }
+    for d in scan_dirs:
+        if not d.is_dir():
+            continue
+        for path in sorted(d.rglob("*")):
+            if not path.is_file() or path.suffix not in (".swift", ".py", ".rb", ".sh"):
+                continue
+            rpath = rel(root, path)
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if PRIVATE_KEY_RE.search(line) and rpath != "scripts/check_repo_rules.py" and rpath != "scripts/test_check_repo_rules.py":
+                    violations.append(Violation("repo-sanitization", rpath, lineno, "Private key material must not be committed"))
+                if UDID_RE.search(line) and rpath != "scripts/test_check_repo_rules.py":
+                    violations.append(Violation("repo-sanitization", rpath, lineno, "Personal device UDID must not be committed"))
+                if rpath not in exempt_personal_path and PERSONAL_PATH_RE.search(line):
+                    violations.append(Violation("repo-sanitization", rpath, lineno, "Hardcoded personal local path must not be committed in source"))
+    return violations
+
+
+def run_all_checks(root: Path) -> list[Violation]:
+    checks = (
+        check_core_foundation_only,
+        check_views_no_persistence_io,
+        check_offline_no_network,
+        check_debug_only_test_hooks,
+        check_trilingual_parity,
+        check_design_rules,
+        check_share_immutability,
+        check_version_release_sync,
+        check_privacy_target,
+        check_repo_sanitization,
+    )
+    violations: list[Violation] = []
+    for check in checks:
+        violations.extend(check(root))
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    args = parser.parse_args(argv)
+    violations = run_all_checks(args.root.resolve())
+    if violations:
+        for v in violations:
+            print(v.format(), file=sys.stderr)
+        print(f"Repo rule check FAILED: {len(violations)} violation(s).", file=sys.stderr)
+        return 1
+    print("Repo rule check OK: all architecture, localization, design, release, and privacy invariants passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -20,6 +20,7 @@
 		3E07409B1EB428EABDF0EE2D1191E541 /* GameAudioPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 289FEEC54AC32F6E96A3002B352D58EE /* GameAudioPolicyTests.swift */; };
 		420D073DDC8173426E92E40F8EAC6848 /* GameStrings+EN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AA7D45AFC17AA5E79B65CE1A2D1BCE6 /* GameStrings+EN.swift */; };
 		4C859EAB18DBF3D0D3320FFA4E7885E1 /* CatLifeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AFAD04BFD3083852B34E21A1AA84F16 /* CatLifeApp.swift */; };
+		54B1B0F847C09D9710B3CEDC57975FA7 /* RepoPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9310037420C69DD88C7CF0CDC99350AD /* RepoPolicyTests.swift */; };
 		6245D11E904EFAD468DD0F723C80D813 /* RoomTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 861AEBCE8D52368291BEF87A95A5FE7C /* RoomTheme.swift */; };
 		69F545A31F0A6E8CBD2D9F0E65684AAC /* GameSavePipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 997575A7A5CB10AF9EEA6DE647468A75 /* GameSavePipeline.swift */; };
 		6EF63C3A77DD40822B0B8D91AAB4A151 /* M2ModalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 019FAB478C84B36E53A8933BAEDEC0FB /* M2ModalsView.swift */; };
@@ -97,6 +98,7 @@
 		8E8D9C8F735EF8EBCC441868F8A99DCC /* VisitorOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VisitorOverlayView.swift; path = Views/VisitorOverlayView.swift; sourceTree = "<group>"; };
 		8FE6908265204FA97119F74C94517EF5 /* CatLifeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		900F683012A44D5B101A8CFCC1FA12F8 /* CatLifeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9310037420C69DD88C7CF0CDC99350AD /* RepoPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RepoPolicyTests.swift; sourceTree = "<group>"; };
 		97E6E1ABE310825953CA6ECAB921D447 /* GameStrings+ZHT.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "GameStrings+ZHT.swift"; path = "Localization/GameStrings+ZHT.swift"; sourceTree = "<group>"; };
 		995443E8CA5D25CD1CB9790CF897E845 /* GameNoticeCenter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameNoticeCenter.swift; path = Store/GameNoticeCenter.swift; sourceTree = "<group>"; };
 		997575A7A5CB10AF9EEA6DE647468A75 /* GameSavePipeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameSavePipeline.swift; path = Store/GameSavePipeline.swift; sourceTree = "<group>"; };
@@ -151,6 +153,7 @@
 			children = (
 				C343CBFD3609CE65B48AD946F67882A6 /* DiaryAppStoreTests.swift */,
 				289FEEC54AC32F6E96A3002B352D58EE /* GameAudioPolicyTests.swift */,
+				9310037420C69DD88C7CF0CDC99350AD /* RepoPolicyTests.swift */,
 			);
 			name = CatLifeTests;
 			path = CatLifeTests;
@@ -408,6 +411,7 @@
 			files = (
 				30F6789E1884481C98332A7F1AC3902F /* DiaryAppStoreTests.swift in Sources */,
 				3E07409B1EB428EABDF0EE2D1191E541 /* GameAudioPolicyTests.swift in Sources */,
+				54B1B0F847C09D9710B3CEDC57975FA7 /* RepoPolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
