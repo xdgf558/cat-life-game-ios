@@ -11,9 +11,12 @@ struct ShopSheetView: View {
 
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedTab: ShopTab = .basic
 
-    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 10)]
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 148 : 104), spacing: 10)]
+    }
     private let skinColumns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
 
     var body: some View {
@@ -289,6 +292,7 @@ struct ShopSheetView: View {
                 )
         )
         .shadow(color: .black.opacity(0.06), radius: 5, y: 3)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func skinCard(_ def: RoomSkinDef) -> some View {
@@ -397,6 +401,7 @@ struct ShopSheetView: View {
         .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(equipped ? RoomTheme.mint : RoomTheme.wood.opacity(0.65), lineWidth: equipped ? 1.8 : 1.1))
         .shadow(color: .black.opacity(0.06), radius: 5, y: 3)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func skinSwatchColor(_ id: RoomSkinID) -> Color {

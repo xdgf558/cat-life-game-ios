@@ -232,6 +232,7 @@ struct HomeView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .onChange(of: store.activeRoom) { _, _ in
@@ -708,6 +709,166 @@ struct HomeView: View {
 
     // MARK: - Top Chrome & Outing Banners
 
+    private func catStatusCard(
+        cat: DiaryCatState,
+        isXueqiuSelected: Bool,
+        portraitAsset: String,
+        requireNaturalWidth: Bool
+    ) -> some View {
+        let xp = DiaryProgression.xpProgress(for: cat)
+        return HStack(spacing: 0) {
+            Button {
+                if Date() < suppressCatPillSwitchUntil {
+                    suppressCatPillSwitchUntil = .distantPast
+                    return
+                }
+                if store.hasXueqiu {
+                    store.selectCat(isXueqiuSelected ? .primary : .xueqiu)
+                } else if !isTutorial {
+                    store.activeSheet = .renameCat(.primary)
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    ZStack {
+                        Circle()
+                            .fill(isXueqiuSelected ? RoomTheme.paleMint : RoomTheme.paleCoral)
+                            .frame(width: 34, height: 34)
+                            .overlay(Circle().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
+                        Image(portraitAsset)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 28, height: 28)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 4) {
+                            Text(GameStrings.catName(cat.id))
+                                .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline))
+                                .foregroundStyle(RoomTheme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(requireNaturalWidth ? 1.0 : 0.78)
+                                .fixedSize(horizontal: requireNaturalWidth, vertical: false)
+                            if store.hasXueqiu {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RoomTheme.secondary)
+                            } else if !isTutorial {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(RoomTheme.secondary)
+                            }
+                        }
+
+                        HStack(spacing: 5) {
+                            Text(GameStrings.format("common.lvFormat", cat.level))
+                                .font(RoomTheme.badgeFont)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(isXueqiuSelected ? RoomTheme.mint : RoomTheme.coral, in: Capsule())
+
+                            compactGauge(
+                                symbol: "fork.knife",
+                                value: clampedGaugeValue(cat.satiety),
+                                tint: cat.satiety < 25 ? RoomTheme.coralDeep : RoomTheme.darkMint
+                            )
+                            compactGauge(
+                                symbol: "sun.max.fill",
+                                value: clampedGaugeValue(cat.mood),
+                                tint: RoomTheme.gold
+                            )
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        GeometryReader { bar in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(RoomTheme.track)
+                                Capsule()
+                                    .fill(LinearGradient(colors: [RoomTheme.coral, RoomTheme.gold], startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: bar.size.width * min(1, CGFloat(xp.current) / CGFloat(max(1, xp.target))))
+                            }
+                        }
+                        .frame(width: 96, height: 3.5)
+                    }
+                }
+                .padding(.leading, 9)
+                .padding(.trailing, store.hasXueqiu && !isTutorial ? 7 : 10)
+                .padding(.vertical, 6)
+                .frame(minHeight: 46)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45)
+                    .onEnded { _ in
+                        guard !isTutorial else { return }
+                        suppressCatPillSwitchUntil = Date().addingTimeInterval(1.2)
+                        store.activeSheet = .renameCat(store.effectiveSelectedCatID)
+                    },
+                isEnabled: !isTutorial && store.hasXueqiu
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(
+                isTutorial
+                    ? ""
+                    : (store.hasXueqiu ? GameStrings.text("catRename.switchOrRenameHint") : GameStrings.text("catRename.tapHint"))
+            )
+            .accessibilityIdentifier("homeCatStatusPill")
+
+            if store.hasXueqiu && !isTutorial {
+                Rectangle()
+                    .fill(RoomTheme.wood.opacity(0.55))
+                    .frame(width: 1, height: 28)
+
+                Button {
+                    store.activeSheet = .renameCat(store.effectiveSelectedCatID)
+                } label: {
+                    Image(systemName: "pencil.line")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                        .frame(width: 44, height: 46)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(GameStrings.text("catRename.title"))
+                .accessibilityIdentifier("homeRenameCatButton")
+            }
+        }
+        .background(WarmGlassBackground(cornerRadius: 23))
+    }
+
+    private var coinsHudCapsule: some View {
+        HStack(spacing: 4) {
+            AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 17, tint: RoomTheme.gold)
+            Text("\(store.state.coins)")
+                .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote))
+                .monospacedDigit()
+                .foregroundStyle(RoomTheme.ink)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 44)
+        .background(WarmGlassBackground(cornerRadius: 22))
+    }
+
+    private var homeSettingsHudButton: some View {
+        Button {
+            store.activeSheet = .settings
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(RoomTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(WarmGlassBackground(cornerRadius: 22))
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityLabel(GameStrings.text("settings.title"))
+        .accessibilityIdentifier("homeSettingsButton")
+    }
+
     private var topChrome: some View {
         let cat = activeCatState
         let isXueqiuSelected = store.effectiveSelectedCatID == .xueqiu
@@ -715,148 +876,35 @@ struct HomeView: View {
             ? CatHomePose.idle.assetName(cat: .xueqiu)
             : CatHomePose.idle.assetName(stage: primaryStage, cat: .primary)
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                HStack(spacing: 0) {
-                    Button {
-                        if Date() < suppressCatPillSwitchUntil {
-                            suppressCatPillSwitchUntil = .distantPast
-                            return
-                        }
-                        if store.hasXueqiu {
-                            store.selectCat(isXueqiuSelected ? .primary : .xueqiu)
-                        } else if !isTutorial {
-                            store.activeSheet = .renameCat(.primary)
-                        }
-                    } label: {
-                        HStack(spacing: 7) {
-                            ZStack {
-                                Circle()
-                                    .fill(isXueqiuSelected ? RoomTheme.paleMint : RoomTheme.paleCoral)
-                                    .frame(width: 34, height: 34)
-                                    .overlay(Circle().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
-                                Image(portraitAsset)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 28, height: 28)
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 4) {
-                                    Text(GameStrings.catName(cat.id))
-                                        .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
-                                        .foregroundStyle(RoomTheme.ink)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.72)
-                                    Text(GameStrings.format("common.lvFormat", cat.level))
-                                        .font(RoomTheme.badgeFont)
-                                        .foregroundStyle(.white)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1.5)
-                                        .background(isXueqiuSelected ? RoomTheme.mint : RoomTheme.coral, in: Capsule())
-                                    if store.hasXueqiu {
-                                        Image(systemName: "arrow.left.arrow.right")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(RoomTheme.secondary)
-                                    } else if !isTutorial {
-                                        Image(systemName: "pencil")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(RoomTheme.secondary)
-                                    }
-                                }
-                                let xp = DiaryProgression.xpProgress(for: cat)
-                                HStack(spacing: 5) {
-                                    GeometryReader { bar in
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(RoomTheme.track)
-                                            Capsule()
-                                                .fill(LinearGradient(colors: [RoomTheme.coral, RoomTheme.gold], startPoint: .leading, endPoint: .trailing))
-                                                .frame(width: bar.size.width * min(1, CGFloat(xp.current) / CGFloat(max(1, xp.target))))
-                                        }
-                                    }
-                                    .frame(width: 28, height: 5.5)
-
-                                    compactGauge(symbol: "fork.knife", value: clampedGaugeValue(cat.satiety), tint: cat.satiety < 25 ? RoomTheme.coralDeep : RoomTheme.darkMint)
-                                    compactGauge(symbol: "sun.max.fill", value: clampedGaugeValue(cat.mood), tint: RoomTheme.gold)
-                                }
-                            }
-                        }
-                        .padding(.leading, 9)
-                        .padding(.trailing, store.hasXueqiu && !isTutorial ? 7 : 10)
-                        .padding(.vertical, 6)
-                        .frame(minHeight: 46)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.45)
-                            .onEnded { _ in
-                                guard !isTutorial else { return }
-                                suppressCatPillSwitchUntil = Date().addingTimeInterval(1.2)
-                                store.activeSheet = .renameCat(store.effectiveSelectedCatID)
-                            },
-                        isEnabled: !isTutorial && store.hasXueqiu
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 6) {
+                    catStatusCard(
+                        cat: cat,
+                        isXueqiuSelected: isXueqiuSelected,
+                        portraitAsset: portraitAsset,
+                        requireNaturalWidth: true
                     )
-                    .accessibilityElement(children: .combine)
-                    .accessibilityHint(
-                        isTutorial
-                            ? ""
-                            : (store.hasXueqiu ? GameStrings.text("catRename.switchOrRenameHint") : GameStrings.text("catRename.tapHint"))
-                    )
-                    .accessibilityIdentifier("homeCatStatusPill")
-
-                    if store.hasXueqiu && !isTutorial {
-                        Rectangle()
-                            .fill(RoomTheme.wood.opacity(0.55))
-                            .frame(width: 1, height: 26)
-
-                        Button {
-                            store.activeSheet = .renameCat(store.effectiveSelectedCatID)
-                        } label: {
-                            Image(systemName: "pencil.line")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(RoomTheme.coralDeep)
-                                .frame(width: 44, height: 46)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(GameStrings.text("catRename.title"))
-                        .accessibilityIdentifier("homeRenameCatButton")
+                    Spacer(minLength: 4)
+                    coinsHudCapsule
+                    if !isTutorial {
+                        homeSettingsHudButton
                     }
                 }
-                .background(WarmGlassBackground(cornerRadius: 23))
 
-                Spacer(minLength: 2)
-
-                // Coins Capsule (never truncates digits on 375pt screens)
-                HStack(spacing: 4) {
-                    AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 17, tint: RoomTheme.gold)
-                    Text("\(store.state.coins)")
-                        .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.2))
-                        .monospacedDigit()
-                        .foregroundStyle(RoomTheme.ink)
-                        .lineLimit(1)
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(2)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .background(WarmGlassBackground(cornerRadius: 22))
-
-                if !isTutorial {
-                    Button {
-                        store.activeSheet = .settings
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(RoomTheme.ink)
-                            .frame(width: 44, height: 44)
-                            .background(WarmGlassBackground(cornerRadius: 22))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        catStatusCard(
+                            cat: cat,
+                            isXueqiuSelected: isXueqiuSelected,
+                            portraitAsset: portraitAsset,
+                            requireNaturalWidth: false
+                        )
+                        Spacer(minLength: 6)
+                        if !isTutorial {
+                            homeSettingsHudButton
+                        }
                     }
-                    .buttonStyle(CraftIconBadgeButtonStyle())
-                    .accessibilityLabel(GameStrings.text("settings.title"))
-                    .accessibilityIdentifier("homeSettingsButton")
+                    coinsHudCapsule
                 }
             }
 
@@ -1281,7 +1329,9 @@ struct HomeView: View {
                 .font(RoomTheme.badgeFont)
                 .monospacedDigit()
                 .foregroundStyle(RoomTheme.secondary)
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     static func homeTutorialMessageKey(for step: TutorialStep) -> String {
@@ -1380,24 +1430,36 @@ struct HomeView: View {
     private var roomRow: some View {
         if store.isDecorating {
             ViewThatFits(in: .horizontal) {
-                roomSegmentedPill
-                ScrollView(.horizontal, showsIndicators: false) { roomSegmentedPill }
+                roomSegmentedPill(inScrollContainer: false)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    roomSegmentedPill(inScrollContainer: true)
+                }
+                .clipShape(Capsule())
+                .background(WarmGlassBackground(cornerRadius: 24))
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    if store.unlockedRooms.count > 1 { roomSegmentedPill }
-                    Spacer(minLength: 8)
-                    decorateButton(showLabel: true)
+                    if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
+                    if !store.state.home.furnitureOwned.isEmpty {
+                        Spacer(minLength: 8)
+                        decorateButton(showLabel: true)
+                    }
                 }
                 HStack(spacing: 8) {
-                    if store.unlockedRooms.count > 1 { roomSegmentedPill }
-                    Spacer(minLength: 6)
-                    decorateButton(showLabel: false)
+                    if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
+                    if !store.state.home.furnitureOwned.isEmpty {
+                        Spacer(minLength: 6)
+                        decorateButton(showLabel: false)
+                    }
                 }
                 HStack(spacing: 8) {
                     if store.unlockedRooms.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) { roomSegmentedPill }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            roomSegmentedPill(inScrollContainer: true)
+                        }
+                        .clipShape(Capsule())
+                        .background(WarmGlassBackground(cornerRadius: 24))
                     }
                     decorateButton(showLabel: false)
                 }
@@ -1432,8 +1494,8 @@ struct HomeView: View {
         }
     }
 
-    private var roomSegmentedPill: some View {
-        HStack(spacing: 4) {
+    private func roomSegmentedPill(inScrollContainer: Bool) -> some View {
+        HStack(spacing: 3) {
             ForEach(store.unlockedRooms, id: \.self) { room in
                 let selected = store.activeRoom == room
                 let hasStrayDot = room == .entrance && store.isStrayPresentAtEntrance
@@ -1452,7 +1514,7 @@ struct HomeView: View {
                         }
                     }
                     .foregroundStyle(selected ? .white : RoomTheme.ink)
-                    .padding(.horizontal, 13)
+                    .padding(.horizontal, 11)
                     .frame(minHeight: 38)
                     .background {
                         if selected {
@@ -1468,11 +1530,29 @@ struct HomeView: View {
             }
         }
         .padding(.horizontal, 4)
-        .background(WarmGlassBackground(cornerRadius: 24))
+        .background {
+            if !inScrollContainer {
+                WarmGlassBackground(cornerRadius: 24)
+            }
+        }
         .animation(.spring(response: 0.28, dampingFraction: 0.78), value: store.activeRoom)
     }
 
     // MARK: - Unified Sunlit Cedar Bottom Dock
+
+    static func canEnterWorkshopFromHome(tutorialActive: Bool, step: TutorialStep) -> Bool {
+        guard tutorialActive else { return true }
+        switch step {
+        case .gather, .merge, .bringHome:
+            return true
+        case .meet, .play, .finish, .done:
+            return false
+        }
+    }
+
+    private var canEnterWorkshopFromHome: Bool {
+        Self.canEnterWorkshopFromHome(tutorialActive: isTutorial, step: tutorialStep)
+    }
 
     private var floatingBottomDock: some View {
         let progress = store.photoProgress
@@ -1502,11 +1582,27 @@ struct HomeView: View {
             // Single Recessed Linen Groove for Toys & Food (no multi-layer nested strokes)
             Group {
                 if store.state.home.toys.isEmpty && store.state.home.food.isEmpty {
-                    Button {
-                        store.switchScreen(to: .workshop)
-                    } label: {
-                        Text(GameStrings.text(isTutorial ? "home.trayEmptyTutorial" : "home.trayEmpty"))
-                            .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1, maxScale: 1.22))
+                    if canEnterWorkshopFromHome {
+                        Button {
+                            store.switchScreen(to: .workshop)
+                        } label: {
+                            Text(GameStrings.text(isTutorial ? "home.trayEmptyTutorial" : "home.trayEmpty"))
+                                .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
+                                .foregroundStyle(RoomTheme.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, minHeight: 62)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("homeEmptyTrayWorkshopButton")
+                    } else {
+                        Text(GameStrings.text(Self.homeTutorialMessageKey(for: tutorialStep)))
+                            .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
                             .foregroundStyle(RoomTheme.secondary)
                             .multilineTextAlignment(.center)
                             .lineLimit(3)
@@ -1515,9 +1611,8 @@ struct HomeView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, minHeight: 62)
-                            .contentShape(Rectangle())
+                            .accessibilityIdentifier("homeTrayTutorialHint")
                     }
-                    .buttonStyle(.plain)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 7) {
@@ -1549,14 +1644,16 @@ struct HomeView: View {
                     Text(GameStrings.text("home.workshop"))
                         .font(RoomTheme.badgeFont)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.75)
                 }
                 .foregroundStyle(.white)
-                .frame(width: 68, height: 64)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 68, minHeight: 64)
+                .fixedSize(horizontal: true, vertical: false)
                 .background {
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
                         .fill(RoomTheme.coral)
-                        .shadow(color: RoomTheme.coralShadow.opacity(0.38), radius: 8, y: 3.5)
+                        .shadow(color: RoomTheme.coralShadow.opacity(canEnterWorkshopFromHome ? 0.38 : 0.12), radius: 8, y: 3.5)
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
@@ -1572,6 +1669,8 @@ struct HomeView: View {
                 }
             }
             .buttonStyle(CraftIconBadgeButtonStyle())
+            .disabled(!canEnterWorkshopFromHome)
+            .opacity(canEnterWorkshopFromHome ? 1.0 : 0.48)
             .accessibilityIdentifier("homeWorkshopButton")
         }
         .padding(.horizontal, 10)

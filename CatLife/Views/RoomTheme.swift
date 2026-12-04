@@ -97,24 +97,53 @@ enum RoomTheme {
     }
 
     // MARK: Dynamic Type Rounded Font Scale (11pt HIG Floor)
+    private static func swiftUITextStyle(for baseSize: CGFloat, relativeTo textStyle: UIFont.TextStyle) -> Font.TextStyle {
+        let clamped = max(11.0, baseSize)
+        if textStyle != .body {
+            switch textStyle {
+            case .largeTitle: return .largeTitle
+            case .title1: return .title
+            case .title2: return .title2
+            case .title3: return .title3
+            case .headline: return .headline
+            case .subheadline: return clamped < 14.0 ? .footnote : .subheadline
+            case .callout: return .callout
+            case .footnote: return .footnote
+            case .caption1: return .caption
+            case .caption2: return .caption2
+            default: break
+            }
+        }
+        switch clamped {
+        case ..<11.5: return .caption2
+        case ..<12.5: return .caption
+        case ..<14.0: return .footnote
+        case ..<15.8: return .subheadline
+        case ..<16.8: return .callout
+        case ..<19.0: return .body
+        case ..<21.5: return .title3
+        case ..<25.0: return .title2
+        default: return .title
+        }
+    }
+
     static func font(
         _ baseSize: CGFloat,
         weight: Font.Weight = .bold,
         relativeTo textStyle: UIFont.TextStyle = .body,
         maxScale: CGFloat = 1.32
     ) -> Font {
-        let clampedBase = max(11.0, baseSize)
-        let scaled = UIFontMetrics(forTextStyle: textStyle).scaledValue(for: clampedBase)
-        let bounded = min(clampedBase * maxScale, max(clampedBase, scaled))
-        return .system(size: bounded, weight: weight, design: .rounded)
+        _ = maxScale
+        let style = swiftUITextStyle(for: baseSize, relativeTo: textStyle)
+        return .system(style, design: .rounded, weight: weight)
     }
 
-    static var displayFont: Font { font(26, weight: .black, relativeTo: .title1, maxScale: 1.25) }
-    static var headlineFont: Font { font(18, weight: .heavy, relativeTo: .headline, maxScale: 1.35) }
-    static var titleFont: Font { font(15.5, weight: .heavy, relativeTo: .subheadline, maxScale: 1.35) }
-    static var bodyFont: Font { font(14, weight: .medium, relativeTo: .body, maxScale: 1.45) }
-    static var controlFont: Font { font(12.5, weight: .heavy, relativeTo: .footnote, maxScale: 1.28) }
-    static var badgeFont: Font { font(11, weight: .heavy, relativeTo: .caption2, maxScale: 1.22) }
+    static var displayFont: Font { .system(.title, design: .rounded, weight: .black) }
+    static var headlineFont: Font { .system(.headline, design: .rounded, weight: .heavy) }
+    static var titleFont: Font { .system(.subheadline, design: .rounded, weight: .heavy) }
+    static var bodyFont: Font { .system(.body, design: .rounded, weight: .medium) }
+    static var controlFont: Font { .system(.footnote, design: .rounded, weight: .heavy) }
+    static var badgeFont: Font { .system(.caption2, design: .rounded, weight: .heavy) }
 }
 
 // MARK: - Precision Art-Aligned Scene Geometry (13:6 artwork ratio)

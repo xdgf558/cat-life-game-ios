@@ -4,7 +4,7 @@ final class CatLifeUITests: XCTestCase {
     @MainActor
     func testLaunchAndNavigateBetweenHomeAndWorkshop() {
         let app = XCUIApplication()
-        app.launchArguments = ["-useMockAds"]
+        app.launchArguments = ["-uiTestFreshTutorial"]
         app.launch()
 
         // Cover screen: the game only starts after "open the diary", and footer controls must stay on screen.
@@ -18,40 +18,28 @@ final class CatLifeUITests: XCTestCase {
         attachScreenshot(named: "00-Cover")
         enterFromCover(app, enterButton: enter)
 
-        // Dismiss any queued photo reveal modal if an existing save triggered one
-        let keepPhoto = app.buttons["photoKeepButton"]
-        for _ in 0..<4 where keepPhoto.waitForExistence(timeout: 1.2) {
-            keepPhoto.tap()
-        }
-
         let catButton = app.descendants(matching: .any)["homeCatButton"]
         XCTAssertTrue(catButton.waitForExistence(timeout: 8))
+
+        // P2 #1 regression: on initial tutorial entry (`.meet`), empty tray must NOT pull player into Workshop.
+        let trayHint = app.staticTexts["homeTrayTutorialHint"]
+        XCTAssertTrue(trayHint.exists, "Initial `.meet` tutorial step must show static Home guidance in the empty tray")
+        XCTAssertFalse(app.buttons["homeEmptyTrayWorkshopButton"].exists)
+        let workshopButton = app.buttons["homeWorkshopButton"]
+        XCTAssertTrue(workshopButton.exists)
+        XCTAssertFalse(workshopButton.isEnabled, "Workshop button must stay disabled until the player greets Marmalade")
+        trayHint.tap()
+        XCTAssertTrue(catButton.exists, "Tapping the empty tray during `.meet` must keep the player on Home")
+        XCTAssertFalse(app.buttons["generator_cloth"].exists)
+        attachScreenshot(named: "00b-Fresh-Meet-Home")
+
+        // Pet Xiaoju -> advances tutorial to `.gather` and unlocks Workshop navigation.
         catButton.tap()
         attachScreenshot(named: "01-Home")
-
-        let diaryButton = app.buttons["homeDiaryButton"]
-        if diaryButton.waitForExistence(timeout: 1.5) {
-            diaryButton.tap()
-            sleep(1)
-            attachScreenshot(named: "02-Diary")
-            let diaryDone = app.buttons["diaryDoneButton"]
-            XCTAssertTrue(diaryDone.waitForExistence(timeout: 3), "Diary sheet must expose a stable Done button identifier")
-            diaryDone.tap()
-            XCTAssertFalse(app.textFields["catRenameField"].waitForExistence(timeout: 0.8), "Closing Diary must not open the cat rename sheet")
-            XCTAssertTrue(catButton.waitForExistence(timeout: 5), "Closing Diary must return to Home")
-        }
-
-        let shopButton = app.buttons["homeShopButton"]
-        if shopButton.waitForExistence(timeout: 1.5) {
-            shopButton.tap()
-            sleep(1)
-            attachScreenshot(named: "03-Shop")
-            app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap()
-        }
-
-        let workshopButton = app.buttons["homeWorkshopButton"]
-        XCTAssertTrue(workshopButton.waitForExistence(timeout: 5))
-        workshopButton.tap()
+        XCTAssertTrue(workshopButton.isEnabled)
+        let emptyTrayWorkshopButton = app.buttons["homeEmptyTrayWorkshopButton"]
+        XCTAssertTrue(emptyTrayWorkshopButton.waitForExistence(timeout: 3))
+        emptyTrayWorkshopButton.tap()
 
         let toybox = app.buttons["generator_cloth"]
         XCTAssertTrue(toybox.waitForExistence(timeout: 5))
@@ -64,6 +52,56 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(homeButton.waitForExistence(timeout: 5))
         homeButton.tap()
         XCTAssertTrue(catButton.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSmallScreenStressHudInspectorAndOrderVoiceOver() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestSmallScreenStress"]
+        app.launch()
+
+        let enter = app.buttons["coverEnterButton"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 10))
+        enterFromCover(app, enterButton: enter)
+
+        let keepPhoto = app.buttons["photoKeepButton"]
+        for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 1.0) {
+            keepPhoto.tap()
+        }
+
+        // P2 #2 regression: multi-cat + VeryLongName + 6-digit coins keeps full cat name & gauges intact.
+        let catPill = app.buttons["homeCatStatusPill"]
+        XCTAssertTrue(catPill.waitForExistence(timeout: 8))
+        XCTAssertTrue(catPill.label.contains("VeryLongName"), "Cat status pill must expose full custom cat name: \(catPill.label)")
+        XCTAssertTrue(catPill.label.contains("79"), "Cat status pill must expose satiety value: \(catPill.label)")
+        XCTAssertTrue(catPill.label.contains("50"), "Cat status pill must expose mood value: \(catPill.label)")
+        XCTAssertGreaterThanOrEqual(catPill.frame.width, 165, "Cat status pill must not be crushed horizontally on narrow viewports")
+        attachScreenshot(named: "07-Stress-Home-LongName")
+
+        // Enter Workshop -> P2 #4 (unpinned active order item announces "Needed for order") & P2 #3 (2-row inspector).
+        let workshopButton = app.buttons["homeWorkshopButton"]
+        XCTAssertTrue(workshopButton.waitForExistence(timeout: 5))
+        workshopButton.tap()
+
+        let clothCell = app.buttons["boardCell_0"]
+        let woodCell = app.buttons["boardCell_1"]
+        XCTAssertTrue(clothCell.waitForExistence(timeout: 5))
+        XCTAssertTrue(clothCell.label.contains("Needed for order"), "Board item required by an active order must announce Needed for order: \(clothCell.label)")
+        XCTAssertFalse(woodCell.label.contains("Needed for order"), "Unrelated board item must not announce Needed for order: \(woodCell.label)")
+
+        clothCell.tap()
+        let deliverBtn = app.buttons["workshopQuickDeliverButton"]
+        let bringHomeBtn = app.buttons["workshopBringHomeButton"]
+        let sellBtn = app.buttons["workshopSellButton"]
+        let closeBtn = app.buttons["workshopInspectorCloseButton"]
+        XCTAssertTrue(deliverBtn.waitForExistence(timeout: 3))
+        XCTAssertTrue(bringHomeBtn.exists)
+        XCTAssertTrue(sellBtn.exists)
+        XCTAssertTrue(closeBtn.exists)
+        XCTAssertGreaterThanOrEqual(deliverBtn.frame.width, 75, "Deliver pill must have single-line horizontal width")
+        XCTAssertGreaterThanOrEqual(bringHomeBtn.frame.width, 75, "Bring Home pill must have single-line horizontal width")
+        XCTAssertFalse(closeBtn.frame.intersects(sellBtn.frame), "Close and Sell 44pt targets must not overlap")
+        attachScreenshot(named: "08-Stress-Workshop-Inspector")
     }
 
     @MainActor

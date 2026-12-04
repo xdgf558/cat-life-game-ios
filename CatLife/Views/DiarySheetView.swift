@@ -18,6 +18,7 @@ struct DiarySheetView: View {
 
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedTab: DiaryTab = .core
     @State private var selectedCategory: PhotoCategory?
     @State private var selectedAlbumTier: AlbumTier?
@@ -221,6 +222,7 @@ struct DiarySheetView: View {
         .padding(.vertical, 9)
         .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(RoomTheme.wood.opacity(0.6), lineWidth: 1))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// Four equal-width tabs (title + count) so none is clipped, in any language.
@@ -233,6 +235,7 @@ struct DiarySheetView: View {
         }
         .padding(4)
         .background(RoomTheme.chipBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func tabPill(_ tab: DiaryTab, title: String, badge: String) -> some View {
@@ -309,6 +312,7 @@ struct DiarySheetView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func lockedCard(icon: String, text: String) -> some View {
@@ -328,9 +332,11 @@ struct DiarySheetView: View {
     }
 
     private func photoGrid(items: [(id: String, isRare: Bool, tier: AlbumTier?, hint: String)]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 102), spacing: 11)], spacing: 14) {
+        let minCardWidth: CGFloat = dynamicTypeSize.isAccessibilitySize ? 148 : 102
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minCardWidth), spacing: 11)], spacing: 14) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 polaroidGridCard(id: item.id, isRare: item.isRare, tier: item.tier, lockedHint: item.hint, index: index)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .padding(.top, 2)

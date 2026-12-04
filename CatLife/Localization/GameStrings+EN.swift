@@ -157,6 +157,7 @@ extension GameStrings {
         "unlock.customer": "New Customer: %@",
 
         "tutorial.meet": "Welcome home! Tap Marmalade to say hello",
+        "tutorial.goHome": "Tap Home on the bottom right to check on Marmalade first",
         "tutorial.goWorkshop": "Tap Workshop below to craft a Cloth Ball for Marmalade",
         "tutorial.gather": "Tap Toy Box 4 times to gather Cloth Strips (free in tutorial)",
         "tutorial.merge": "Drag matching strips together to craft a Cloth Ball",

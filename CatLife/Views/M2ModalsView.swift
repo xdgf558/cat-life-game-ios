@@ -562,6 +562,7 @@ struct CompanionReportShareButton: View {
             let poster = CompanionReportPosterView(report: report, compact: false)
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(RoomTheme.gold.opacity(0.65), lineWidth: 2).padding(8))
                 .environment(\.colorScheme, .light)
+                .dynamicTypeSize(.large)
             let renderer = ImageRenderer(content: poster)
             renderer.scale = 2.0
             #if canImport(UIKit)
@@ -737,6 +738,7 @@ struct PolaroidPostcardView: View {
         }
         .frame(width: 348, height: 464)
         .environment(\.colorScheme, .light)
+        .dynamicTypeSize(.large)
     }
 }
 
@@ -1136,6 +1138,7 @@ struct FestivalCardShareButton: View {
         .task(id: "\(festival.rawValue)-\(daysTogether)-\(isDuo)-\(GameLocalization.shared.cacheSignature)") {
             let poster = FestivalCardPosterView(festival: festival, daysTogether: daysTogether, isDuo: isDuo, compact: false)
                 .environment(\.colorScheme, .light)
+                .dynamicTypeSize(.large)
             let renderer = ImageRenderer(content: poster)
             renderer.scale = 2.0
             #if canImport(UIKit)

@@ -100,6 +100,7 @@ struct CoverView: View {
                 .padding(.horizontal, 28)
                 .padding(.bottom, 10)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .sheet(isPresented: $showingPrivacy) {
             NavigationStack {
@@ -272,7 +273,7 @@ struct PrivacySummaryView: View {
                 ForEach(1...4, id: \.self) { i in
                     PaperCard {
                         Text(GameStrings.text("privacy.p\(i)"))
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(RoomTheme.bodyFont)
                             .foregroundStyle(RoomTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -280,7 +281,7 @@ struct PrivacySummaryView: View {
                 Link(destination: Self.policyURL) {
                     HStack {
                         Text(GameStrings.text("privacy.fullPolicy"))
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .font(RoomTheme.titleFont)
                         Spacer()
                         Image(systemName: "arrow.up.right")
                     }

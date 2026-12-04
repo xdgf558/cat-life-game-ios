@@ -63,10 +63,12 @@ struct WorkshopView: View {
                 // Top Washi HUD Bar (Energy, Pending Queue, Coins)
                 topHudBar
                     .frame(width: hudWidth)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .position(x: geo.size.width / 2, y: safeTop + 23)
 
                 // Top Order & Inspector Band anchored directly beneath the HUD so the painted window & tools stay visible
                 midHeaderStrip(width: hudWidth)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .position(
                         x: geo.size.width / 2,
                         y: safeTop + 48 + headerHeight / 2
@@ -78,6 +80,7 @@ struct WorkshopView: View {
 
                 // Unified Bottom Crafted Cedar Dock (Diary + 4 Generators + Home)
                 bottomCraftShelf(width: dockWidth)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .position(
                         x: geo.size.width / 2,
                         y: fullSize.height - max(8, safeBottom) - 39
@@ -175,17 +178,25 @@ struct WorkshopView: View {
 
     // MARK: - Mid Header Strip (Weekend strip + Orders <-> Selected Item Inspector)
 
-    /// Layout of the band above the mat: optional weekend strip + one 64pt row
-    /// (order receipts, or the selected-item inspector, or the tutorial hint).
+    /// Layout of the band above the mat: optional weekend/festival strips + main row
+    /// (64pt for order receipts / tutorial hint, or 96pt for the 2-row selected-item inspector).
     static let headerRowHeight: CGFloat = 64
+    static let inspectorRowHeight: CGFloat = 96
     static let weekendStripHeight: CGFloat = 32
     static let headerGap: CGFloat = 6
 
     private var showsWeekendStrip: Bool { !isTutorial && store.displayedWeekendOrder != nil }
     private var showsFestivalStrip: Bool { !isTutorial && store.displayedFestivalOrder != nil }
+    private var hasSelectedItem: Bool {
+        guard let idx = selectedCell else { return false }
+        return store.state.board.cells[idx] != nil
+    }
+    private var activeMainRowHeight: CGFloat {
+        hasSelectedItem ? Self.inspectorRowHeight : Self.headerRowHeight
+    }
 
     private var headerHeight: CGFloat {
-        Self.headerRowHeight
+        activeMainRowHeight
             + (showsWeekendStrip ? Self.weekendStripHeight + Self.headerGap : 0)
             + (showsFestivalStrip ? Self.weekendStripHeight + Self.headerGap : 0)
     }
@@ -210,9 +221,18 @@ struct WorkshopView: View {
                     pinnedOrdersRow
                 }
             }
-            .frame(height: Self.headerRowHeight)
+            .frame(height: activeMainRowHeight)
         }
         .frame(width: width, height: headerHeight)
+    }
+
+    static func workshopTutorialMessageKey(for step: TutorialStep) -> String {
+        switch step {
+        case .meet, .play, .finish:
+            return "tutorial.goHome"
+        case .gather, .merge, .bringHome, .done:
+            return "tutorial.\(step.rawValue)"
+        }
     }
 
     private var tutorialStrip: some View {
@@ -222,8 +242,8 @@ struct WorkshopView: View {
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(RoomTheme.coral, in: Circle())
-            Text(GameStrings.text("tutorial.\(tutorialStep.rawValue)"))
-                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+            Text(GameStrings.text(Self.workshopTutorialMessageKey(for: tutorialStep)))
+                .font(RoomTheme.font(13.5, weight: .heavy, relativeTo: .footnote))
                 .foregroundStyle(RoomTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .minimumScaleFactor(0.8)
@@ -522,136 +542,165 @@ struct WorkshopView: View {
         return parts.joined(separator: " · ")
     }
 
+    private func inspectorActionPill(
+        title: String,
+        fill: Color,
+        foreground: Color = .white,
+        shadowColor: Color? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
+                .foregroundStyle(foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background {
+                    Capsule()
+                        .fill(fill)
+                        .shadow(color: (shadowColor ?? .clear).opacity(shadowColor == nil ? 0 : 0.32), radius: 4, y: 2)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+    }
+
     private func selectedItemInspector(index: Int, item: MergeItem) -> some View {
-        HStack(spacing: 8) {
-            Image(item.assetName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 40, height: 40)
-                .padding(3)
-                .background(RoomTheme.recessedLinen, in: RoundedRectangle(cornerRadius: 12))
+        VStack(spacing: 2) {
+            HStack(spacing: 8) {
+                Image(item.assetName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 34, height: 34)
+                    .padding(3)
+                    .background(RoomTheme.recessedLinen, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(GameStrings.itemName(item))
-                        .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
-                        .foregroundStyle(RoomTheme.ink)
-                        .lineLimit(1)
-                    Text(GameStrings.format("common.lvFormat", item.level))
-                        .font(RoomTheme.badgeFont)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(item.isUsableAtHome ? RoomTheme.coral : RoomTheme.woodDeep, in: Capsule())
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(GameStrings.itemName(item))
+                            .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
+                            .foregroundStyle(RoomTheme.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(GameStrings.format("common.lvFormat", item.level))
+                            .font(RoomTheme.badgeFont)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(item.isUsableAtHome ? RoomTheme.coral : RoomTheme.woodDeep, in: Capsule())
+                    }
+                    if isTodayWish(item) {
+                        Text(GameStrings.text("wish.itemTag"))
+                            .font(RoomTheme.badgeFont)
+                            .foregroundStyle(RoomTheme.coralDeep)
+                            .lineLimit(1)
+                    } else {
+                        Text(GameStrings.chainName(item.chain))
+                            .font(RoomTheme.badgeFont)
+                            .foregroundStyle(RoomTheme.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                if isTodayWish(item) {
-                    Text(GameStrings.text("wish.itemTag"))
-                        .font(RoomTheme.badgeFont)
-                        .foregroundStyle(RoomTheme.coralDeep)
-                } else {
-                    Text(GameStrings.chainName(item.chain))
-                        .font(RoomTheme.badgeFont)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    selectedCell = nil
+                    sellArmedCell = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 19))
                         .foregroundStyle(RoomTheme.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(GameStrings.text("common.close"))
+                .accessibilityIdentifier("workshopInspectorCloseButton")
             }
+            .padding(.leading, 10)
+            .padding(.trailing, 2)
 
-            Spacer(minLength: 4)
-
-            if store.isCellReserved(index) {
-                if store.isSaving {
-                    Text(GameStrings.text("common.saving"))
-                        .font(RoomTheme.font(11.5, weight: .heavy, relativeTo: .caption1))
-                        .foregroundStyle(RoomTheme.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(RoomTheme.chipBg, in: Capsule())
-                } else {
-                    Button(GameStrings.text("save.retry")) {
-                        noteTouch()
-                        store.retrySaveNow()
-                    }
-                    .font(RoomTheme.font(11.5, weight: .heavy, relativeTo: .caption1))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11)
-                    .frame(minHeight: 38)
-                    .background(RoomTheme.coral, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-            } else {
-                if !isTutorial, let readyOrder = store.deliverableOrder(usingItem: item) {
-                    Button(GameStrings.text("order.deliver")) {
-                        noteTouch()
-                        store.deliverOrder(readyOrder.id)
-                        selectedCell = nil
-                        sellArmedCell = nil
-                    }
-                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 38)
-                    .background(RoomTheme.mint, in: Capsule())
-                    .shadow(color: RoomTheme.mintShadow.opacity(0.32), radius: 4, y: 2)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityIdentifier("workshopQuickDeliverButton")
-                }
-
-                if item.isUsableAtHome {
-                    Button(GameStrings.text("workshop.bringHome")) {
-                        noteTouch()
-                        store.bringHome(cellIndex: index)
-                        selectedCell = nil
-                    }
-                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 38)
-                    .background(RoomTheme.coral, in: Capsule())
-                    .shadow(color: RoomTheme.coralShadow.opacity(0.35), radius: 4, y: 2)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityIdentifier("workshopBringHomeButton")
-                }
-
-                if !isTutorial {
-                    let price = DiaryBoard.sellPrice(of: item)
-                    let armed = sellArmedCell == index
-                    Button(armed ? GameStrings.format("workshop.sellConfirm", price) : GameStrings.text("workshop.sell")) {
-                        noteTouch()
-                        if armed {
-                            store.sellItem(at: index)
-                            selectedCell = nil
-                            sellArmedCell = nil
-                        } else {
-                            sellArmedCell = index
+            HStack(spacing: 6) {
+                if store.isCellReserved(index) {
+                    if store.isSaving {
+                        Text(GameStrings.text("common.saving"))
+                            .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(RoomTheme.chipBg, in: Capsule())
+                            .frame(minHeight: 44)
+                    } else {
+                        inspectorActionPill(
+                            title: GameStrings.text("save.retry"),
+                            fill: RoomTheme.coral,
+                            shadowColor: RoomTheme.coralShadow
+                        ) {
+                            noteTouch()
+                            store.retrySaveNow()
                         }
                     }
-                    .font(RoomTheme.font(11.5, weight: .heavy, relativeTo: .caption1, maxScale: 1.2))
-                    .foregroundStyle(armed ? .white : RoomTheme.ink)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 38)
-                    .background(armed ? RoomTheme.coral : RoomTheme.chipBg, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                } else {
+                    if !isTutorial, let readyOrder = store.deliverableOrder(usingItem: item) {
+                        inspectorActionPill(
+                            title: GameStrings.text("order.deliver"),
+                            fill: RoomTheme.mint,
+                            shadowColor: RoomTheme.mintShadow
+                        ) {
+                            noteTouch()
+                            store.deliverOrder(readyOrder.id)
+                            selectedCell = nil
+                            sellArmedCell = nil
+                        }
+                        .accessibilityIdentifier("workshopQuickDeliverButton")
+                    }
+
+                    if item.isUsableAtHome {
+                        inspectorActionPill(
+                            title: GameStrings.text("workshop.bringHome"),
+                            fill: RoomTheme.coral,
+                            shadowColor: RoomTheme.coralShadow
+                        ) {
+                            noteTouch()
+                            store.bringHome(cellIndex: index)
+                            selectedCell = nil
+                        }
+                        .accessibilityIdentifier("workshopBringHomeButton")
+                    }
+
+                    if !isTutorial {
+                        let price = DiaryBoard.sellPrice(of: item)
+                        let armed = sellArmedCell == index
+                        inspectorActionPill(
+                            title: armed
+                                ? GameStrings.format("workshop.sellConfirm", price)
+                                : GameStrings.text("workshop.sell"),
+                            fill: armed ? RoomTheme.coral : RoomTheme.chipBg,
+                            foreground: armed ? .white : RoomTheme.ink,
+                            shadowColor: armed ? RoomTheme.coralShadow : nil
+                        ) {
+                            noteTouch()
+                            if armed {
+                                store.sellItem(at: index)
+                                selectedCell = nil
+                                sellArmedCell = nil
+                            } else {
+                                sellArmedCell = index
+                            }
+                        }
+                        .accessibilityIdentifier("workshopSellButton")
+                    }
                 }
             }
-
-            Button {
-                selectedCell = nil
-                sellArmedCell = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 19))
-                    .foregroundStyle(RoomTheme.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(GameStrings.text("common.close"))
+            .padding(.horizontal, 10)
         }
-        .padding(.leading, 11)
-        .padding(.trailing, 3)
+        .padding(.vertical, 3)
         .frame(maxHeight: .infinity)
         .background(WarmGlassBackground(cornerRadius: 18))
     }
@@ -705,7 +754,8 @@ struct WorkshopView: View {
         let isHint = hintPair?.0 == index || hintPair?.1 == index
         let isLucky = store.luckyCells.contains(index)
         let isRecentMerge = store.recentMergedCell == index
-        let isTarget = item != nil && store.state.target?.item == item
+        let isPinnedTarget = item != nil && store.state.target?.item == item
+        let isOrderNeeded = item.map { store.isItemNeededForOrders($0, cellIndex: index) } ?? false
         let checkered = (row + col).isMultiple(of: 2)
 
         return ZStack {
@@ -720,8 +770,8 @@ struct WorkshopView: View {
                         .strokeBorder(
                             canMergeOnHover
                                 ? RoomTheme.mint
-                                : (isSelected ? RoomTheme.coral : (isTarget ? RoomTheme.mint : (isHint ? RoomTheme.gold : RoomTheme.matLine.opacity(0.38)))),
-                            lineWidth: (canMergeOnHover || isSelected || isTarget || isHint) ? 2 : 0.8
+                                : (isSelected ? RoomTheme.coral : (isPinnedTarget ? RoomTheme.mint : (isHint ? RoomTheme.gold : RoomTheme.matLine.opacity(0.38)))),
+                            lineWidth: (canMergeOnHover || isSelected || isPinnedTarget || isHint) ? 2 : 0.8
                         )
                 )
 
@@ -791,7 +841,7 @@ struct WorkshopView: View {
                 row: row,
                 col: col,
                 item: item,
-                isTarget: isTarget,
+                isTarget: isOrderNeeded,
                 isSelected: isSelected
             )
         )

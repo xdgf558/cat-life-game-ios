@@ -168,6 +168,7 @@ extension GameStrings {
 
         // Tutorial
         "tutorial.meet": "欢迎回家！点一下小橘摸摸它吧",
+        "tutorial.goHome": "点右下角「回家」，先回屋看看小橘吧",
         "tutorial.goWorkshop": "点右下角「工作台」，去给小橘做个小布球吧",
         "tutorial.gather": "点底部「玩具盒」取 4 条布条（教程不耗体力）",
         "tutorial.merge": "把相同的布条拖到一起，合成 1 个「小布球」",

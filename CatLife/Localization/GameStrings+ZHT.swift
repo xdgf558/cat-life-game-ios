@@ -157,6 +157,7 @@ extension GameStrings {
         "unlock.customer": "新顧客：%@",
 
         "tutorial.meet": "歡迎回家！點一下小橘摸摸牠吧",
+        "tutorial.goHome": "點右下角「回家」，先回屋看看小橘吧",
         "tutorial.goWorkshop": "點右下角「工作台」，去給小橘做個小布球吧",
         "tutorial.gather": "點底部「玩具盒」取 4 條布條（教學不耗體力）",
         "tutorial.merge": "把相同的布條拖到一起，合成 1 個「小布球」",

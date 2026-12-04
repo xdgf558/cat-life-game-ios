@@ -15,6 +15,7 @@ struct SettingsSheetView: View {
 
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var path: [Page] = []
     @State private var audioDraft: AudioSettings = AudioSettings()
     @State private var confirmReset = false
@@ -375,18 +376,34 @@ struct SettingsSheetView: View {
     private func rowLabel(symbol: String, tint: Color, title: String, value: String?, danger: Bool, trailingSymbol: String?) -> some View {
         HStack(spacing: 12) {
             GameIconTile(symbol: symbol, tint: tint, background: tint.opacity(0.15), size: 32)
-            Text(title)
-                .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
-                .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 6)
-            if let value {
-                Text(value)
-                    .font(RoomTheme.font(12.5, weight: .semibold, relativeTo: .footnote))
-                    .foregroundStyle(RoomTheme.secondary)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                        .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let value {
+                        Text(value)
+                            .font(RoomTheme.font(12.5, weight: .semibold, relativeTo: .footnote))
+                            .foregroundStyle(RoomTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 4)
+            } else {
+                Text(title)
+                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline))
+                    .foregroundStyle(danger ? RoomTheme.coralDeep : RoomTheme.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                if let value {
+                    Text(value)
+                        .font(RoomTheme.font(12.5, weight: .semibold, relativeTo: .footnote))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
             }
             if let trailingSymbol {
                 Image(systemName: trailingSymbol)

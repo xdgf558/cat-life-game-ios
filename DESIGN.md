@@ -128,7 +128,7 @@ Every surface supports both daytime and bedside play through dual-appearance sem
 - Tactile cotton-washi and cedar wood surfaces (`WarmGlassBackground`, `PaperCard`, `recessedLinen` grooves) that stay warm and legible in both Light and Dark appearances.
 - Single primary action hue (Roasted Persimmon) paired with Sage Leaf strictly for completed or deliverable states.
 - Hand-painted icon continuity across scene transitions (`ui_diary`, `ui_shop`, `gen_toolbox`, `ui_home`) and live cat portrait medallions in the Home HUD.
-- Strict native iOS ergonomics: `44×44 pt` minimum touch targets, `UIFontMetrics` Dynamic Type scaling with an `11 pt` floor, inset-grouped `List` settings, and full VoiceOver coverage across all 42 merge cells.
+- Strict native iOS ergonomics: `44×44 pt` minimum touch targets, native SwiftUI `Font.TextStyle` Dynamic Type scaling with an `11 pt` floor, inset-grouped `List` settings, and full VoiceOver coverage across all 42 merge cells.
 
 ## Colors
 
@@ -168,7 +168,7 @@ The palette pairs unbleached paper and cedar neutrals with sun-baked botanical p
 **Display Font:** SF Pro Rounded (`.system(..., design: .rounded)`)
 **Body Font:** SF Pro Rounded (`.system(..., design: .rounded)`)
 
-**Character:** Warm, friendly rounded terminals echo hand-lettered diary ink while retaining native San Francisco legibility across Simplified Chinese, Traditional Chinese, and English, scaled dynamically through `UIFontMetrics`.
+**Character:** Warm, friendly rounded terminals echo hand-lettered diary ink while retaining native San Francisco legibility across Simplified Chinese, Traditional Chinese, and English, scaled dynamically through SwiftUI `Font.system(_:design:weight:)` text styles (`DynamicTypeSize`-aware).
 
 ### Hierarchy
 - **Display** (Black 900, 26pt, `.title1` metrics, max `1.25×`): Cover lockup and major milestone headings.
