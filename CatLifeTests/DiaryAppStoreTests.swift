@@ -5263,7 +5263,12 @@ final class DiaryAppStoreTests: XCTestCase {
 
         // 7. P2 regression: low floor furniture (`foodBowl` at bottom=0.86 & `bookshelf` at bottom=0.87)
         // must be framed prominently inside the exported 1000x800 `晒晒我家` room card (thousands of changed pixels).
-        func differingPixelCount(_ a: UIImage, _ b: UIImage, minChannelDelta: Int = 24) throws -> (pixels: Int, maxDelta: Int) {
+        func differingPixelCount(
+            _ a: UIImage,
+            _ b: UIImage,
+            region: CGRect? = nil,
+            minChannelDelta: Int = 24
+        ) throws -> (pixels: Int, maxDelta: Int) {
             let cgA = try XCTUnwrap(a.cgImage)
             let cgB = try XCTUnwrap(b.cgImage)
             XCTAssertEqual(cgA.width, cgB.width)
@@ -5278,15 +5283,24 @@ final class DiaryAppStoreTests: XCTestCase {
             let ctxB = try XCTUnwrap(CGContext(data: &bufB, width: cgB.width, height: cgB.height, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: info))
             ctxA.draw(cgA, in: CGRect(x: 0, y: 0, width: cgA.width, height: cgA.height))
             ctxB.draw(cgB, in: CGRect(x: 0, y: 0, width: cgB.width, height: cgB.height))
+            let rect = region ?? CGRect(x: 0, y: 0, width: cgA.width, height: cgA.height)
+            let minX = max(0, Int(rect.minX.rounded(.down)))
+            let maxX = min(cgA.width, Int(rect.maxX.rounded(.up)))
+            let minY = max(0, Int(rect.minY.rounded(.down)))
+            let maxY = min(cgA.height, Int(rect.maxY.rounded(.up)))
             var count = 0
             var maxD = 0
-            for idx in stride(from: 0, to: bufA.count, by: 4) {
-                let dr = abs(Int(bufA[idx]) - Int(bufB[idx]))
-                let dg = abs(Int(bufA[idx + 1]) - Int(bufB[idx + 1]))
-                let db = abs(Int(bufA[idx + 2]) - Int(bufB[idx + 2]))
-                let d = max(dr, max(dg, db))
-                if d > maxD { maxD = d }
-                if d >= minChannelDelta { count += 1 }
+            for y in minY..<maxY {
+                let rowOffset = y * bpr
+                for x in minX..<maxX {
+                    let idx = rowOffset + x * bpp
+                    let dr = abs(Int(bufA[idx]) - Int(bufB[idx]))
+                    let dg = abs(Int(bufA[idx + 1]) - Int(bufB[idx + 1]))
+                    let db = abs(Int(bufA[idx + 2]) - Int(bufB[idx + 2]))
+                    let d = max(dr, max(dg, db))
+                    if d > maxD { maxD = d }
+                    if d >= minChannelDelta { count += 1 }
+                }
             }
             return (count, maxD)
         }
@@ -5337,6 +5351,121 @@ final class DiaryAppStoreTests: XCTestCase {
             let diff = try differingPixelCount(withImg, withoutImg)
             XCTAssertGreaterThan(diff.maxDelta, 60, "\(furnID.rawValue) must produce high-contrast visible pixels in exported room card")
             XCTAssertGreaterThan(diff.pixels, 5_000, "\(furnID.rawValue) must not be cropped out at default placement (got \(diff.pixels) changed pixels)")
+        }
+
+        // 8. Round-2 P3 regression: edge-margin checks for `windowCushion` + adult Xiaoju (no paw/tail clipping at footer)
+        // and leftmost `tunnel` at `x = 0.06` (no entrance clipping at left border).
+        let cushionDef = try XCTUnwrap(DiaryCatalog.furnitureDef(.windowCushion))
+        let cushionPlaced = PlacedFurniture(id: .windowCushion, room: .livingroom, x: cushionDef.defaultX, bottom: cushionDef.defaultBottom, flip: false)
+        let cushionWithCatImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [cushionPlaced],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .windowCushion
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let cushionWithoutCatImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [cushionPlaced],
+                    xiaojuStage: nil,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .windowCushion
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let cushionCatBodyDiff = try differingPixelCount(cushionWithCatImg, cushionWithoutCatImg)
+        XCTAssertGreaterThan(cushionCatBodyDiff.pixels, 15_000, "Adult Xiaoju must render prominently in windowCushion card")
+        // Art area ends at y=672 (footer starts at y=672):
+        // y=668..<672 is clean floor (0 changed pixels >=24), and y=656..<672 has only faint shadow blur (maxDelta < 45 vs >100 if paws clip).
+        let cushionFooterEdgeDiff = try differingPixelCount(
+            cushionWithCatImg,
+            cushionWithoutCatImg,
+            region: CGRect(x: 0, y: 668, width: 1000, height: 4)
+        )
+        XCTAssertEqual(cushionFooterEdgeDiff.pixels, 0, "Adult Xiaoju paws/tail/shadow must not touch the footer border")
+        let cushionLowerMarginDiff = try differingPixelCount(
+            cushionWithCatImg,
+            cushionWithoutCatImg,
+            region: CGRect(x: 0, y: 656, width: 1000, height: 16)
+        )
+        XCTAssertLessThan(cushionLowerMarginDiff.maxDelta, 45, "No opaque cat paw or tail outline may enter the bottom 16px margin")
+
+        let tunnelDef = try XCTUnwrap(DiaryCatalog.furnitureDef(.tunnel))
+        let tunnelLeftPlaced = PlacedFurniture(id: .tunnel, room: .livingroom, x: 0.06, bottom: tunnelDef.defaultBottom, flip: false)
+        let tunnelWithImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [tunnelLeftPlaced],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .tunnel
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let tunnelWithoutImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .tunnel
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let tunnelBodyDiff = try differingPixelCount(tunnelWithImg, tunnelWithoutImg)
+        XCTAssertGreaterThan(tunnelBodyDiff.pixels, 5_000, "Leftmost tunnel must render prominently inside room card")
+        let tunnelLeftEdgeDiff = try differingPixelCount(
+            tunnelWithImg,
+            tunnelWithoutImg,
+            region: CGRect(x: 0, y: 0, width: 16, height: 672)
+        )
+        XCTAssertEqual(tunnelLeftEdgeDiff.pixels, 0, "Tunnel placed at leftmost x=0.06 must keep clean left margin without clipping entrance")
+
+        for (name, img) in [("cushion-idle-fixed", cushionWithCatImg), ("tunnel-left-fixed", tunnelWithImg)] {
+            let att = XCTAttachment(image: img)
+            att.name = name
+            att.lifetime = .keepAlways
+            add(att)
         }
     }
 

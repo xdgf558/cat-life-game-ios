@@ -3879,7 +3879,7 @@ private actor InMemoryUITestRepository: GameSaveRepository {
 }
 
 extension DiaryAppStore {
-    static func makeUITestMultiRoomStore() -> DiaryAppStore {
+    static func makeUITestMultiRoomStore(language: GameLanguage? = nil) -> DiaryAppStore {
         let now = Date()
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
@@ -3890,6 +3890,7 @@ extension DiaryAppStore {
 
         let nowMs = DayClock.epochMs(now)
         var initial = DiaryGameState.fresh(now: nowMs, calendar: dayCal)
+        initial.settings.language = language
         initial.tutorialActive = false
         initial.primaryCat.level = 8
         initial.primaryCat.satiety = 90

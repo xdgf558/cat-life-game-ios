@@ -1,6 +1,72 @@
 import XCTest
 
 final class CatLifeUITests: XCTestCase {
+    private enum UITestLanguage: String {
+        case simplifiedChinese = "zh-Hans"
+        case traditionalChinese = "zh-Hant"
+        case english = "en"
+
+        static func active(in preferredLanguages: [String] = Locale.preferredLanguages) -> UITestLanguage {
+            for entry in preferredLanguages {
+                let parts = entry
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "_", with: "-")
+                    .lowercased()
+                    .split(separator: "-")
+                guard let base = parts.first else { continue }
+                if base == "en" { return .english }
+                guard base == "zh" else { continue }
+                if parts.contains("hant") { return .traditionalChinese }
+                if parts.contains("hans") { return .simplifiedChinese }
+                if parts.contains(where: { ["tw", "hk", "mo"].contains($0) }) { return .traditionalChinese }
+                return .simplifiedChinese
+            }
+            return .simplifiedChinese
+        }
+
+        var clothBallPhotoTitle: String {
+            switch self {
+            case .simplifiedChinese, .traditionalChinese: "抱住小布球"
+            case .english: "Hugging the Cloth Ball"
+            }
+        }
+
+        var livingRoomName: String {
+            switch self {
+            case .simplifiedChinese: "客厅"
+            case .traditionalChinese: "客廳"
+            case .english: "Living Room"
+            }
+        }
+
+        var primaryCatName: String {
+            switch self {
+            case .simplifiedChinese, .traditionalChinese: "小橘"
+            case .english: "Marmalade"
+            }
+        }
+
+        var xueqiuName: String {
+            switch self {
+            case .simplifiedChinese, .traditionalChinese: "雪球"
+            case .english: "Snowball"
+            }
+        }
+
+        var showMyHomeLabel: String {
+            switch self {
+            case .simplifiedChinese: "晒晒我家"
+            case .traditionalChinese: "曬曬我家"
+            case .english: "Show My Home"
+            }
+        }
+    }
+
+    private static var rawAssetPredicate: NSPredicate {
+        NSPredicate(
+            format: "label BEGINSWITH 'photo_' OR label BEGINSWITH 'cat_' OR label BEGINSWITH 'furn_' OR label BEGINSWITH 'bg_' OR label BEGINSWITH 'skin_'"
+        )
+    }
     @MainActor
     func testLaunchAndNavigateBetweenHomeAndWorkshop() {
         let app = XCUIApplication()
@@ -77,8 +143,22 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(catPill.label.contains("79"), "Cat status pill must expose satiety value: \(catPill.label)")
         XCTAssertTrue(catPill.label.contains("50"), "Cat status pill must expose mood value: \(catPill.label)")
         XCTAssertGreaterThanOrEqual(catPill.frame.width, 165, "Cat status pill must not be crushed horizontally on narrow viewports")
-        XCTAssertTrue(app.buttons["homeShareRoomButton"].exists, "Post-tutorial Home HUD must expose Share Room camera button without crushing cat name")
+        let stressShareBtn = app.buttons["homeShareRoomButton"]
+        XCTAssertTrue(stressShareBtn.exists, "Post-tutorial Home HUD must expose Share Room camera button without crushing cat name")
         attachScreenshot(named: "07-Stress-Home-LongName")
+
+        // English Room Card VoiceOver & raw-asset subtree check (always exercises English regardless of Simulator host locale).
+        stressShareBtn.tap()
+        let stressRoomPreview = app.descendants(matching: .any)["roomCardPreviewPoster"]
+        XCTAssertTrue(stressRoomPreview.waitForExistence(timeout: 3))
+        XCTAssertTrue(stressRoomPreview.label.contains("Living Room"), "English room card must announce Living Room: \(stressRoomPreview.label)")
+        XCTAssertTrue(stressRoomPreview.label.contains("VeryLongName"), "English room card must announce custom cat name: \(stressRoomPreview.label)")
+        XCTAssertTrue(stressRoomPreview.label.contains("Snowball"), "English room card must announce Snowball: \(stressRoomPreview.label)")
+        XCTAssertTrue(stressRoomPreview.label.contains("Bond Lv.8"), "English room card must announce Bond Lv.8: \(stressRoomPreview.label)")
+        let stressPosterLeak = stressRoomPreview.descendants(matching: .any).matching(Self.rawAssetPredicate).firstMatch
+        XCTAssertFalse(stressPosterLeak.exists, "Room card preview subtree must never expose raw asset filenames: \(stressPosterLeak.debugDescription)")
+        app.buttons["roomCardDoneButton"].tap()
+        XCTAssertTrue(catPill.waitForExistence(timeout: 3))
 
         // Enter Workshop -> P2 #4 (unpinned active order item announces "Needed for order") & P2 #3 (2-row inspector).
         let workshopButton = app.buttons["homeWorkshopButton"]
@@ -136,8 +216,9 @@ final class CatLifeUITests: XCTestCase {
 
     @MainActor
     func testRoomSwitchShowsCatsAcrossUnlockedRooms() {
+        let lang = UITestLanguage.active()
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestMultiRoom"]
+        app.launchArguments = ["-uiTestMultiRoom", "-uiTestLanguage", lang.rawValue]
         app.launch()
 
         let enter = app.buttons["coverEnterButton"]
@@ -160,20 +241,16 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["photoRevealSubtitle"].exists)
         keepPhoto.tap()
 
-        let rawAssetPredicate = NSPredicate(
-            format: "label BEGINSWITH 'photo_' OR label BEGINSWITH 'cat_' OR label BEGINSWITH 'furn_' OR label BEGINSWITH 'bg_' OR label BEGINSWITH 'skin_'"
-        )
-
         let milestonePoster = app.descendants(matching: .any)["milestoneCollagePoster"]
         XCTAssertTrue(milestonePoster.waitForExistence(timeout: 3), "Reaching 18/36 core photos must present the 2x2 collage MilestoneOverlayView")
         XCTAssertTrue(app.buttons["milestoneShareButton"].exists)
         let milestoneKeep = app.buttons["milestoneKeepButton"]
         XCTAssertTrue(milestoneKeep.exists)
         XCTAssertTrue(
-            milestonePoster.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "抱住小布球")).firstMatch.exists,
-            "Milestone collage tiles must announce localized photo titles instead of asset filenames"
+            milestonePoster.descendants(matching: .any).matching(NSPredicate(format: "label == %@", lang.clothBallPhotoTitle)).firstMatch.exists,
+            "Milestone collage tiles must announce localized photo titles (\(lang.clothBallPhotoTitle)) instead of asset filenames"
         )
-        let collageAssetLeak = milestonePoster.descendants(matching: .any).matching(rawAssetPredicate).firstMatch
+        let collageAssetLeak = milestonePoster.descendants(matching: .any).matching(Self.rawAssetPredicate).firstMatch
         XCTAssertFalse(collageAssetLeak.exists, "Milestone collage must never expose raw asset filenames to VoiceOver: \(collageAssetLeak.debugDescription)")
         attachScreenshot(named: "01b-Milestone-Collage-AutoPop")
         milestoneKeep.tap()
@@ -184,12 +261,12 @@ final class CatLifeUITests: XCTestCase {
         shareRoomBtn.tap()
         let roomPreview = app.descendants(matching: .any)["roomCardPreviewPoster"]
         XCTAssertTrue(roomPreview.waitForExistence(timeout: 3))
-        XCTAssertTrue(roomPreview.label.contains("客厅"), "Room card preview must announce room name: \(roomPreview.label)")
-        XCTAssertTrue(roomPreview.label.contains("小橘"), "Room card preview must announce primary cat: \(roomPreview.label)")
-        XCTAssertTrue(roomPreview.label.contains("雪球"), "Room card preview must announce Xueqiu when present: \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains(lang.livingRoomName), "Room card preview must announce room name (\(lang.livingRoomName)): \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains(lang.primaryCatName), "Room card preview must announce primary cat (\(lang.primaryCatName)): \(roomPreview.label)")
+        XCTAssertTrue(roomPreview.label.contains(lang.xueqiuName), "Room card preview must announce Xueqiu (\(lang.xueqiuName)) when present: \(roomPreview.label)")
         XCTAssertTrue(roomPreview.label.contains("18/36"), "Room card preview must announce diary progress: \(roomPreview.label)")
-        let sheetAssetLeak = app.sheets.firstMatch.descendants(matching: .any).matching(rawAssetPredicate).firstMatch
-        XCTAssertFalse(sheetAssetLeak.exists, "Room card sheet must never expose raw asset filenames to VoiceOver: \(sheetAssetLeak.debugDescription)")
+        let posterAssetLeak = roomPreview.descendants(matching: .any).matching(Self.rawAssetPredicate).firstMatch
+        XCTAssertFalse(posterAssetLeak.exists, "Room card preview subtree must never expose raw asset filenames to VoiceOver: \(posterAssetLeak.debugDescription)")
         XCTAssertTrue(app.buttons["roomCardPrimaryShareButton"].exists)
         attachScreenshot(named: "01c-Home-RoomCard-Sheet")
         app.buttons["roomCardDoneButton"].tap()
@@ -267,7 +344,10 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(keepPhoto.waitForExistence(timeout: 4), "Buying first furniture auto-closes Shop and reveals its photo modal on Home")
         let furnShareBtn = app.buttons["photoShareButton"]
         XCTAssertTrue(furnShareBtn.exists)
-        XCTAssertTrue(furnShareBtn.label.contains("晒晒我家") || furnShareBtn.label.contains("Show My Home"))
+        XCTAssertTrue(
+            furnShareBtn.label.contains(lang.showMyHomeLabel),
+            "Furniture photo share CTA must match active language (\(lang.showMyHomeLabel)), got: \(furnShareBtn.label)"
+        )
         attachScreenshot(named: "05b-Furniture-ShowMyHome")
         keepPhoto.tap()
         for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 1.0) {

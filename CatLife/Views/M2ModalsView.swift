@@ -387,6 +387,7 @@ struct MilestoneOverlayView: View {
     var calendar: Calendar = .current
     let onKeep: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingReport: Bool
 
     init(
@@ -469,7 +470,10 @@ struct MilestoneOverlayView: View {
                             )
                             .accessibilityIdentifier("milestoneCollagePoster")
 
-                            HStack(spacing: 12) {
+                            let ctaLayout = dynamicTypeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(spacing: 10))
+                                : AnyLayout(HStackLayout(spacing: 12))
+                            ctaLayout {
                                 MilestoneCollageShareButton(
                                     milestone: milestone,
                                     photoIDs: collagePhotoIDs,
@@ -975,7 +979,7 @@ struct PolaroidPostcardView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 ZStack(alignment: .topTrailing) {
-                    Image(photoID)
+                    Image(decorative: photoID)
                         .resizable()
                         .scaledToFill()
                         .frame(width: 300, height: 225)

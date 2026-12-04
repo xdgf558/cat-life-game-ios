@@ -128,32 +128,52 @@ struct RoomStageSnapshotView: View {
             return SceneCanvasLayout.sceneFrame(in: size, maxCropTop: 0.16)
         }
         // 5:4 landscape room-card framing (`shareCards.ts:drawHomeCard`):
-        // focus on the warm floor, furniture, and resident cats, panning or zooming to keep any `featuredFurniture` fully visible.
+        // focus on the warm floor, furniture, and resident cats, panning or zooming to keep cats and `featuredFurniture` fully inside the frame.
         let baseH = W * SceneCanvasLayout.backgroundRatio
-        let feetYTarget = H * (250.0 / 336.0)
+        let feetYTarget = H * (218.0 / 336.0)
         let defaultBaseY = min(0, max(H - baseH, feetYTarget - baseH * CGFloat(data.room.defaultXiaojuSpot.y)))
         var winTop = -defaultBaseY
         var winBottom = winTop + H
 
+        let pad = 11.5 * (W / 500.0)
+        var reqTop: CGFloat?
+        var reqBottom: CGFloat?
+        func includeVerticalBounds(top: CGFloat, bottom: CGFloat) {
+            let clampedTop = max(0, top)
+            let clampedBottom = min(baseH, bottom)
+            reqTop = reqTop.map { min($0, clampedTop) } ?? clampedTop
+            reqBottom = reqBottom.map { max($0, clampedBottom) } ?? clampedBottom
+        }
+
+        if let stage = data.xiaojuStage {
+            let catSize = W * 0.41 * stage.displayScale
+            let catCenterY = baseH * CGFloat(data.room.defaultXiaojuSpot.y)
+            includeVerticalBounds(
+                top: catCenterY - catSize * 0.45 - pad,
+                bottom: catCenterY + catSize * 0.45 + pad
+            )
+        }
+        if data.showsXueqiu {
+            let xqSize = W * 0.37
+            let xqCenterY = baseH * CGFloat(RoomID.defaultXueqiuSpot.y)
+            includeVerticalBounds(
+                top: xqCenterY - xqSize * 0.45 - pad,
+                bottom: xqCenterY + xqSize * 0.45 + pad
+            )
+        }
         if let featured = data.featuredFurniture,
            let def = DiaryCatalog.furnitureDef(featured) {
             let placed = data.placedFurniture.first(where: { $0.id == featured })
             let fBottom = placed?.bottom ?? def.defaultBottom
             let furnSide = RoomStageSkinMath.furnitureSize(featured, frameWidth: W)
-            let pad = 12.0 * (W / 500.0)
             let centerY = baseH * CGFloat(fBottom) - furnSide * 0.42
-            let furnTop = max(0, centerY - furnSide * 0.42 - pad)
-            let furnBottom = min(baseH, centerY + furnSide * 0.42 + pad)
+            includeVerticalBounds(
+                top: centerY - furnSide * 0.44 - pad,
+                bottom: centerY + furnSide * 0.44 + pad
+            )
+        }
 
-            var reqTop = furnTop
-            var reqBottom = furnBottom
-            if let stage = data.xiaojuStage {
-                let catSize = W * 0.41 * stage.displayScale
-                let catCenterY = baseH * CGFloat(data.room.defaultXiaojuSpot.y)
-                reqTop = min(reqTop, max(0, catCenterY - catSize * 0.48))
-                reqBottom = max(reqBottom, min(baseH, catCenterY + catSize * 0.44))
-            }
-
+        if let reqTop, let reqBottom {
             let reqSpan = reqBottom - reqTop
             if reqSpan > H {
                 let scale = H / reqSpan
@@ -162,16 +182,15 @@ struct RoomStageSnapshotView: View {
                 let finalY = -reqTop * scale
                 return CGRect(x: (W - finalW) / 2, y: finalY, width: finalW, height: finalH)
             }
-
-            if furnBottom > winBottom {
-                winBottom = furnBottom
+            if reqBottom > winBottom {
+                winBottom = reqBottom
                 winTop = max(0, winBottom - H)
-            } else if furnTop < winTop {
-                winTop = furnTop
+            }
+            if reqTop < winTop {
+                winTop = reqTop
                 winBottom = min(baseH, winTop + H)
             }
             winTop = max(0, min(baseH - H, winTop))
-            return CGRect(x: 0, y: -winTop, width: W, height: baseH)
         }
 
         return CGRect(x: 0, y: -winTop, width: W, height: baseH)
@@ -183,7 +202,7 @@ struct RoomStageSnapshotView: View {
             ZStack {
                 RoomTheme.edgeBackdrop(for: data.light)
 
-                Image(data.light.backgroundAssetName(base: data.room.backgroundBaseKey))
+                Image(decorative: data.light.backgroundAssetName(base: data.room.backgroundBaseKey))
                     .resizable()
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
@@ -197,7 +216,7 @@ struct RoomStageSnapshotView: View {
                 if let decoAsset = data.activeSkin.decoAssetName {
                     let spot = RoomStageSkinMath.decoSpot(for: data.room)
                     let dw = frame.width * CGFloat(spot.w)
-                    Image(decoAsset)
+                    Image(decorative: decoAsset)
                         .resizable()
                         .scaledToFit()
                         .frame(width: dw, height: dw)
@@ -221,9 +240,11 @@ struct RoomStageSnapshotView: View {
                     case .furniture(let placed):
                         let size = RoomStageSkinMath.furnitureSize(placed.id, frameWidth: frame.width)
                         let rawPx = frame.minX + frame.width * CGFloat(placed.x)
-                        let px = placed.id == data.featuredFurniture
-                            ? min(frame.maxX - size * 0.28, max(frame.minX + size * 0.28, rawPx))
-                            : rawPx
+                        let minXBound = max(0, frame.minX) + size * 0.45
+                        let maxXBound = min(geo.size.width, frame.maxX) - size * 0.45
+                        let px = minXBound <= maxXBound
+                            ? min(maxXBound, max(minXBound, rawPx))
+                            : (minXBound + maxXBound) / 2
                         let py = frame.minY + frame.height * CGFloat(placed.bottom) - size * 0.42
                         ZStack {
                             if (DiaryCatalog.furnitureDef(placed.id)?.layer ?? .floor) == .floor {
@@ -233,7 +254,7 @@ struct RoomStageSnapshotView: View {
                                     .blur(radius: 4)
                                     .offset(y: size * 0.26)
                             }
-                            Image(placed.id.assetName)
+                            Image(decorative: placed.id.assetName)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: size, height: size)
@@ -251,7 +272,7 @@ struct RoomStageSnapshotView: View {
                                 .frame(width: catSize * 0.68, height: catSize * 0.16)
                                 .blur(radius: 5)
                                 .offset(y: catSize * 0.38)
-                            Image(pose.assetName(stage: stage, cat: .primary))
+                            Image(decorative: pose.assetName(stage: stage, cat: .primary))
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: catSize, height: catSize)
@@ -261,7 +282,11 @@ struct RoomStageSnapshotView: View {
                     case .xueqiu(let pose, let x, let y):
                         let catSize = frame.width * 0.37
                         let rawX = frame.minX + frame.width * CGFloat(x)
-                        let clampedX = min(geo.size.width - catSize * 0.42, max(catSize * 0.42, rawX))
+                        let minCatX = max(0, frame.minX) + catSize * 0.44
+                        let maxCatX = min(geo.size.width, frame.maxX) - catSize * 0.44
+                        let clampedX = minCatX <= maxCatX
+                            ? min(maxCatX, max(minCatX, rawX))
+                            : (minCatX + maxCatX) / 2
                         let rawY = frame.minY + frame.height * CGFloat(y)
                         let clampedY = min(geo.size.height - catSize * 0.46, max(catSize * 0.46, rawY))
                         ZStack {
@@ -270,7 +295,7 @@ struct RoomStageSnapshotView: View {
                                 .frame(width: catSize * 0.65, height: catSize * 0.15)
                                 .blur(radius: 5)
                                 .offset(y: catSize * 0.38)
-                            Image(pose.assetName(cat: .xueqiu))
+                            Image(decorative: pose.assetName(cat: .xueqiu))
                                 .resizable()
                                 .scaledToFit()
                                 .frame(width: catSize, height: catSize)
@@ -382,6 +407,7 @@ struct HomeRoomCardPosterView: View {
                         .fill(Self.cedarRule.opacity(0.85))
                         .frame(height: 1)
                 }
+                .accessibilityHidden(true)
             }
         }
         .aspectRatio(5.0 / 4.0, contentMode: .fit)
@@ -394,17 +420,19 @@ struct HomeRoomCardPosterView: View {
         }
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
     }
 
     var body: some View {
-        if compact {
-            cardBody
-        } else {
-            cardBody
-                .frame(width: Self.exportWidth, height: Self.exportHeight)
+        Group {
+            if compact {
+                cardBody
+            } else {
+                cardBody
+                    .frame(width: Self.exportWidth, height: Self.exportHeight)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilitySummary)
     }
 
     @MainActor

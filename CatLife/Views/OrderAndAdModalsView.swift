@@ -441,6 +441,8 @@ struct PhotoRevealOverlayView: View {
     var homeShareTitle: String = GameStrings.defaultHomeShareTitle()
     let onKeep: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let isRare = DiaryShareContent.isRarePhoto(id: photoID)
         let albumTier = DiaryCatalog.albumPhotoDef(photoID)?.tier
@@ -459,7 +461,7 @@ struct PhotoRevealOverlayView: View {
 
                 ZStack(alignment: .top) {
                     VStack(spacing: 10) {
-                        Image(photoID)
+                        Image(decorative: photoID)
                             .resizable()
                             .scaledToFit()
                             .frame(maxHeight: 220)
@@ -536,7 +538,10 @@ struct PhotoRevealOverlayView: View {
                         .offset(y: -6)
                 }
 
-                HStack(spacing: 12) {
+                let ctaLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                ctaLayout {
                     if let roomSnap = furnitureRoomSnapshot, DiaryShareContent.firstFurnitureID(forPhotoID: photoID) != nil {
                         RoomCardShareButton(
                             snapshot: roomSnap,
