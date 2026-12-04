@@ -219,6 +219,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case basket
     case festival
     case renameCat(CatID)
+    case roomCard
 
     var id: String {
         switch self {
@@ -229,6 +230,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .basket: "basket"
         case .festival: "festival"
         case .renameCat(let catID): "rename-\(catID.rawValue)"
+        case .roomCard: "roomCard"
         }
     }
 }
@@ -338,6 +340,7 @@ final class DiaryAppStore {
                 milestoneModal = nil
                 pendingSeenDayMilestones = nil
             } else if activeSheet == nil {
+                presentNextQueuedMilestoneIfPossible()
                 checkDayMilestoneIfNeeded()
             }
         }
@@ -349,6 +352,7 @@ final class DiaryAppStore {
     private(set) var photoQueue: [String] = []
     private(set) var levelUpQueue: [LevelUpModalItem] = []
     private(set) var storyQueue: [StoryUnlock] = []
+    private var pendingMilestoneQueue: [MilestoneID] = []
     private(set) var arrivalModal: OutingArrival?
     private(set) var showingAdoptionModal = false
     private(set) var milestoneModal: MilestoneID?
@@ -517,7 +521,7 @@ final class DiaryAppStore {
     @ObservationIgnored private var homeTrack: GameMusicTrack
     @ObservationIgnored private var workshopTrack: GameMusicTrack
     #if DEBUG
-    @ObservationIgnored private var forcedXueqiuHangout: XueqiuHangout?
+    @ObservationIgnored var forcedXueqiuHangout: XueqiuHangout?
     #endif
 
     var currentPhotoModalID: String? { photoQueue.first }
@@ -636,9 +640,13 @@ final class DiaryAppStore {
     }
 
     var isXiaojuInActiveRoom: Bool {
+        isXiaojuInRoom(activeRoom)
+    }
+
+    func isXiaojuInRoom(_ room: RoomID) -> Bool {
         guard !isXiaojuOut else { return false }
         if state.tutorialActive { return true }
-        return (xiaojuStayRoom ?? activeRoom) == activeRoom
+        return (xiaojuStayRoom ?? room) == room
     }
 
     var xiaojuAwayNotice: String? {
@@ -691,6 +699,39 @@ final class DiaryAppStore {
 
     var isXueqiuInActiveRoom: Bool {
         xueqiuRoom == activeRoom
+    }
+
+    func isXueqiuInRoom(_ room: RoomID) -> Bool {
+        xueqiuRoom == room
+    }
+
+    func roomStageSnapshot(for room: RoomID, featuredFurniture: FurnitureID? = nil) -> RoomStageSnapshotData {
+        let light = sceneLight
+        let xjStage: CatGrowthStage? = isXiaojuInRoom(room)
+            ? CatGrowthStage.stage(forLevel: state.primaryCat.level)
+            : nil
+        let xjPose: CatHomePose = DiaryHome.isHungry(state.primaryCat, balance: engine.balance)
+            ? .hungry
+            : (light == .night ? .sleep : .idle)
+        let xqHere = isXueqiuInRoom(room)
+        let xqPose: CatHomePose = (state.cats[.xueqiu].map { DiaryHome.isHungry($0, balance: engine.balance) } == true)
+            ? .hungry
+            : (light == .night ? .sleep : .idle)
+        return RoomStageSnapshotData(
+            room: room,
+            light: light,
+            activeSkin: state.home.activeSkin,
+            placedFurniture: RoomStageSkinMath.sortedRoomFurniture(state.home.layout, in: room),
+            xiaojuStage: xjStage,
+            xiaojuPose: xjPose,
+            showsXueqiu: xqHere,
+            xueqiuPose: xqPose,
+            featuredFurniture: featuredFurniture
+        )
+    }
+
+    var collagePhotoIDs: [String] {
+        DiaryShareContent.collagePhotoIDs(in: state)
     }
 
     func setReduceMotion(_ enabled: Bool) {
@@ -900,6 +941,7 @@ final class DiaryAppStore {
         }
     }
 
+    var currentDate: Date { clock() }
     var nowMs: Int64 { DayClock.epochMs(clock()) }
     var sceneLight: SceneLight { engine.sceneLight(now: nowMs) }
     var energyStatus: (current: Int, msToNext: Int64) { DiaryEnergy.view(state, now: nowMs, balance: engine.balance) }
@@ -1062,6 +1104,7 @@ final class DiaryAppStore {
     func completeOverlayReveal() {
         guard isLoaded, hasEntered, !overlaysReady, isForeground else { return }
         overlaysReady = true
+        presentNextQueuedMilestoneIfPossible()
         if activeScreen == .home {
             checkDayMilestoneIfNeeded()
         }
@@ -1134,6 +1177,7 @@ final class DiaryAppStore {
                     }
                     if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
                 }
+                presentNextQueuedMilestoneIfPossible()
                 checkDayMilestoneIfNeeded()
             }
             if adsEnabled {
@@ -1170,6 +1214,7 @@ final class DiaryAppStore {
                 arriveXiaoju(mode: returnedFromOuting ? .room : .enter)
             }
             if isXueqiuInActiveRoom && canXueqiuWander { arriveXueqiu(mode: .enter) }
+            presentNextQueuedMilestoneIfPossible()
             checkDayMilestoneIfNeeded()
         }
         reconcileAudio()
@@ -1516,6 +1561,7 @@ final class DiaryAppStore {
 
     func dismissArrivalModal() {
         arrivalModal = nil
+        presentNextQueuedMilestoneIfPossible()
         checkDayMilestoneIfNeeded()
     }
 
@@ -1585,6 +1631,7 @@ final class DiaryAppStore {
 
     func dismissAdoptionModal() {
         showingAdoptionModal = false
+        presentNextQueuedMilestoneIfPossible()
         checkDayMilestoneIfNeeded()
     }
 
@@ -1605,6 +1652,7 @@ final class DiaryAppStore {
         isDecorating = false
         syncCatRooms(allowWalk: false)
         audio.play(.tap, userInitiated: true)
+        presentNextQueuedMilestoneIfPossible()
         checkDayMilestoneIfNeeded()
     }
 
@@ -1766,6 +1814,8 @@ final class DiaryAppStore {
         if photoQueue.isEmpty, let cardFestival = pendingFestivalCard {
             pendingFestivalCard = nil
             festivalCardModal = cardFestival
+        } else {
+            presentNextQueuedMilestoneIfPossible()
         }
     }
 
@@ -1836,23 +1886,27 @@ final class DiaryAppStore {
 
     func dismissFestivalCardModal() {
         festivalCardModal = nil
+        presentNextQueuedMilestoneIfPossible()
         checkDayMilestoneIfNeeded()
     }
 
     func dismissCurrentLevelUpModal() {
         guard !levelUpQueue.isEmpty else { return }
         levelUpQueue.removeFirst()
+        presentNextQueuedMilestoneIfPossible()
     }
 
     func dismissCurrentStoryModal() {
         guard !storyQueue.isEmpty else { return }
         storyQueue.removeFirst()
+        presentNextQueuedMilestoneIfPossible()
         checkDayMilestoneIfNeeded()
     }
 
     func showMilestone(_ id: MilestoneID) {
         if hasEntered { overlaysReady = true }
         pendingSeenDayMilestones = nil
+        pendingMilestoneQueue.removeAll { $0 == id }
         milestoneModal = id
     }
 
@@ -1881,6 +1935,8 @@ final class DiaryAppStore {
             }
         }
         milestoneModal = nil
+        presentNextQueuedMilestoneIfPossible()
+        checkDayMilestoneIfNeeded()
     }
 
     func toggleOfflineNote() {
@@ -2050,6 +2106,7 @@ final class DiaryAppStore {
                 self.deferredAdRewardOffer = nil
                 return
             }
+            self.presentNextQueuedMilestoneIfPossible()
             self.checkDayMilestoneIfNeeded()
             if result == .ended {
                 self.enqueueRewardCompletion(claimID: claimID, offer: offer, generation: generation)
@@ -2229,6 +2286,7 @@ final class DiaryAppStore {
         photoQueue.removeAll()
         levelUpQueue.removeAll()
         storyQueue.removeAll()
+        pendingMilestoneQueue.removeAll()
         arrivalModal = nil
         showingAdoptionModal = false
         pendingSeenDayMilestones = nil
@@ -2311,6 +2369,30 @@ final class DiaryAppStore {
         milestoneModal = show
     }
 
+    private func presentNextQueuedMilestoneIfPossible() {
+        guard isLoaded,
+              hasEntered,
+              overlaysReady,
+              isForeground,
+              activeScreen == .home,
+              !state.tutorialActive,
+              !isDecorating,
+              activeSheet == nil,
+              photoQueue.isEmpty,
+              levelUpQueue.isEmpty,
+              storyQueue.isEmpty,
+              arrivalModal == nil,
+              !showingAdoptionModal,
+              festivalCardModal == nil,
+              pendingFestivalCard == nil,
+              !isAdPlaybackActive,
+              milestoneModal == nil,
+              !pendingMilestoneQueue.isEmpty else {
+            return
+        }
+        milestoneModal = pendingMilestoneQueue.removeFirst()
+    }
+
     private func syncStateAndApply(
         events: [DiaryGameEvent],
         save: Bool,
@@ -2319,6 +2401,7 @@ final class DiaryAppStore {
         let previousDayKey = state.dayKey
         let previousWish = state.home.wish
         let hadOuting = (state.home.outing != nil)
+        let previouslyReached = Set(DiaryMilestones.reached(state, now: nowMs, calendar: calendar, balance: engine.balance))
         let nextState = engine.state
         let dayRolled = nextState.dayKey != previousDayKey
             || events.contains(where: { if case .dayStarted = $0 { return true } else { return false } })
@@ -2406,6 +2489,21 @@ final class DiaryAppStore {
             default:
                 break
             }
+        }
+        if !state.tutorialActive,
+           events.contains(where: {
+               switch $0 {
+               case .photoTaken: true
+               case .levelUp(let cat, _, _): cat == .primary
+               default: false
+               }
+           }) {
+            let newlyReached = DiaryMilestones.reached(state, now: nowMs, calendar: calendar, balance: engine.balance)
+                .filter { $0.usesPhotoCollageCard && !previouslyReached.contains($0) }
+            for id in newlyReached where milestoneModal != id && !pendingMilestoneQueue.contains(id) {
+                pendingMilestoneQueue.append(id)
+            }
+            presentNextQueuedMilestoneIfPossible()
         }
         // Any Home command (e.g. petting Xueqiu, ticking presence, or recalling) may settle a finished outing.
         if allowOutingReturnWalk,
@@ -3781,7 +3879,7 @@ private actor InMemoryUITestRepository: GameSaveRepository {
 }
 
 extension DiaryAppStore {
-    static func makeUITestMultiRoomStore() -> DiaryAppStore {
+    static func makeUITestMultiRoomStore(language: GameLanguage? = nil) -> DiaryAppStore {
         let now = Date()
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
@@ -3792,6 +3890,7 @@ extension DiaryAppStore {
 
         let nowMs = DayClock.epochMs(now)
         var initial = DiaryGameState.fresh(now: nowMs, calendar: dayCal)
+        initial.settings.language = language
         initial.tutorialActive = false
         initial.primaryCat.level = 8
         initial.primaryCat.satiety = 90
@@ -3801,8 +3900,20 @@ extension DiaryAppStore {
         xq.satiety = 90
         xq.mood = 90
         initial.cats[.xueqiu] = xq
-        initial.addPhoto("photo_daily_01", now: nowMs)
+        // Seed 17 core photos (including all `.daily` photos so `visitHome` never randomly rolls the 18th on launch,
+        // while excluding `photo_toy_01` and `photo_furn_window_cushion`) so playing with `cloth_3`
+        // deterministically captures the 18th core photo and triggers the `.diaryHalf` 2x2 collage milestone!
+        var coreSeeds = DiaryCatalog.photos.filter { $0.category == .daily }.map(\.id) + ["photo_furn_sofa_cover"]
+        for id in DiaryCatalog.photos.map(\.id) where !coreSeeds.contains(id) && id != "photo_toy_01" && id != "photo_furn_window_cushion" {
+            if coreSeeds.count == DiaryMilestones.diaryHalfThreshold - 1 { break }
+            coreSeeds.append(id)
+        }
+        for id in coreSeeds {
+            initial.addPhoto(id, now: nowMs)
+        }
         initial.addPhoto("photo_xq_01", now: nowMs)
+        initial.home.furnitureOwned = [.sofaCover]
+        initial.home.layout = [PlacedFurniture(id: .sofaCover, room: .livingroom, x: 0.72, bottom: 0.62, flip: false)]
         initial.coins = 500
         initial.home.food = [MergeItem(chain: .food, level: 3)]
         initial.home.toys = [OwnedToy(item: MergeItem(chain: .cloth, level: 3), usesLeft: 3)]

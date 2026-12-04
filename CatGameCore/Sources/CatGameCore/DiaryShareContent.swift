@@ -11,6 +11,37 @@ public enum DiaryShareContent {
         DiaryCatalog.photoDef(id)?.isRare == true
     }
 
+    /// If `photoID` is a first-furniture photo (`photo_furn_*`), returns the corresponding `FurnitureID`.
+    public static func firstFurnitureID(forPhotoID id: String) -> FurnitureID? {
+        guard let def = DiaryCatalog.photoDef(id),
+              case .firstFurniture(let furnitureID) = def.trigger else {
+            return nil
+        }
+        return furnitureID
+    }
+
+    /// Resolves the room to showcase when sharing a furniture photo: its currently placed room, or its catalog default room if stored.
+    public static func roomForFurnitureShare(_ furnitureID: FurnitureID, in state: DiaryGameState) -> RoomID {
+        if let placed = state.home.layout.first(where: { $0.id == furnitureID }) {
+            return placed.room
+        }
+        return DiaryCatalog.furnitureDef(furnitureID)?.room ?? .livingroom
+    }
+
+    /// Returns up to `limit` most recently collected core diary photo IDs (excluding extra, Treasure Album, and festival photos).
+    public static func collagePhotoIDs(in state: DiaryGameState, limit: Int = 4) -> [String] {
+        guard limit > 0 else { return [] }
+        let coreIDs = Set(DiaryCatalog.photos.map(\.id))
+        var seen: Set<String> = []
+        var orderedCore: [String] = []
+        for id in state.diary.photos where coreIDs.contains(id) {
+            if seen.insert(id).inserted {
+                orderedCore.append(id)
+            }
+        }
+        return Array(orderedCore.suffix(limit))
+    }
+
     /// Converts an unpersonalized second-person offline note body into first-person
     /// BEFORE any custom cat name is interpolated (so nicknames containing "你" or "You" are never altered).
     public static func noteFirstPersonBody(_ rawNote: String, language: GameLanguage) -> String {

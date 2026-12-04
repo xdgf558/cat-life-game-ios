@@ -188,6 +188,7 @@ struct DiarySheetView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(GameStrings.text("milestone.sectionTitle") + " · " + GameStrings.milestoneTitle(m))
+                            .accessibilityIdentifier("diaryMilestoneBadge_\(m.rawValue)")
                         }
 
                         ForEach(store.state.festivalCards) { festID in

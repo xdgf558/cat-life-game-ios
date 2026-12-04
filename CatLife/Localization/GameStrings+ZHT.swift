@@ -984,5 +984,24 @@ extension GameStrings {
         "workshop.cellTargetTag": "訂單需要",
         "workshop.cellSelectedTag": "已選中",
         "workshop.cellMergeHint": "點按選中或合成，也可拖動移動",
+
+        // MARK: - v1.2.0 M3 Room Card & Milestone Keepsakes
+        "home.shareRoom": "曬貓房",
+        "share.showMyHome": "曬曬我家",
+        "roomCard.sheetTitle": "貓房名片",
+        "roomCard.shareButton": "分享貓房名片",
+        "roomCard.bondFormat": "♥ %@ · 親密度 %d 級",
+        "roomCard.diaryFormat": "日記 %d/%d",
+        "roomCard.a11yWithCats": "%@，在場貓咪：%@，親密度 %d 級，日記 %d/%d",
+        "roomCard.a11yNoCats": "%@，親密度 %d 級，日記 %d/%d",
+        "roomCard.a11yCatsPair": "%@、%@",
+        "milestone.card.diaryHalf.title": "小橘的日記 · 上半本",
+        "milestone.card.diaryFull.title": "小橘的日記 · 全部收齊",
+        "milestone.card.maxLevel.title": "和小橘最親近的人",
+        "milestone.share.diaryHalf": "我和小橘的日記收集過半啦",
+        "milestone.share.diaryFull": "我把小橘的日記全部收齊了",
+        "milestone.share.maxLevel": "我和小橘的親密度滿級啦",
+        "milestone.card.bondProgressFormat": "親密度 %d 級 · 已收集 %d / %d 張",
+        "milestone.card.photoProgressFormat": "已收集 %d / %d 張",
     ]
 }

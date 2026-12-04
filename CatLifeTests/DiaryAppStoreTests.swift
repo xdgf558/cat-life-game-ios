@@ -5076,6 +5076,399 @@ final class DiaryAppStoreTests: XCTestCase {
         try await waitUntil { !store.isSaving }
     }
 
+    func testM3RoomCardSnapshotFurnitureShareMilestoneCollageAndZeroRewardInvariant() async throws {
+        let savedLang = GameLocalization.shared.language
+        defer { GameLocalization.shared.language = savedLang }
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = try XCTUnwrap(utcCal.date(from: DateComponents(year: 2026, month: 5, day: 16, hour: 12)))
+        let clock = MutableTestClock(noon)
+        let nowMs = DayClock.epochMs(noon)
+
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        initial.tutorialActive = false
+        initial.settings.language = .simplifiedChinese
+        initial.primaryCat.level = 8
+        initial.primaryCat.customName = "橘座"
+        initial.primaryCat.satiety = 85
+        initial.primaryCat.mood = 90
+        var xq = DiaryCatState(id: .xueqiu, now: nowMs)
+        xq.level = 5
+        xq.satiety = 85
+        xq.mood = 85
+        initial.cats[.xueqiu] = xq
+        initial.home.activeSkin = .honey
+        initial.home.furnitureOwned = [.sofaCover, .wallShelf]
+        initial.home.layout = [
+            PlacedFurniture(id: .wallShelf, room: .livingroom, x: 0.35, bottom: 0.32, flip: false),
+            PlacedFurniture(id: .sofaCover, room: .livingroom, x: 0.72, bottom: 0.62, flip: true),
+        ]
+        // Seed 17 core photos (including all daily photos and placed furniture photos so `visitHome` adds 0 core photos during bootstrap) + 1 extra photo.
+        var seededCore = DiaryCatalog.photos.filter { $0.category == .daily }.map(\.id) + ["photo_furn_sofa_cover", "photo_furn_wall_shelf"]
+        for id in DiaryCatalog.photos.map(\.id) where !seededCore.contains(id) && id != "photo_furn_window_cushion" {
+            if seededCore.count == DiaryMilestones.diaryHalfThreshold - 1 { break }
+            seededCore.append(id)
+        }
+        for id in seededCore {
+            initial.addPhoto(id, now: nowMs)
+        }
+        initial.addPhoto("photo_xq_01", now: nowMs)
+        initial.coins = 2_000
+
+        let repo = FlakySaveRepository(initialState: initial)
+        let store = DiaryAppStore(
+            repository: repo,
+            adService: MockRewardedAdService(),
+            clock: { clock.now },
+            calendar: utcCal
+        )
+        store.forcedXueqiuHangout = .follow
+        try await bootstrapReady(store)
+
+        // 1. RoomStageSnapshotData captures skin, layer-sorted furniture (wall before floor), Xiaoju stage, and Xueqiu room rules.
+        let livingSnap = store.roomStageSnapshot(for: .livingroom, featuredFurniture: .wallShelf)
+        XCTAssertEqual(livingSnap.activeSkin, .honey)
+        XCTAssertEqual(livingSnap.placedFurniture.map(\.id), [.wallShelf, .sofaCover])
+        XCTAssertEqual(livingSnap.placedFurniture.last?.flip, true)
+        XCTAssertEqual(livingSnap.xiaojuStage, .adult)
+        XCTAssertEqual(livingSnap.xiaojuPose, .idle)
+        XCTAssertTrue(livingSnap.showsXueqiu)
+        XCTAssertEqual(livingSnap.featuredFurniture, .wallShelf)
+
+        let entranceSnap = store.roomStageSnapshot(for: .entrance)
+        XCTAssertEqual(entranceSnap.xiaojuStage, .adult)
+        XCTAssertFalse(entranceSnap.showsXueqiu, "Following Xueqiu stays behind when framing Entrance")
+
+        // 2. Personalized trilingual milestone collage titles & share titles.
+        GameLocalization.shared.language = .simplifiedChinese
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.diaryHalf), "橘座的日记 · 上半本")
+        XCTAssertEqual(GameStrings.milestoneShareTitle(.diaryFull), "我把橘座的日记全部收齐了")
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.maxLevel), "和橘座最亲近的人")
+        GameLocalization.shared.language = .english
+        XCTAssertEqual(GameStrings.milestoneCardTitle(.diaryHalf), "橘座's Diary · Part I")
+        XCTAssertEqual(GameStrings.milestoneShareTitle(.maxLevel), "Reached max bond with 橘座!")
+        GameLocalization.shared.language = .simplifiedChinese
+
+        // 3. HD 5:4 (@2x = 1000x800) ImageRenderer exports for Room Card and Milestone Collage keep daylight cream paper.
+        let stateBeforeExport = store.state
+        store.activeSheet = .roomCard
+        let roomImage = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: livingSnap,
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: store.state.primaryCat.level,
+                photosCollected: store.photoProgress.got,
+                photosTotal: store.photoProgress.total
+            )
+        )
+        let roomCG = try XCTUnwrap(roomImage.cgImage)
+        XCTAssertEqual(roomCG.width, 1000)
+        XCTAssertEqual(roomCG.height, 800)
+
+        for count in [0, 1, 4] {
+            let ids = Array(store.collagePhotoIDs.suffix(count))
+            let collageImage = try XCTUnwrap(
+                MilestoneCollagePosterView.renderUIImage(
+                    milestone: count == 0 ? .maxLevel : .diaryHalf,
+                    photoIDs: ids,
+                    bondLevel: 10,
+                    catStage: .adult,
+                    photosCollected: 18,
+                    photosTotal: DiaryMilestones.corePhotoTotal,
+                    date: noon,
+                    calendar: utcCal
+                )
+            )
+            let cg = try XCTUnwrap(collageImage.cgImage)
+            XCTAssertEqual(cg.width, 1000)
+            XCTAssertEqual(cg.height, 800)
+        }
+        store.activeSheet = nil
+        XCTAssertEqual(store.state, stateBeforeExport, "Opening room card sheet and rendering M3 keepsakes must grant zero rewards and never mutate state")
+
+        // 4. Buying the 18th core photo furniture (`windowCushion`) from Shop auto-closes Shop, queues `photo_furn_window_cushion`, then auto-pops `.diaryHalf` once dismissed.
+        XCTAssertEqual(store.photoProgress.got, DiaryMilestones.diaryHalfThreshold - 1)
+        store.activeSheet = .shop
+        store.buyFurniture(.windowCushion, quoted: 120)
+        try await waitUntil { !store.isSaving }
+        XCTAssertNil(store.activeSheet)
+        XCTAssertEqual(store.photoQueue, ["photo_furn_window_cushion", "photo_xq_08"])
+        XCTAssertEqual(store.currentPhotoModalID, "photo_furn_window_cushion")
+        XCTAssertNil(store.milestoneModal, "Collage milestone waits until all queued photo reveal modals are dismissed")
+        store.dismissCurrentPhotoModal()
+        XCTAssertEqual(store.currentPhotoModalID, "photo_xq_08")
+        XCTAssertNil(store.milestoneModal)
+        store.dismissCurrentPhotoModal()
+        XCTAssertEqual(store.milestoneModal, .diaryHalf, "Crossing 18/36 core photos auto-presents diaryHalf collage card")
+        store.dismissMilestoneModal()
+        XCTAssertNil(store.milestoneModal)
+
+        // Re-opening from Diary badge works repeatedly without mutating state.
+        store.showMilestone(.diaryHalf)
+        XCTAssertEqual(store.milestoneModal, .diaryHalf)
+        store.dismissMilestoneModal()
+
+        // 5. P3 #1 regression: sequential furniture purchases across rooms while save is paused
+        // (`catBed` in Bedroom then `windowCushion` / `foodBowl` in Living Room) keep following Xueqiu
+        // ONLY in her actual active room (Living Room), never duplicating her into the queued Bedroom card.
+        await repo.setSavePaused(true)
+        store.buyFurniture(.catBed, quoted: 280)
+        store.buyFurniture(.foodBowl, quoted: 250)
+        await repo.setSavePaused(false)
+        try await waitUntil { !store.isSaving }
+
+        XCTAssertEqual(store.activeRoom, .livingroom)
+        XCTAssertEqual(store.xueqiuRoom, .livingroom)
+        XCTAssertEqual(store.currentPhotoModalID, "photo_furn_cat_bed")
+        let queuedBedroomSnap = store.roomStageSnapshot(for: .bedroom, featuredFurniture: .catBed)
+        let activeLivingSnap = store.roomStageSnapshot(for: .livingroom, featuredFurniture: .foodBowl)
+        XCTAssertFalse(queuedBedroomSnap.showsXueqiu, "Following Xueqiu in Living Room must not appear in Bedroom share card")
+        XCTAssertTrue(activeLivingSnap.showsXueqiu, "Following Xueqiu appears in her actual Living Room")
+        while store.currentPhotoModalID != nil {
+            store.dismissCurrentPhotoModal()
+        }
+
+        // 6. P3 #2 regression: localized Room Card VoiceOver summary announces room, resident cats, bond, and diary count.
+        GameLocalization.shared.language = .simplifiedChinese
+        let livingPosterZH = HomeRoomCardPosterView(
+            snapshot: activeLivingSnap,
+            primaryCatName: GameStrings.catName(.primary),
+            bondLevel: store.state.primaryCat.level,
+            photosCollected: store.photoProgress.got,
+            photosTotal: store.photoProgress.total
+        )
+        XCTAssertEqual(livingPosterZH.accessibilitySummary, "客厅，在场猫咪：橘座、雪球，亲密度 8 级，日记 \(store.photoProgress.got)/\(store.photoProgress.total)")
+        let bedroomPosterZH = HomeRoomCardPosterView(
+            snapshot: queuedBedroomSnap,
+            primaryCatName: GameStrings.catName(.primary),
+            bondLevel: store.state.primaryCat.level,
+            photosCollected: store.photoProgress.got,
+            photosTotal: store.photoProgress.total
+        )
+        XCTAssertEqual(bedroomPosterZH.accessibilitySummary, "卧室，在场猫咪：橘座，亲密度 8 级，日记 \(store.photoProgress.got)/\(store.photoProgress.total)")
+
+        GameLocalization.shared.language = .english
+        XCTAssertEqual(
+            HomeRoomCardPosterView(
+                snapshot: activeLivingSnap,
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: store.state.primaryCat.level,
+                photosCollected: store.photoProgress.got,
+                photosTotal: store.photoProgress.total
+            ).accessibilitySummary,
+            "Living Room, cats in room: 橘座 and Snowball, Bond Lv.8, Diary \(store.photoProgress.got)/\(store.photoProgress.total)"
+        )
+        GameLocalization.shared.language = .simplifiedChinese
+
+        // 7. P2 regression: low floor furniture (`foodBowl` at bottom=0.86 & `bookshelf` at bottom=0.87)
+        // must be framed prominently inside the exported 1000x800 `晒晒我家` room card (thousands of changed pixels).
+        func differingPixelCount(
+            _ a: UIImage,
+            _ b: UIImage,
+            region: CGRect? = nil,
+            minChannelDelta: Int = 24
+        ) throws -> (pixels: Int, maxDelta: Int) {
+            let cgA = try XCTUnwrap(a.cgImage)
+            let cgB = try XCTUnwrap(b.cgImage)
+            XCTAssertEqual(cgA.width, cgB.width)
+            XCTAssertEqual(cgA.height, cgB.height)
+            let bpp = 4
+            let bpr = cgA.width * bpp
+            var bufA = [UInt8](repeating: 0, count: cgA.height * bpr)
+            var bufB = [UInt8](repeating: 0, count: cgB.height * bpr)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let info = CGImageAlphaInfo.premultipliedLast.rawValue
+            let ctxA = try XCTUnwrap(CGContext(data: &bufA, width: cgA.width, height: cgA.height, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: info))
+            let ctxB = try XCTUnwrap(CGContext(data: &bufB, width: cgB.width, height: cgB.height, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: info))
+            ctxA.draw(cgA, in: CGRect(x: 0, y: 0, width: cgA.width, height: cgA.height))
+            ctxB.draw(cgB, in: CGRect(x: 0, y: 0, width: cgB.width, height: cgB.height))
+            let rect = region ?? CGRect(x: 0, y: 0, width: cgA.width, height: cgA.height)
+            let minX = max(0, Int(rect.minX.rounded(.down)))
+            let maxX = min(cgA.width, Int(rect.maxX.rounded(.up)))
+            let minY = max(0, Int(rect.minY.rounded(.down)))
+            let maxY = min(cgA.height, Int(rect.maxY.rounded(.up)))
+            var count = 0
+            var maxD = 0
+            for y in minY..<maxY {
+                let rowOffset = y * bpr
+                for x in minX..<maxX {
+                    let idx = rowOffset + x * bpp
+                    let dr = abs(Int(bufA[idx]) - Int(bufB[idx]))
+                    let dg = abs(Int(bufA[idx + 1]) - Int(bufB[idx + 1]))
+                    let db = abs(Int(bufA[idx + 2]) - Int(bufB[idx + 2]))
+                    let d = max(dr, max(dg, db))
+                    if d > maxD { maxD = d }
+                    if d >= minChannelDelta { count += 1 }
+                }
+            }
+            return (count, maxD)
+        }
+
+        for (furnID, room) in [(FurnitureID.foodBowl, RoomID.livingroom), (FurnitureID.bookshelf, RoomID.bedroom)] {
+            let def = try XCTUnwrap(DiaryCatalog.furnitureDef(furnID))
+            let placed = PlacedFurniture(id: furnID, room: room, x: def.defaultX, bottom: def.defaultBottom, flip: false)
+            let withSnap = RoomStageSnapshotData(
+                room: room,
+                light: .day,
+                activeSkin: .defaultSkin,
+                placedFurniture: [placed],
+                xiaojuStage: .adult,
+                xiaojuPose: .idle,
+                showsXueqiu: false,
+                xueqiuPose: .idle,
+                featuredFurniture: furnID
+            )
+            let withoutSnap = RoomStageSnapshotData(
+                room: room,
+                light: .day,
+                activeSkin: .defaultSkin,
+                placedFurniture: [],
+                xiaojuStage: .adult,
+                xiaojuPose: .idle,
+                showsXueqiu: false,
+                xueqiuPose: .idle,
+                featuredFurniture: furnID
+            )
+            let withImg = try XCTUnwrap(
+                HomeRoomCardPosterView.renderUIImage(
+                    snapshot: withSnap,
+                    primaryCatName: "小橘",
+                    bondLevel: 8,
+                    photosCollected: 18,
+                    photosTotal: 36
+                )
+            )
+            let withoutImg = try XCTUnwrap(
+                HomeRoomCardPosterView.renderUIImage(
+                    snapshot: withoutSnap,
+                    primaryCatName: "小橘",
+                    bondLevel: 8,
+                    photosCollected: 18,
+                    photosTotal: 36
+                )
+            )
+            let diff = try differingPixelCount(withImg, withoutImg)
+            XCTAssertGreaterThan(diff.maxDelta, 60, "\(furnID.rawValue) must produce high-contrast visible pixels in exported room card")
+            XCTAssertGreaterThan(diff.pixels, 5_000, "\(furnID.rawValue) must not be cropped out at default placement (got \(diff.pixels) changed pixels)")
+        }
+
+        // 8. Round-2 P3 regression: edge-margin checks for `windowCushion` + adult Xiaoju (no paw/tail clipping at footer)
+        // and leftmost `tunnel` at `x = 0.06` (no entrance clipping at left border).
+        let cushionDef = try XCTUnwrap(DiaryCatalog.furnitureDef(.windowCushion))
+        let cushionPlaced = PlacedFurniture(id: .windowCushion, room: .livingroom, x: cushionDef.defaultX, bottom: cushionDef.defaultBottom, flip: false)
+        let cushionWithCatImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [cushionPlaced],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .windowCushion
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let cushionWithoutCatImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [cushionPlaced],
+                    xiaojuStage: nil,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .windowCushion
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let cushionCatBodyDiff = try differingPixelCount(cushionWithCatImg, cushionWithoutCatImg)
+        XCTAssertGreaterThan(cushionCatBodyDiff.pixels, 15_000, "Adult Xiaoju must render prominently in windowCushion card")
+        // Art area ends at y=672 (footer starts at y=672):
+        // y=668..<672 is clean floor (0 changed pixels >=24), and y=656..<672 has only faint shadow blur (maxDelta < 45 vs >100 if paws clip).
+        let cushionFooterEdgeDiff = try differingPixelCount(
+            cushionWithCatImg,
+            cushionWithoutCatImg,
+            region: CGRect(x: 0, y: 668, width: 1000, height: 4)
+        )
+        XCTAssertEqual(cushionFooterEdgeDiff.pixels, 0, "Adult Xiaoju paws/tail/shadow must not touch the footer border")
+        let cushionLowerMarginDiff = try differingPixelCount(
+            cushionWithCatImg,
+            cushionWithoutCatImg,
+            region: CGRect(x: 0, y: 656, width: 1000, height: 16)
+        )
+        XCTAssertLessThan(cushionLowerMarginDiff.maxDelta, 45, "No opaque cat paw or tail outline may enter the bottom 16px margin")
+
+        let tunnelDef = try XCTUnwrap(DiaryCatalog.furnitureDef(.tunnel))
+        let tunnelLeftPlaced = PlacedFurniture(id: .tunnel, room: .livingroom, x: 0.06, bottom: tunnelDef.defaultBottom, flip: false)
+        let tunnelWithImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [tunnelLeftPlaced],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .tunnel
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let tunnelWithoutImg = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: RoomStageSnapshotData(
+                    room: .livingroom,
+                    light: .day,
+                    activeSkin: .defaultSkin,
+                    placedFurniture: [],
+                    xiaojuStage: .adult,
+                    xiaojuPose: .idle,
+                    showsXueqiu: false,
+                    xueqiuPose: .idle,
+                    featuredFurniture: .tunnel
+                ),
+                primaryCatName: "小橘",
+                bondLevel: 8,
+                photosCollected: 18,
+                photosTotal: 36
+            )
+        )
+        let tunnelBodyDiff = try differingPixelCount(tunnelWithImg, tunnelWithoutImg)
+        XCTAssertGreaterThan(tunnelBodyDiff.pixels, 5_000, "Leftmost tunnel must render prominently inside room card")
+        let tunnelLeftEdgeDiff = try differingPixelCount(
+            tunnelWithImg,
+            tunnelWithoutImg,
+            region: CGRect(x: 0, y: 0, width: 16, height: 672)
+        )
+        XCTAssertEqual(tunnelLeftEdgeDiff.pixels, 0, "Tunnel placed at leftmost x=0.06 must keep clean left margin without clipping entrance")
+
+        for (name, img) in [("cushion-idle-fixed", cushionWithCatImg), ("tunnel-left-fixed", tunnelWithImg)] {
+            let att = XCTAttachment(image: img)
+            att.name = name
+            att.lifetime = .keepAlways
+            add(att)
+        }
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {

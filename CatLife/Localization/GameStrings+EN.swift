@@ -984,5 +984,24 @@ extension GameStrings {
         "workshop.cellTargetTag": "Needed for order",
         "workshop.cellSelectedTag": "Selected",
         "workshop.cellMergeHint": "Double-tap to select or merge, or drag to move",
+
+        // MARK: - v1.2.0 M3 Room Card & Milestone Keepsakes
+        "home.shareRoom": "Share Room",
+        "share.showMyHome": "Show My Home",
+        "roomCard.sheetTitle": "Cat Room Card",
+        "roomCard.shareButton": "Share Room Card",
+        "roomCard.bondFormat": "♥ %@ · Bond Lv.%d",
+        "roomCard.diaryFormat": "Diary %d/%d",
+        "roomCard.a11yWithCats": "%@, cats in room: %@, Bond Lv.%d, Diary %d/%d",
+        "roomCard.a11yNoCats": "%@, Bond Lv.%d, Diary %d/%d",
+        "roomCard.a11yCatsPair": "%@ and %@",
+        "milestone.card.diaryHalf.title": "Marmalade's Diary · Part I",
+        "milestone.card.diaryFull.title": "Marmalade's Diary · Complete",
+        "milestone.card.maxLevel.title": "Marmalade's Closest Friend",
+        "milestone.share.diaryHalf": "Halfway through my diary with Marmalade!",
+        "milestone.share.diaryFull": "Collected every page of Marmalade's diary!",
+        "milestone.share.maxLevel": "Reached max bond with Marmalade!",
+        "milestone.card.bondProgressFormat": "Bond Lv.%d · %d / %d Photos",
+        "milestone.card.photoProgressFormat": "%d / %d Photos Collected",
     ]
 }
