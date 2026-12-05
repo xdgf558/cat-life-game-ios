@@ -174,15 +174,44 @@ class RepoRulesTests(unittest.TestCase):
                 "#if DEBUG\n#if os(iOS)\nlet ok1 = MockRewardedAdService()\n#else\nlet ok2 = MockRewardedAdService()\n#endif\n#else\nlet bad = MockRewardedAdService()\n#endif\n",
                 encoding="utf-8",
             )
+            # Regex literals containing `/*` or `#if DEBUG` must NOT swallow subsequent code:
+            (root / "CatLife" / "Store" / "BadAfterBareRegexSlashStar.swift").write_text(
+                "let r = /foo\\/*bar/\nlet s = MockRewardedAdService()\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadAfterExtendedRegexSlashStar.swift").write_text(
+                "let r = #/foo/*bar/#\nlet s = MockRewardedAdService()\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadAfterMultilineRegex.swift").write_text(
+                "let r = #/\n  foo/*bar\n  #if DEBUG\n/#\nlet s = MockRewardedAdService()\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadBareRegexQuoteBeforeElse.swift").write_text(
+                '#if DEBUG\nlet r = /a"b/; #else\nlet s = MockRewardedAdService()\n#endif\n',
+                encoding="utf-8",
+            )
             # Valid DEBUG-only code that must NOT false-positive:
             (root / "CatLife" / "Store" / "GoodStringElseAndInlineComment.swift").write_text(
                 '#if /* comment */ DEBUG\nlet label = "#else"\nlet raw = #"#endif"#\nlet ok = MockRewardedAdService()\n#endif\n',
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "GoodNotDebugElse.swift").write_text(
+                "#if !DEBUG\nlet prod = 1\n#else\nlet ok = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "GoodElseIfNotDebugElse.swift").write_text(
+                "#if DEBUG\nlet a = 1\n#elseif !DEBUG\nlet prod = 2\n#else\nlet ok = MockRewardedAdService()\n#endif\n",
                 encoding="utf-8",
             )
             violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "debug-only-test-hooks"]
             self.assertEqual(
                 sorted(v.path for v in violations),
                 [
+                    "CatLife/Store/BadAfterBareRegexSlashStar.swift",
+                    "CatLife/Store/BadAfterExtendedRegexSlashStar.swift",
+                    "CatLife/Store/BadAfterMultilineRegex.swift",
+                    "CatLife/Store/BadBareRegexQuoteBeforeElse.swift",
                     "CatLife/Store/BadBlockCommentElse.swift",
                     "CatLife/Store/BadBomElse.swift",
                     "CatLife/Store/BadCodeBeforeIf.swift",

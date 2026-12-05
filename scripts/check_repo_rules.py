@@ -155,24 +155,45 @@ def check_offline_no_network(root: Path) -> list[Violation]:
 
 
 _IF_TOKEN_RE = re.compile(r"\s*(&&|\|\||!|\(|\)|[A-Za-z_][A-Za-z0-9_]*(?:\([^()]*\))?)")
+_REGEX_PREFIX_KEYWORDS = frozenset(
+    {
+        "as",
+        "await",
+        "case",
+        "else",
+        "for",
+        "if",
+        "in",
+        "is",
+        "repeat",
+        "return",
+        "throw",
+        "try",
+        "where",
+        "while",
+        "yield",
+    }
+)
 
 
-def is_strict_debug_condition(cond: str) -> bool:
-    """Return True only when the Swift `#if` expression is provably False in Release (`DEBUG == False`).
+def eval_release_condition(cond: str) -> bool | None:
+    """Evaluate a Swift `#if` condition under Release (`DEBUG == False`) using 3-valued Kleene logic.
 
-    Uses 3-valued Kleene logic (`False`, `True`, `None` for unknown predicates) over a recursive-descent
-    parse of `!`, `&&`, `||`, and parentheses so nested negations like `#if !(os(iOS) && DEBUG && os(macOS))`
-    or disjunctions like `#if DEBUG || os(iOS)` can never slip through. Fails closed on syntax errors.
+    Returns:
+      - `False`: provably False in Release (branch is unreachable in Release).
+      - `True`: provably True in Release (branch is always taken in Release, making later `#elseif`/`#else`
+        branches in the same chain unreachable in Release).
+      - `None`: unknown in Release or syntax error (fails closed).
     """
     cleaned = strip_line_comment(cond).strip()
     if not cleaned:
-        return False
+        return None
     tokens: list[str] = []
     pos = 0
     while pos < len(cleaned):
         m = _IF_TOKEN_RE.match(cleaned, pos)
         if not m or m.end() == pos:
-            return False
+            return None
         tokens.append(m.group(1))
         pos = m.end()
     idx = 0
@@ -237,18 +258,39 @@ def is_strict_debug_condition(cond: str) -> bool:
     try:
         result = parse_or()
     except ValueError:
-        return False
-    return idx == len(tokens) and result is False
+        return None
+    return result if idx == len(tokens) else None
+
+
+def is_strict_debug_condition(cond: str) -> bool:
+    """Return True only when the Swift `#if` expression is provably False in Release (`DEBUG == False`)."""
+    return eval_release_condition(cond) is False
+
+
+def _scan_bare_regex_end(src: str, start: int) -> int | None:
+    """If `src[start]` opens a valid single-line Swift bare regex `/.../`, return the index of its closing `/`."""
+    n = len(src)
+    if start + 1 >= n or src[start + 1] in (" ", "\t", "\n", "/", "*"):
+        return None
+    j = start + 1
+    while j < n and src[j] != "\n":
+        if src[j] == "\\":
+            j += 2 if j + 1 < n and src[j + 1] != "\n" else 1
+            continue
+        if src[j] == "/":
+            return j
+        j += 1
+    return None
 
 
 def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]]:
     """Lex Swift source into ordered `(lineno, kind, directive, payload)` events.
 
-    - `kind == "code"`: non-comment source fragments (preserving string literal contents so string
-      tokens like `"-uiTest..."` remain searchable).
+    - `kind == "code"`: non-comment source fragments (preserving string/regex literal contents so
+      string tokens like `"-uiTest..."` remain searchable).
     - `kind == "directive"`: conditional compilation directives (`if`, `elseif`, `else`, `endif`)
-      found outside comments and string literals, even when preceded by statements, `/* ... */`
-      block comments, or a BOM on the same line (all legal in Swift).
+      found outside comments, strings, and regex literals, even when preceded by statements,
+      `/* ... */` block comments, or a BOM on the same line (all legal in Swift).
     """
     src = text.replace("\r\n", "\n").replace("\r", "\n")
     events: list[tuple[int, str, str, str]] = []
@@ -257,9 +299,11 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
     lineno = 1
     block_comment_depth = 0
     in_string: tuple[int, bool] | None = None  # (hash_count, is_multiline)
+    in_ext_regex: int | None = None  # hash_count >= 1 for `#/.../#`
     interp_stack: list[tuple[int, bool, int]] = []  # (hash_count, is_multiline, paren_depth)
     code_buf: list[str] = []
     code_lineno = 1
+    prev_allows_regex = True
 
     def flush_code() -> None:
         if code_buf:
@@ -289,6 +333,31 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                 i += 1
             continue
 
+        if in_ext_regex is not None:
+            close_delim = "/" + ("#" * in_ext_regex)
+            if src[i] == "\\":
+                if i + 1 < n and src[i + 1] != "\n":
+                    append_code(src[i : i + 2])
+                    i += 2
+                else:
+                    append_code("\\")
+                    i += 1
+                continue
+            if src.startswith(close_delim, i):
+                append_code(close_delim)
+                i += len(close_delim)
+                in_ext_regex = None
+                prev_allows_regex = False
+                continue
+            if src[i] == "\n":
+                flush_code()
+                lineno += 1
+                i += 1
+            else:
+                append_code(src[i])
+                i += 1
+            continue
+
         if in_string is not None:
             hc, is_multiline = in_string
             close_delim = ('"""' if is_multiline else '"') + ("#" * hc)
@@ -296,12 +365,14 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                 append_code(close_delim)
                 i += len(close_delim)
                 in_string = None
+                prev_allows_regex = False
                 continue
             if not is_multiline and src[i] == "\n":
                 flush_code()
                 lineno += 1
                 i += 1
                 in_string = None
+                prev_allows_regex = True
                 continue
             esc_prefix = "\\" + ("#" * hc)
             if src.startswith(esc_prefix, i):
@@ -311,6 +382,7 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                     i = after + 1
                     interp_stack.append((hc, is_multiline, 1))
                     in_string = None
+                    prev_allows_regex = True
                     continue
                 if after < n:
                     if src[after] == "\n":
@@ -336,6 +408,11 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
             flush_code()
             lineno += 1
             i += 1
+            prev_allows_regex = True
+            continue
+        if ch in (" ", "\t", "\ufeff"):
+            append_code(ch)
+            i += 1
             continue
         if src.startswith("//", i):
             j = src.find("\n", i)
@@ -345,12 +422,20 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
             block_comment_depth = 1
             i += 2
             continue
+        if ch == "/" and prev_allows_regex:
+            end_idx = _scan_bare_regex_end(src, i)
+            if end_idx is not None:
+                append_code(src[i : end_idx + 1])
+                i = end_idx + 1
+                prev_allows_regex = False
+                continue
         if interp_stack:
             if ch == "(":
                 hc, ml, depth = interp_stack[-1]
                 interp_stack[-1] = (hc, ml, depth + 1)
                 append_code("(")
                 i += 1
+                prev_allows_regex = True
                 continue
             if ch == ")":
                 hc, ml, depth = interp_stack[-1]
@@ -361,6 +446,7 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                     in_string = (hc, ml)
                 else:
                     interp_stack[-1] = (hc, ml, depth - 1)
+                    prev_allows_regex = False
                 continue
 
         if ch == '"' or ch == "#":
@@ -376,6 +462,11 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                     append_code(src[i : i + hc + 1])
                     i += hc + 1
                     in_string = (hc, False)
+                continue
+            if hc >= 1 and i + hc < n and src[i + hc] == "/":
+                append_code(src[i : i + hc + 1])
+                i += hc + 1
+                in_ext_regex = hc
                 continue
 
         if ch == "#":
@@ -416,10 +507,31 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
                     events.append((dir_lineno, "directive", matched_kw, "".join(cond_parts).strip()))
                 else:
                     events.append((dir_lineno, "directive", matched_kw, ""))
+                prev_allows_regex = True
                 continue
+
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] == "_"):
+                j += 1
+            word = src[i:j]
+            append_code(word)
+            i = j
+            prev_allows_regex = word in _REGEX_PREFIX_KEYWORDS
+            continue
+
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] in ("_", ".")):
+                j += 1
+            append_code(src[i:j])
+            i = j
+            prev_allows_regex = False
+            continue
 
         append_code(ch)
         i += 1
+        prev_allows_regex = ch not in (")", "]", "}", "'")
 
     flush_code()
     return events
@@ -428,23 +540,27 @@ def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]
 def check_debug_only_test_hooks(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in iter_swift_files(root / "CatLife"):
-        # Stack entries: True when the active branch of this `#if` block is provably unreachable in Release.
-        stack: list[bool] = []
+        # Stack entries: (branch_unreachable_in_release, any_prior_branch_guaranteed_true_in_release).
+        stack: list[tuple[bool, bool]] = []
         for lineno, kind, directive, payload in _iter_swift_code_and_directives(path.read_text(encoding="utf-8")):
             if kind == "directive":
                 if directive == "if":
-                    stack.append(is_strict_debug_condition(payload))
+                    val = eval_release_condition(payload)
+                    stack.append((val is False, val is True))
                 elif directive == "elseif":
                     if stack:
-                        stack[-1] = is_strict_debug_condition(payload)
+                        _, prior_true = stack[-1]
+                        val = eval_release_condition(payload)
+                        stack[-1] = (prior_true or (val is False), prior_true or (val is True))
                 elif directive == "else":
                     if stack:
-                        stack[-1] = False
+                        _, prior_true = stack[-1]
+                        stack[-1] = (prior_true, True)
                 elif directive == "endif":
                     if stack:
                         stack.pop()
                 continue
-            if any(stack):
+            if any(unreachable for unreachable, _ in stack):
                 continue
             for token in DEBUG_ONLY_TOKENS:
                 if token in payload:
