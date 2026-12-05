@@ -4500,7 +4500,34 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.20), .eat1)
         XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.28), .eat2)
         XCTAssertEqual(CatInteractionMath.pose(kind: .eat, t: 0.85), .happy)
-        XCTAssertEqual(CatInteractionMath.pose(kind: .play, t: 0.50), .play)
+        // Toy play reads as real play beats instead of one leap sprite for the whole interaction.
+        let ball = MergeItem(chain: .cloth, level: 3)
+        let pad = MergeItem(chain: .wood, level: 4)
+        let tower = MergeItem(chain: .wood, level: 5)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: ball, t: 0.10), .playCrouch, "Crouch + butt wiggle before the pounce")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: ball, t: 0.35), .play, "Airborne pounce")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: ball, t: 0.58), .playSwat, "Paw swat at the ball")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: ball, t: 0.95), .happy)
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: pad, t: 0.05), .happy)
+        let padPoses = stride(from: 0.15, to: 0.86, by: 0.01).map { CatInteractionMath.pose(kind: .play, item: pad, t: $0) }
+        XCTAssertFalse(padPoses.contains(.play), "Scratching a floor scratcher must never show the leap sprite")
+        XCTAssertGreaterThanOrEqual(zip(padPoses, padPoses.dropFirst()).filter { $0 == .scratch1 && $1 == .scratch2 }.count, 4, "Four reach -> pull strokes")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.30), .play, "Pounces up onto the cat tree")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.50), .happy, "Perches proudly on the platform")
+        XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.58), .playSwat, "Swats from the top perch")
+        XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.30, side: 1), "Faces right when jumping up to tower")
+        XCTAssertTrue(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.80, side: 1), "Turns around to face left when hopping down off tower")
+        XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.80, side: -1), "Mirrored side turns right when hopping down off tower")
+        for step in 0...20 {
+            let t = Double(step) / 20.0
+            let b = CatPlayPropPath.ball(t: t, side: 1, catSize: 200, propSize: 50)
+            XCTAssertLessThanOrEqual(abs(b.x), 160, "Ball must stay inside overlay bounds at t=\(t)")
+        }
+        for name in ["cat", "cat_junior", "cat_adult", "cat_xueqiu"] {
+            for frame in ["play_crouch", "play_swat", "scratch_1", "scratch_2"] {
+                XCTAssertNotNil(UIImage(named: "\(name)_\(frame)"), "Missing play frame \(name)_\(frame)")
+            }
+        }
 
         // 2. Facing / side orientation: Xiaoju (x=0.48) right (+1), Xueqiu (x=0.74) left (-1) with flip.
         XCTAssertEqual(CatInteractionMath.interactSide(spotX: 0.48), 1)

@@ -471,24 +471,28 @@ struct HomeView: View {
             CatInteractionMath.bodyMotion(kind: $0.kind, item: $0.item, t: animProgress, side: side, catSize: catSize)
         } ?? .identity
         let flipped: Bool = if let anim = activeAnim {
-            CatInteractionMath.shouldFlip(kind: anim.kind, t: animProgress, side: side)
+            CatInteractionMath.shouldFlip(kind: anim.kind, item: anim.item, t: animProgress, side: side)
         } else {
             snap.facingLeft
         }
         let assetName: String = if let anim = activeAnim {
-            CatInteractionMath.pose(kind: anim.kind, t: animProgress).assetName(stage: stage, cat: .primary)
+            CatInteractionMath.pose(kind: anim.kind, item: anim.item, t: animProgress).assetName(stage: stage, cat: .primary)
         } else if snap.isWalking {
             CatHomePose.walkAssetName(frame: snap.walkFrame, stage: stage, cat: .primary)
         } else {
             store.displayedPose(for: .primary).assetName(stage: stage, cat: .primary)
         }
+        let poseScale: CGFloat = activeAnim == nil ? 1 : CatPlayFrameAssets.poseScale(assetName)
         let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
         let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.018 : 1.0
 
+        let airFactor: CGFloat = min(1, max(0, -bodyMotion.dy / max(1, catSize * 0.45)))
+
         return ZStack {
             Ellipse()
-                .fill(RoomTheme.ink.opacity(0.20))
+                .fill(RoomTheme.ink.opacity(0.20 * (1 - 0.42 * airFactor)))
                 .frame(width: catSize * 0.68, height: catSize * 0.16)
+                .scaleEffect(1 - 0.30 * airFactor)
                 .blur(radius: 7)
                 .offset(x: bodyMotion.dx * 0.7, y: catSize * 0.38)
 
@@ -500,11 +504,16 @@ struct HomeView: View {
                     .opacity(idleBreathe ? 0.25 : 0.8)
             }
 
-            Image(assetName)
+            if let anim = activeAnim {
+                CatInteractPropOverlay(cat: .primary, stage: stage, kind: anim.kind, item: anim.item, t: animProgress, side: side, catSize: catSize, layer: .behind)
+                    .allowsHitTesting(false)
+            }
+
+            Image(CatPlayFrameAssets.resolved(assetName))
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
-                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX, y: bodyMotion.scaleY, anchor: .bottom)
+                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX * poseScale, y: bodyMotion.scaleY * poseScale, anchor: .bottom)
                 .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
                 .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
                 .scaleEffect(
@@ -573,32 +582,41 @@ struct HomeView: View {
             CatInteractionMath.bodyMotion(kind: $0.kind, item: $0.item, t: animProgress, side: side, catSize: catSize)
         } ?? .identity
         let flipped: Bool = if let anim = activeAnim {
-            CatInteractionMath.shouldFlip(kind: anim.kind, t: animProgress, side: side)
+            CatInteractionMath.shouldFlip(kind: anim.kind, item: anim.item, t: animProgress, side: side)
         } else {
             snap.facingLeft
         }
         let assetName: String = if let anim = activeAnim {
-            CatInteractionMath.pose(kind: anim.kind, t: animProgress).assetName(cat: .xueqiu)
+            CatInteractionMath.pose(kind: anim.kind, item: anim.item, t: animProgress).assetName(cat: .xueqiu)
         } else if snap.isWalking {
             CatHomePose.walkAssetName(frame: snap.walkFrame, cat: .xueqiu)
         } else {
             store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu)
         }
+        let poseScale: CGFloat = activeAnim == nil ? 1 : CatPlayFrameAssets.poseScale(assetName)
         let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
         let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.015 : 1.0
 
+        let airFactor: CGFloat = min(1, max(0, -bodyMotion.dy / max(1, catSize * 0.45)))
+
         return ZStack {
             Ellipse()
-                .fill(RoomTheme.ink.opacity(0.18))
+                .fill(RoomTheme.ink.opacity(0.18 * (1 - 0.42 * airFactor)))
                 .frame(width: catSize * 0.65, height: catSize * 0.15)
+                .scaleEffect(1 - 0.30 * airFactor)
                 .blur(radius: 6)
                 .offset(x: bodyMotion.dx * 0.7, y: catSize * 0.38)
 
-            Image(assetName)
+            if let anim = activeAnim {
+                CatInteractPropOverlay(cat: .xueqiu, stage: .kitten, kind: anim.kind, item: anim.item, t: animProgress, side: side, catSize: catSize, layer: .behind)
+                    .allowsHitTesting(false)
+            }
+
+            Image(CatPlayFrameAssets.resolved(assetName))
                 .resizable()
                 .scaledToFit()
                 .frame(width: catSize, height: catSize)
-                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX, y: bodyMotion.scaleY, anchor: .bottom)
+                .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX * poseScale, y: bodyMotion.scaleY * poseScale, anchor: .bottom)
                 .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
                 .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
                 .scaleEffect(
@@ -1964,11 +1982,11 @@ enum CatInteractionMath {
         return local - floor(local)
     }
 
-    static func pose(kind: CatInteractionKind, t: Double) -> CatHomePose {
+    static func pose(kind: CatInteractionKind, item: MergeItem = MergeItem(chain: .cloth, level: 3), t: Double) -> CatHomePose {
         let clamped = clamp01(t)
         switch kind {
         case .play:
-            return .play
+            return CatPlayChoreography.frame(item: item, t: clamped, side: 1, catSize: 1).pose
         case .eat:
             if clamped >= 0.82 { return .happy }
             guard let phase = chewPhase(t: clamped) else { return .eat }
@@ -1976,11 +1994,13 @@ enum CatInteractionMath {
         }
     }
 
-    static func shouldFlip(kind: CatInteractionKind, t: Double, side: CGFloat) -> Bool {
+    static func shouldFlip(kind: CatInteractionKind, item: MergeItem = MergeItem(chain: .cloth, level: 3), t: Double, side: CGFloat) -> Bool {
         let clamped = clamp01(t)
         switch kind {
         case .eat: return clamped < 0.82 && side < 0
-        case .play: return side < 0
+        case .play:
+            let reversed = CatPlayChoreography.frame(item: item, t: clamped, side: side, catSize: 1).facingReversed
+            return reversed ? side > 0 : side < 0
         }
     }
 
@@ -2043,172 +2063,201 @@ enum CatInteractionMath {
             )
         }
 
-        let style = CatPlayStyle.of(item)
-        let isTower = item == MergeItem(chain: .wood, level: 5)
-        switch style {
-        case .ball:
-            if t < 0.16 {
-                let u = easeInOut(t / 0.16)
-                return CatBodyMotion(dx: -side * catSize * 0.04 * CGFloat(u), dy: 0, scaleX: CGFloat(1 + 0.09 * u), scaleY: CGFloat(1 - 0.11 * u), rot: -Double(side) * 0.05 * u)
-            }
-            if t < 0.56 {
-                let u = (t - 0.16) / 0.4
-                let arc = sin(u * .pi)
-                let takeoff = u < 0.22 ? 1 - easeOut(u / 0.22) : 0
-                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
-                let lunge = u < 0.55 ? easeOut(u / 0.55) : 1 - 0.45 * easeInOut((u - 0.55) / 0.45)
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(-0.04 + 0.2 * lunge),
-                    dy: -CGFloat(arc) * catSize * 0.17,
-                    scaleX: CGFloat(1 + 0.09 * takeoff - 0.07 * arc + 0.08 * land),
-                    scaleY: CGFloat(1 - 0.11 * takeoff + 0.09 * arc - 0.09 * land),
-                    rot: Double(side) * (-0.05 * takeoff + 0.1 * arc - 0.03 * land)
-                )
-            }
-            if t < 0.9 {
-                let u = (t - 0.56) / 0.34
-                let arc = sin(u * .pi)
-                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
-                let lunge = u < 0.5 ? lerp(0.07, 0.18, easeOut(u / 0.5)) : lerp(0.18, 0.04, easeInOut((u - 0.5) / 0.5))
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(lunge),
-                    dy: -CGFloat(arc) * catSize * 0.14,
-                    scaleX: CGFloat(1 - 0.06 * arc + 0.07 * land),
-                    scaleY: CGFloat(1 + 0.07 * arc - 0.08 * land),
-                    rot: Double(side) * 0.09 * arc
-                )
-            }
-            let u = easeOut((t - 0.9) / 0.1)
-            return CatBodyMotion(dx: side * catSize * CGFloat(0.04 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: 0)
+        return CatPlayChoreography.frame(item: item, t: t, side: side, catSize: catSize).motion
+    }
+}
 
-        case .teaser:
-            if t < 0.18 {
-                let u = easeInOut(t / 0.18)
-                return CatBodyMotion(dx: 0, dy: 0, scaleX: CGFloat(1 + 0.08 * u), scaleY: CGFloat(1 - 0.1 * u), rot: Double(side) * 0.04 * u)
+/// Toy play choreography built from real cat play beats (watch/crouch -> butt-wiggle -> pounce -> land ->
+/// paw swats -> happy settle) using dedicated pose frames instead of squashing one leap sprite.
+/// All poses face right; `side` (+1 right / -1 left) mirrors offsets and the view flips the sprite.
+enum CatPlayChoreography {
+    struct Frame: Equatable {
+        let pose: CatHomePose
+        let motion: CatBodyMotion
+        let facingReversed: Bool
+
+        init(pose: CatHomePose, motion: CatBodyMotion, facingReversed: Bool = false) {
+            self.pose = pose
+            self.motion = motion
+            self.facingReversed = facingReversed
+        }
+    }
+
+    /// Paw-swat beats inside the ball/teaser/garden/cuddle timelines (each swat: paw up then back to crouch).
+    static func swatTimes(for style: CatPlayStyle) -> [Double] {
+        switch style {
+        case .ball, .teaser: return [0.58, 0.74]
+        case .cuddle: return [0.24, 0.40, 0.56, 0.72]
+        case .garden: return [0.42, 0.60, 0.76]
+        case .scratch: return []
+        }
+    }
+
+    /// Pull-stroke midpoints for the floor scratcher (wood_4): four reach/pull strokes across `0.14..<0.86`.
+    static let scratchStrokes = 4
+    static let scratchWindow: ClosedRange<Double> = 0.14...0.86
+
+    /// Returns the local stroke phase in `[0, 1)` (0..<0.42 reach, 0.42..<1 pull) or nil outside the window.
+    static func scratchPhase(t: Double) -> Double? {
+        guard t >= scratchWindow.lowerBound, t < scratchWindow.upperBound else { return nil }
+        let span = scratchWindow.upperBound - scratchWindow.lowerBound
+        let local = ((t - scratchWindow.lowerBound) / span) * Double(scratchStrokes)
+        return local - floor(local)
+    }
+
+    static func isTower(_ item: MergeItem) -> Bool {
+        item == MergeItem(chain: .wood, level: 5)
+    }
+
+    static func frame(item: MergeItem, t rawT: Double, side: CGFloat, catSize cs: CGFloat) -> Frame {
+        typealias M = CatInteractionMath
+        let t = M.clamp01(rawT)
+        let s = Double(side)
+        func motion(dx: Double = 0, dy: Double = 0, sx: Double = 1, sy: Double = 1, rot: Double = 0) -> CatBodyMotion {
+            CatBodyMotion(dx: cs * CGFloat(dx) * side, dy: cs * CGFloat(dy), scaleX: CGFloat(sx), scaleY: CGFloat(sy), rot: rot * s)
+        }
+        /// Swat beat: 0.16 long, paw up for the first 60%, back down to `restPose` afterwards.
+        func swatFrame(at t: Double, baseDX: Double, times: [Double], restPose: CatHomePose = .playCrouch) -> Frame? {
+            for start in times where t >= start - 0.04 && t < start + 0.12 {
+                let u = (t - (start - 0.04)) / 0.16
+                if u < 0.6 {
+                    let k = sin((u / 0.6) * .pi)
+                    return Frame(pose: .playSwat, motion: motion(dx: baseDX + 0.03 * k, dy: -0.02 * k, sx: 1 - 0.02 * k, sy: 1 + 0.04 * k, rot: 0.04 * k))
+                }
+                let k = sin(((u - 0.6) / 0.4) * .pi)
+                return Frame(pose: restPose, motion: motion(dx: baseDX, sx: 1 + 0.03 * k, sy: 1 - 0.04 * k))
             }
+            return nil
+        }
+
+        let style = CatPlayStyle.of(item)
+        switch style {
+        case .ball, .teaser:
+            let isTeaser = style == .teaser
+            let leapHeight = isTeaser ? 0.24 : 0.08
+            let leapReach = isTeaser ? 0.10 : 0.16
+            // 1. Lock on + butt wiggle (crouch, rear shimmies faster as the pounce nears).
+            if t < 0.24 {
+                let u = t / 0.24
+                let settle = M.easeOut(min(1, u / 0.35))
+                let wiggle = sin(u * .pi * (4 + 6 * u)) * max(0, (u - 0.3) / 0.7)
+                return Frame(pose: .playCrouch, motion: motion(dx: -0.04 * settle, sx: 1 + 0.02 * settle, sy: 1 - 0.03 * settle, rot: 0.03 * wiggle))
+            }
+            // 2. Pounce arc (low forward pounce for the ball, high upward leap for the dangling teaser).
+            if t < 0.46 {
+                let u = (t - 0.24) / 0.22
+                let arc = sin(u * .pi)
+                let tilt = isTeaser ? (0.06 * arc - 0.03) : (0.18 * arc + 0.06)
+                return Frame(pose: .play, motion: motion(dx: M.lerp(-0.04, leapReach, M.easeOut(u)), dy: -leapHeight * arc, sx: 1 - 0.04 * arc, sy: 1 + 0.05 * arc, rot: tilt))
+            }
+            // 3. Landing squash on the toy.
             if t < 0.54 {
-                let u = (t - 0.18) / 0.36
-                let arc = sin(u * .pi)
-                let takeoff = u < 0.22 ? 1 - easeOut(u / 0.22) : 0
-                let land = u > 0.78 ? sin(((u - 0.78) / 0.22) * .pi) : 0
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.08 * arc),
-                    dy: -CGFloat(arc) * catSize * 0.18,
-                    scaleX: CGFloat(1 + 0.08 * takeoff - 0.06 * arc + 0.07 * land),
-                    scaleY: CGFloat(1 - 0.1 * takeoff + 0.08 * arc - 0.08 * land),
-                    rot: Double(side) * (0.04 * takeoff + 0.08 * arc)
-                )
+                let k = sin(((t - 0.46) / 0.08) * .pi)
+                return Frame(pose: .playCrouch, motion: motion(dx: leapReach, sx: 1 + 0.06 * k, sy: 1 - 0.08 * k))
             }
-            if t < 0.9 {
-                let u = (t - 0.54) / 0.36
-                let arc = sin(u * .pi)
-                let land = u > 0.8 ? sin(((u - 0.8) / 0.2) * .pi) : 0
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.12 * arc),
-                    dy: -CGFloat(arc) * catSize * 0.26,
-                    scaleX: CGFloat(1 - 0.08 * arc + 0.07 * land),
-                    scaleY: CGFloat(1 + 0.11 * arc - 0.08 * land),
-                    rot: Double(side) * 0.1 * arc
-                )
+            // 4. Paw swats while easing back toward the start spot.
+            if t < 0.86 {
+                let base = M.lerp(leapReach, leapReach * 0.55, M.easeInOut((t - 0.54) / 0.32))
+                if let swat = swatFrame(at: t, baseDX: base, times: swatTimes(for: style)) { return swat }
+                return Frame(pose: .playCrouch, motion: motion(dx: base))
             }
-            let u = (t - 0.9) / 0.1
-            let settle = sin(u * .pi) * 0.04
-            return CatBodyMotion(dx: 0, dy: 0, scaleX: CGFloat(1 + settle), scaleY: CGFloat(1 - settle), rot: 0)
+            // 5. Happy settle back home.
+            let u = M.easeOut((t - 0.86) / 0.14)
+            let hop = sin(u * .pi)
+            return Frame(pose: .happy, motion: motion(dx: leapReach * 0.55 * (1 - u), dy: -0.03 * hop))
 
         case .cuddle:
-            if t < 0.16 {
-                let u = t / 0.16
-                let arc = sin(u * .pi)
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.1 * easeOut(u)),
-                    dy: -CGFloat(arc) * catSize * 0.08,
-                    scaleX: CGFloat(1 + 0.05 * arc),
-                    scaleY: CGFloat(1 - 0.06 * arc),
-                    rot: Double(side) * 0.08 * arc
-                )
-            }
-            if t < 0.86 {
-                let u = (t - 0.16) / 0.7
-                let rock = sin(u * .pi * 5)
-                let squash = abs(rock)
-                return CatBodyMotion(
-                    dx: side * catSize * 0.1 + catSize * CGFloat(rock * 0.045),
-                    dy: -CGFloat(squash) * catSize * 0.03,
-                    scaleX: CGFloat(1 + 0.06 * squash),
-                    scaleY: CGFloat(1 - 0.06 * squash),
-                    rot: rock * 0.13
-                )
-            }
-            let u = easeOut((t - 0.86) / 0.14)
-            return CatBodyMotion(dx: side * catSize * CGFloat(0.1 * (1 - u)), dy: -CGFloat(sin(u * .pi)) * catSize * 0.04, scaleX: 1, scaleY: 1, rot: 0)
-
-        case .scratch:
+            // Hug & nuzzle the plush fish tucked between the front paws, kicking with happy squeezed eyes.
             if t < 0.14 {
-                let u = easeOut(t / 0.14)
-                let dip = sin(u * .pi)
-                return CatBodyMotion(dx: side * catSize * CGFloat(0.08 * u), dy: 0, scaleX: CGFloat(1 + 0.04 * dip), scaleY: CGFloat(1 - 0.04 * dip), rot: Double(side) * 0.05 * u)
-            }
-            if isTower && t >= 0.5 && t < 0.68 {
-                let u = (t - 0.5) / 0.18
-                let hop = sin(u * .pi)
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.08 + 0.08 * hop),
-                    dy: -CGFloat(hop) * catSize * 0.22,
-                    scaleX: CGFloat(1 - 0.06 * hop),
-                    scaleY: CGFloat(1 + 0.08 * hop),
-                    rot: Double(side) * 0.05
-                )
+                let u = M.easeOut(t / 0.14)
+                return Frame(pose: .playCrouch, motion: motion(dx: 0.05 * u, dy: -0.02 * sin(u * .pi)))
             }
             if t < 0.86 {
-                let local = ((t - 0.14) / 0.72) * 4
-                let u = local - floor(local)
-                let swipe = sin(u * .pi)
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.08 + 0.045 * swipe),
-                    dy: -CGFloat(swipe) * catSize * 0.025,
-                    scaleX: CGFloat(1 + 0.06 * swipe),
-                    scaleY: CGFloat(1 - 0.07 * swipe),
-                    rot: Double(side) * (0.05 + 0.08 * swipe)
-                )
+                let rock = sin(((t - 0.14) / 0.72) * .pi * 4)
+                let kickBeat = swatTimes(for: .cuddle).first(where: { t >= $0 - 0.04 && t < $0 + 0.10 })
+                if let start = kickBeat {
+                    let u = (t - (start - 0.04)) / 0.14
+                    let k = sin(u * .pi)
+                    return Frame(pose: .scratch2, motion: motion(dx: 0.05 + 0.02 * k, dy: -0.015 * k, sx: 1 + 0.04 * k, sy: 1 - 0.05 * k, rot: rock * 0.05 - 0.04 * k))
+                }
+                return Frame(pose: .playCrouch, motion: motion(dx: 0.05, rot: rock * 0.04))
             }
-            let u = easeOut((t - 0.86) / 0.14)
-            return CatBodyMotion(dx: side * catSize * CGFloat(0.08 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: Double(side) * 0.05 * (1 - u))
+            let u = M.easeOut((t - 0.86) / 0.14)
+            return Frame(pose: .happy, motion: motion(dx: 0.05 * (1 - u)))
 
-        case .garden:
-            if t < 0.28 {
-                let u = t / 0.28
-                let sniff = sin(u * .pi * 2)
-                let approach = easeOut(u)
-                return CatBodyMotion(
-                    dx: side * catSize * CGFloat(0.06 * approach + 0.02 * max(0, sniff)),
-                    dy: 0,
-                    scaleX: CGFloat(1 + 0.03 * abs(sniff)),
-                    scaleY: CGFloat(1 - 0.03 * abs(sniff)),
-                    rot: Double(side) * (0.06 * sin(u * .pi) + 0.04 * sniff)
-                )
+        case .scratch where isTower(item):
+            // Cat tree: crouch beside the base, leap up onto the top pink perch, swat, then turn & hop down.
+            if t < 0.18 {
+                let u = t / 0.18
+                let wiggle = sin(u * .pi * 8) * max(0, (u - 0.4) / 0.6)
+                return Frame(pose: .playCrouch, motion: motion(dx: -0.10 * M.easeOut(u), sy: 1 - 0.03 * M.easeOut(u), rot: 0.03 * wiggle))
+            }
+            if t < 0.40 {
+                let u = (t - 0.18) / 0.22
+                let e = M.easeInOut(u)
+                return Frame(pose: .play, motion: motion(dx: M.lerp(-0.10, 0.33, e), dy: M.lerp(0, -0.35, e) - 0.11 * sin(u * .pi), rot: 0.05 * sin(u * .pi)))
+            }
+            if t < 0.72 {
+                let perchDY = -0.35
+                if let swat = swatFrame(at: t, baseDX: 0.33, times: [0.56]) {
+                    return Frame(pose: swat.pose, motion: CatBodyMotion(dx: swat.motion.dx, dy: swat.motion.dy + cs * CGFloat(perchDY), scaleX: swat.motion.scaleX, scaleY: swat.motion.scaleY, rot: swat.motion.rot))
+                }
+                let land = t < 0.46 ? sin(((t - 0.40) / 0.06) * .pi) : 0
+                return Frame(pose: t < 0.46 ? .playCrouch : .happy, motion: motion(dx: 0.33, dy: perchDY, sx: 1 + 0.05 * land, sy: 1 - 0.07 * land))
             }
             if t < 0.88 {
-                let u = (t - 0.28) / 0.6
-                let env = min(1, min(u / 0.15, (1 - u) / 0.22))
-                let sway = sin(u * .pi * 4) * easeInOut(env)
-                let bounce = abs(sway)
-                return CatBodyMotion(
-                    dx: side * catSize * 0.06 + catSize * CGFloat(sway * 0.05),
-                    dy: -CGFloat(bounce) * catSize * 0.05,
-                    scaleX: CGFloat(1 - 0.03 * bounce),
-                    scaleY: CGFloat(1 + 0.04 * bounce),
-                    rot: sway * 0.15
+                let u = (t - 0.72) / 0.16
+                let e = M.easeInOut(u)
+                return Frame(
+                    pose: .play,
+                    motion: motion(dx: M.lerp(0.33, -0.04, e), dy: M.lerp(-0.35, 0, e) - 0.09 * sin(u * .pi), rot: -0.14 * sin(u * .pi)),
+                    facingReversed: true
                 )
             }
-            let u = easeOut((t - 0.88) / 0.12)
-            return CatBodyMotion(dx: side * catSize * CGFloat(0.06 * (1 - u)), dy: 0, scaleX: 1, scaleY: 1, rot: 0)
+            let u = (t - 0.88) / 0.12
+            let k = sin(u * .pi)
+            return Frame(pose: .happy, motion: motion(dx: -0.04 * (1 - u), sx: 1 + 0.04 * k, sy: 1 - 0.05 * k))
+
+        case .scratch:
+            // Floor scratcher: step back slightly as the pad lands in front, then four reach/pull scratch strokes.
+            if t < scratchWindow.lowerBound {
+                let u = M.easeOut(t / scratchWindow.lowerBound)
+                return Frame(pose: .happy, motion: motion(dx: M.lerp(-0.08, 0.0, u)))
+            }
+            if let phase = scratchPhase(t: t) {
+                if phase < 0.42 {
+                    let k = M.easeOut(phase / 0.42)
+                    return Frame(pose: .scratch1, motion: motion(dx: 0.01 + 0.04 * k, dy: -0.008 * k, sx: 1 + 0.03 * k, sy: 1 - 0.02 * k))
+                }
+                let k = sin(((phase - 0.42) / 0.58) * .pi)
+                return Frame(pose: .scratch2, motion: motion(dx: 0.05 - 0.05 * k, dy: 0.014 * k, sx: 1 - 0.03 * k, sy: 1 + 0.03 * k, rot: -0.03 * k))
+            }
+            let u = M.easeOut((t - scratchWindow.upperBound) / (1 - scratchWindow.upperBound))
+            let hop = sin(u * .pi)
+            return Frame(pose: .happy, motion: motion(dx: M.lerp(-0.04, 0.0, u), dy: -0.025 * hop))
+
+        case .garden:
+            // Sniff the plant up close, then bat playfully at drifting petals/leaves above it.
+            if t < 0.36 {
+                let u = t / 0.36
+                let sniff = sin(u * .pi * 6) * 0.5 + 0.5
+                return Frame(pose: .playCrouch, motion: motion(dx: 0.04 * M.easeOut(u) + 0.012 * sniff, sy: 1 - 0.025 * sniff))
+            }
+            if t < 0.88 {
+                if let swat = swatFrame(at: t, baseDX: 0.04, times: swatTimes(for: .garden), restPose: .scratch2) { return swat }
+                return Frame(pose: .scratch2, motion: motion(dx: 0.04))
+            }
+            let u = M.easeOut((t - 0.88) / 0.12)
+            return Frame(pose: .happy, motion: motion(dx: 0.04 * (1 - u)))
         }
     }
 }
 
 /// Renders the animated food/toy prop & lightweight vector particles (steam, crumbs, hit bursts, scratch arcs, leaves)
 /// in the cat's local coordinate space (centered at cat sprite midpoint).
-private struct CatInteractPropOverlay: View {
+struct CatInteractPropOverlay: View {
+    enum Layer { case behind, front }
+
     let cat: CatID
     let stage: CatGrowthStage
     let kind: CatInteractionKind
@@ -2216,15 +2265,20 @@ private struct CatInteractPropOverlay: View {
     let t: Double
     let side: CGFloat
     let catSize: CGFloat
+    var layer: Layer = .front
 
     var body: some View {
         ZStack {
-            if kind == .eat {
-                eatPropLayer
+            if layer == .behind {
+                behindPropLayer
             } else {
-                playPropLayer
+                if kind == .eat {
+                    eatPropLayer
+                } else {
+                    playPropLayer
+                }
+                effectsCanvas
             }
-            effectsCanvas
         }
         .frame(width: catSize * 1.9, height: catSize * 1.5)
     }
@@ -2290,108 +2344,58 @@ private struct CatInteractPropOverlay: View {
         let style = CatPlayStyle.of(item)
         let propSize = max(34, min(50, catSize * 0.34))
         let floorY = catSize * 0.34
-        let fromX = side * catSize * 0.10
-        let fromY = catSize * 0.58
 
         switch style {
         case .ball:
-            let hit1X = side * catSize * 0.34
-            let hit2X = side * catSize * 0.38
-            let farX = side * catSize * 0.62
-            let groundY = floorY - propSize * 0.36
-            let hitY = floorY - catSize * 0.38
-            let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
-                if t < 0.16 {
-                    let u = t / 0.16
-                    let e = CatInteractionMath.easeOut(u)
-                    return (
-                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(hit1X), e)),
-                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(groundY), e) - sin(u * .pi) * 48),
-                        Double(side) * u * 3.2, 1, 1, 1
-                    )
-                } else if t < 0.32 {
-                    let u = (t - 0.16) / 0.16
-                    let sq = u < 0.25 ? sin((u / 0.25) * .pi) : 0
-                    return (
-                        hit1X,
-                        CGFloat(CatInteractionMath.lerp(Double(groundY), Double(hitY), CatInteractionMath.easeOut(u))),
-                        Double(side) * (3.2 + u * 2.2),
-                        CGFloat(1 + 0.16 * sq), CGFloat(1 - 0.16 * sq), 1
-                    )
-                } else if t < 0.68 {
-                    let u = (t - 0.32) / 0.36
-                    let hit = u < 0.14 ? sin((u / 0.14) * .pi) : 0
-                    if u < 0.55 {
-                        let k = u / 0.55
-                        return (
-                            CGFloat(CatInteractionMath.lerp(Double(hit1X), Double(farX), CatInteractionMath.easeOut(k))),
-                            CGFloat(CatInteractionMath.lerp(Double(hitY), Double(groundY), k * k) - sin(k * .pi) * 18),
-                            Double(side) * (5.4 + u * 7.5), CGFloat(1 - 0.18 * hit), CGFloat(1 + 0.18 * hit), 1
-                        )
-                    } else {
-                        let k = (u - 0.55) / 0.45
-                        return (
-                            CGFloat(CatInteractionMath.lerp(Double(farX), Double(hit2X), CatInteractionMath.easeInOut(k))),
-                            CGFloat(CatInteractionMath.lerp(Double(groundY), Double(hitY), CatInteractionMath.easeOut(k))),
-                            Double(side) * (5.4 + u * 7.5), 1, 1, 1
-                        )
-                    }
-                } else {
-                    let u = (t - 0.68) / 0.32
-                    let k = min(1, u * 1.15)
-                    let alpha = t > 0.86 ? max(0, 1 - (t - 0.86) / 0.14) : 1
-                    return (
-                        CGFloat(CatInteractionMath.lerp(Double(hit2X), Double(farX), CatInteractionMath.easeOut(k))),
-                        CGFloat(CatInteractionMath.lerp(Double(hitY), Double(groundY), k * k) - sin(min(1, u) * .pi) * 14),
-                        Double(side) * (12.9 + u * 6.5), 1, 1, alpha
-                    )
-                }
-            }()
+            let state = CatPlayPropPath.ball(t: t, side: side, catSize: catSize, propSize: propSize)
             Image(item.assetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: propSize, height: propSize)
-                .scaleEffect(x: state.sx, y: state.sy)
+                .scaleEffect(x: state.sx, y: state.sy, anchor: .bottom)
                 .rotationEffect(.radians(state.rot))
                 .opacity(state.alpha)
                 .offset(x: state.x, y: state.y)
 
         case .teaser:
-            let enter = t < 0.16 ? CatInteractionMath.easeOut(t / 0.16) : 1
-            let exit = t > 0.88 ? max(0, 1 - (t - 0.88) / 0.12) : 1
-            let lift = t < 0.44 ? 0 : (t < 0.64 ? CatInteractionMath.easeInOut((t - 0.44) / 0.2) : 1)
-            let sway = sin(t * .pi * 5) * 8
-            let hit1 = (t > 0.35 && t < 0.51) ? sin(((t - 0.35) / 0.16) * .pi) : 0
-            let hit2 = (t > 0.71 && t < 0.87) ? sin(((t - 0.71) / 0.16) * .pi) : 0
-            let tx = Double(side * catSize * 0.34) + sway
-            let ty = CatInteractionMath.lerp(Double(-catSize * 0.14), Double(-catSize * 0.30), lift) + cos(t * .pi * 5) * 4
-            let x = CGFloat(CatInteractionMath.lerp(Double(fromX), tx, enter)) + side * CGFloat(hit1 * 14 + hit2 * 16)
-            let y = CGFloat(CatInteractionMath.lerp(Double(fromY), ty, enter) - (hit1 * 12 + hit2 * 16))
-            let rot = -Double(side) * 0.15 + sway * 0.012 + Double(side) * (hit1 * 0.4 + hit2 * 0.45)
+            let state = CatPlayPropPath.teaser(t: t, side: side, catSize: catSize)
             Image(item.assetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: propSize * 1.05, height: propSize * 1.05)
-                .rotationEffect(.radians(rot))
-                .opacity(exit)
-                .offset(x: x, y: y)
+                .rotationEffect(.radians(state.rot))
+                .opacity(state.alpha)
+                .offset(x: state.x, y: state.y)
 
         case .cuddle:
-            let holdX = side * catSize * 0.24
-            let holdY = floorY - catSize * 0.18
+            let holdX = side * catSize * 0.31
+            let holdY = catSize * 0.30
             let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
-                if t < 0.16 {
-                    let u = t / 0.16
+                if t < 0.14 {
+                    let u = t / 0.14
                     let e = CatInteractionMath.easeOut(u)
                     return (
-                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(holdX), e)),
-                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(holdY), e) - sin(u * .pi) * 44),
-                        CatInteractionMath.lerp(-Double(side) * 0.4, 0, e), 1, 1, 1
+                        holdX,
+                        CGFloat(CatInteractionMath.lerp(Double(holdY - catSize * 0.14), Double(holdY), e)),
+                        CatInteractionMath.lerp(-Double(side) * 0.25, 0, e), 1, 1, min(1, u * 1.4)
                     )
                 } else if t < 0.86 {
-                    let u = (t - 0.16) / 0.7
-                    let rock = sin(u * .pi * 5)
-                    return (holdX + CGFloat(rock) * catSize * 0.05, holdY - CGFloat(abs(rock)) * 4, rock * 0.26, CGFloat(1 + 0.08 * abs(rock)), CGFloat(1 - 0.08 * abs(rock)), 1)
+                    // Plush fish squishes and rocks between the front paws on each bunny-kick beat.
+                    let kick = CatPlayChoreography.swatTimes(for: .cuddle)
+                        .map { start -> Double in
+                            let u = (t - (start - 0.04)) / 0.14
+                            return (u > 0 && u < 1) ? sin(u * .pi) : 0
+                        }
+                        .max() ?? 0
+                    let rock = sin(((t - 0.14) / 0.72) * .pi * 4)
+                    return (
+                        holdX + side * CGFloat(kick) * catSize * 0.04,
+                        holdY - CGFloat(kick) * 4,
+                        rock * 0.14 + Double(side) * kick * 0.22,
+                        CGFloat(1 - 0.10 * kick),
+                        CGFloat(1 + 0.10 * kick),
+                        1
+                    )
                 } else {
                     return (holdX, holdY, 0, 1, 1, max(0, 1 - (t - 0.86) / 0.14))
                 }
@@ -2406,48 +2410,29 @@ private struct CatInteractPropOverlay: View {
                 .offset(x: state.x, y: state.y)
 
         case .scratch:
-            let targetX = side * catSize * 0.34
-            let targetY = floorY - propSize * 0.36
-            let state: (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double) = {
+            // Scratcher / cat tree render BEHIND the cat (see `behindPropLayer`) so paws sit on top.
+            EmptyView()
+
+        case .garden:
+            let targetX = side * catSize * 0.42
+            let targetY = catSize * 0.28
+            let state: (x: CGFloat, y: CGFloat, rot: Double, alpha: Double) = {
                 if t < 0.14 {
                     let u = t / 0.14
                     let e = CatInteractionMath.easeOut(u)
                     return (
-                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(targetX), e)),
-                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(targetY), e) - sin(u * .pi) * 40),
-                        0, 1, 1, 1
-                    )
-                } else if t < 0.86 {
-                    let local = ((t - 0.14) / 0.72) * 4
-                    let shake = sin((local - floor(local)) * .pi)
-                    return (targetX + side * CGFloat(shake * 3), targetY, Double(side) * 0.06 * shake, CGFloat(1 + 0.08 * shake), CGFloat(1 - 0.08 * shake), 1)
-                } else {
-                    return (targetX, targetY, 0, 1, 1, max(0, 1 - (t - 0.86) / 0.14))
-                }
-            }()
-            Image(item.assetName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: propSize * 1.05, height: propSize * 1.05)
-                .scaleEffect(x: state.sx, y: state.sy)
-                .rotationEffect(.radians(state.rot))
-                .opacity(state.alpha)
-                .offset(x: state.x, y: state.y)
-
-        case .garden:
-            let targetX = side * catSize * 0.34
-            let targetY = floorY - propSize * 0.36
-            let state: (x: CGFloat, y: CGFloat, rot: Double, alpha: Double) = {
-                if t < 0.16 {
-                    let u = t / 0.16
-                    let e = CatInteractionMath.easeOut(u)
-                    return (
-                        CGFloat(CatInteractionMath.lerp(Double(fromX), Double(targetX), e)),
-                        CGFloat(CatInteractionMath.lerp(Double(fromY), Double(targetY), e) - sin(u * .pi) * 40),
-                        0, 1
+                        targetX,
+                        CGFloat(CatInteractionMath.lerp(Double(targetY - catSize * 0.10), Double(targetY), e)),
+                        0, min(1, u * 1.4)
                     )
                 } else if t < 0.88 {
-                    return (targetX, targetY, sin(t * .pi * 4) * 0.06, 1)
+                    let bump = CatPlayChoreography.swatTimes(for: .garden)
+                        .map { start -> Double in
+                            let u = (t - start) / 0.14
+                            return (u > 0 && u < 1) ? sin(u * .pi) : 0
+                        }
+                        .max() ?? 0
+                    return (targetX, targetY, sin(t * .pi * 4) * 0.05 + Double(side) * bump * 0.16, 1)
                 } else {
                     return (targetX, targetY, 0, max(0, 1 - (t - 0.88) / 0.12))
                 }
@@ -2459,6 +2444,22 @@ private struct CatInteractPropOverlay: View {
                 .rotationEffect(.radians(state.rot))
                 .opacity(state.alpha)
                 .offset(x: state.x, y: state.y)
+        }
+    }
+
+    /// Large furniture-like toys (floor scratcher, cat tree) sit on the floor behind the cat.
+    @ViewBuilder
+    private var behindPropLayer: some View {
+        if kind == .play, CatPlayStyle.of(item) == .scratch {
+            let geo = CatPlayPropPath.scratchProp(item: item, t: t, side: side, catSize: catSize)
+            Image(item.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: geo.size, height: geo.size)
+                .scaleEffect(x: side < 0 ? -1 : 1, y: 1)
+                .scaleEffect(x: geo.sx, y: geo.sy, anchor: .bottom)
+                .opacity(geo.alpha)
+                .offset(x: geo.x, y: geo.y)
         }
     }
 
@@ -2515,33 +2516,33 @@ private struct CatInteractPropOverlay: View {
             }
 
             let style = CatPlayStyle.of(item)
+            let gold = Color(red: 1, green: 0.8, blue: 0.3)
             switch style {
             case .ball:
-                let hits: [(Double, CGFloat, CGFloat)] = [
-                    (0.32, midX + side * catSize * 0.34, midY - catSize * 0.04),
-                    (0.68, midX + side * catSize * 0.38, midY - catSize * 0.04),
-                ]
-                for (hitAt, hx, hy) in hits {
-                    let ht = (t - hitAt) / 0.22
+                let propSize = max(34, min(50, catSize * 0.34))
+                for hitAt in [0.46] + CatPlayChoreography.swatTimes(for: .ball) {
+                    let ht = (t - hitAt) / 0.20
                     if ht > 0 && ht < 1 {
+                        let ball = CatPlayPropPath.ball(t: hitAt, side: side, catSize: catSize, propSize: propSize)
+                        let hx = midX + ball.x
+                        let hy = midY + ball.y - propSize * 0.3
                         let e = CatInteractionMath.easeOut(ht)
-                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(14 * e), cy: hy - CGFloat(16 * e), r: CGFloat(7 * (1 - ht * 0.3)), color: Color(red: 1, green: 0.8, blue: 0.3).opacity(1 - ht))
+                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(14 * e), cy: hy - CGFloat(16 * e), r: CGFloat(7 * (1 - ht * 0.3)), color: gold.opacity(1 - ht))
                         drawSparkle(in: &ctx, cx: hx - side * CGFloat(10 * e), cy: hy - CGFloat(10 * e), r: CGFloat(5 * (1 - ht * 0.3)), color: RoomTheme.coral.opacity(1 - ht))
                     }
                 }
             case .teaser:
-                for hitAt in [0.35, 0.71] {
-                    let ht = (t - hitAt) / 0.22
+                for hitAt in [0.36] + CatPlayChoreography.swatTimes(for: .teaser) {
+                    let ht = (t - hitAt) / 0.20
                     if ht > 0 && ht < 1 {
+                        let wand = CatPlayPropPath.teaser(t: hitAt, side: side, catSize: catSize)
                         let e = CatInteractionMath.easeOut(ht)
-                        let hx = midX + side * catSize * 0.34
-                        let hy = midY - catSize * (hitAt < 0.5 ? 0.14 : 0.30)
-                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(12 * e), cy: hy - CGFloat(12 * e), r: CGFloat(6 * (1 - ht * 0.3)), color: Color(red: 1, green: 0.8, blue: 0.3).opacity(1 - ht))
+                        drawSparkle(in: &ctx, cx: midX + wand.x + side * CGFloat(12 * e), cy: midY + wand.y - CGFloat(12 * e), r: CGFloat(6 * (1 - ht * 0.3)), color: gold.opacity(1 - ht))
                     }
                 }
             case .cuddle:
-                let holdX = midX + side * catSize * 0.24
-                let holdY = midY + catSize * 0.16
+                let holdX = midX + side * catSize * 0.34
+                let holdY = midY + catSize * 0.18
                 for k in 0..<3 {
                     let ht = (t - (0.22 + Double(k) * 0.2)) / 0.34
                     if ht > 0 && ht < 1 {
@@ -2551,40 +2552,57 @@ private struct CatInteractPropOverlay: View {
                         drawMiniHeart(in: &ctx, cx: hx, cy: hy, s: CGFloat(6.5 - Double(k) * 0.6), color: RoomTheme.heartPink.opacity(1 - ht))
                     }
                 }
+            case .scratch where CatPlayChoreography.isTower(item):
+                for (hitAt, dy) in [(0.40, -0.02), (0.56, -0.22)] {
+                    let ht = (t - hitAt) / 0.20
+                    if ht > 0 && ht < 1 {
+                        let e = CatInteractionMath.easeOut(ht)
+                        let hx = midX + side * catSize * 0.48
+                        let hy = midY + catSize * CGFloat(dy)
+                        drawSparkle(in: &ctx, cx: hx + side * CGFloat(10 * e), cy: hy - CGFloat(12 * e), r: CGFloat(6 * (1 - ht * 0.3)), color: gold.opacity(1 - ht))
+                    }
+                }
             case .scratch:
-                let tx = midX + side * catSize * 0.34
-                let ty = midY + catSize * 0.18
-                for k in 0..<4 {
-                    let kt = (t - (0.14 + (Double(k) / 4.0) * 0.72)) / 0.18
+                // Claw streaks + cardboard flakes right under the front paws on every pull stroke.
+                let pad = CatPlayPropPath.scratchProp(item: item, t: t, side: side, catSize: catSize)
+                let tx = midX + pad.x - side * pad.size * 0.05
+                let ty = midY + pad.y + pad.size * 0.04
+                let window = CatPlayChoreography.scratchWindow
+                let stroke = (window.upperBound - window.lowerBound) / Double(CatPlayChoreography.scratchStrokes)
+                for k in 0..<CatPlayChoreography.scratchStrokes {
+                    let pullStart = window.lowerBound + (Double(k) + 0.42) * stroke
+                    let kt = (t - pullStart) / (stroke * 0.92)
                     if kt > 0 && kt < 1 {
-                        let alpha = sin(kt * .pi) * 0.85
+                        let alpha = sin(kt * .pi)
+                        let drag = CGFloat(CatInteractionMath.easeOut(min(1, kt * 1.6)))
                         for i in -1...1 {
-                            let ox = tx + CGFloat(i * 7)
-                            let oy = ty - 4 + CGFloat(i * 3)
+                            let ox = tx + CGFloat(i) * 7
+                            let oy = ty + CGFloat(i) * 2.5
                             var p = Path()
-                            p.move(to: CGPoint(x: ox - side * 8, y: oy - 9))
-                            p.addQuadCurve(to: CGPoint(x: ox + side * 8, y: oy + 9), control: CGPoint(x: ox, y: oy - 2))
-                            ctx.stroke(p, with: .color(Color(red: 1, green: 0.97, blue: 0.91).opacity(alpha)), lineWidth: 2.2)
+                            p.move(to: CGPoint(x: ox + side * 12, y: oy - 3))
+                            p.addLine(to: CGPoint(x: ox + side * (12 - 22 * drag), y: oy + 2))
+                            ctx.stroke(p, with: .color(Color(red: 0.50, green: 0.33, blue: 0.19).opacity(alpha * 0.85)), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                            ctx.stroke(p, with: .color(Color(red: 1.0, green: 0.96, blue: 0.86).opacity(alpha * 0.95)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
                         }
-                        drawCrumbs(in: &ctx, cx: tx, cy: ty, t: kt, seed: k, colors: [Color(red: 0.90, green: 0.80, blue: 0.65), Color(red: 0.81, green: 0.64, blue: 0.43)], spread: 0.8)
+                        drawCrumbs(in: &ctx, cx: tx - side * 8, cy: ty - 2, t: kt, seed: k, colors: [Color(red: 0.94, green: 0.82, blue: 0.62), Color(red: 0.80, green: 0.58, blue: 0.34), Color(red: 1.0, green: 0.93, blue: 0.78)], spread: 0.85)
                     }
                 }
             case .garden:
-                let tx = midX + side * catSize * 0.34
-                let ty = midY + catSize * 0.18
+                let tx = midX + side * catSize * 0.42
+                let ty = midY + catSize * 0.16
                 let leafColors: [Color] = item.level == 3
-                    ? [Color(red: 0.49, green: 0.77, blue: 0.51), Color(red: 0.62, green: 0.85, blue: 0.62)]
-                    : [Color(red: 0.90, green: 0.66, blue: 0.76), Color(red: 0.96, green: 0.82, blue: 0.55), Color(red: 0.62, green: 0.85, blue: 0.62)]
-                for k in 0..<5 {
-                    let pt = (t - (0.16 + Double(k) * 0.12)) / 0.44
+                    ? [Color(red: 0.42, green: 0.75, blue: 0.45), Color(red: 0.60, green: 0.86, blue: 0.58)]
+                    : [Color(red: 0.93, green: 0.58, blue: 0.70), Color(red: 0.98, green: 0.80, blue: 0.44), Color(red: 0.56, green: 0.84, blue: 0.58)]
+                for k in 0..<6 {
+                    let pt = (t - (0.20 + Double(k) * 0.10)) / 0.46
                     if pt > 0 && pt < 1 {
                         let e = CatInteractionMath.easeOut(pt)
-                        let px = CGFloat(CatInteractionMath.lerp(Double(tx), Double(midX + CGFloat(k - 2) * 14), e) + sin(pt * .pi * 2.5 + Double(k)) * 8)
-                        let py = ty - 8 - CGFloat(e) * (catSize * 0.50)
+                        let px = CGFloat(CatInteractionMath.lerp(Double(tx), Double(midX + side * catSize * 0.34 + CGFloat(k - 2) * 10), e) + sin(pt * .pi * 2.5 + Double(k)) * 10)
+                        let py = ty - 12 - CGFloat(e) * (catSize * 0.48)
                         var leaf = ctx
                         leaf.translateBy(x: px, y: py)
-                        leaf.rotate(by: .radians(pt * 3 + Double(k)))
-                        leaf.fill(Path(ellipseIn: CGRect(x: -4.5, y: -2.5, width: 9, height: 5)), with: .color(leafColors[k % leafColors.count].opacity(1 - pt)))
+                        leaf.rotate(by: .radians(pt * 3.2 + Double(k)))
+                        leaf.fill(Path(ellipseIn: CGRect(x: -5.5, y: -3, width: 11, height: 6)), with: .color(leafColors[k % leafColors.count].opacity(1 - pt * 0.85)))
                     }
                 }
             }
@@ -2620,5 +2638,135 @@ private struct CatInteractPropOverlay: View {
         p.addCurve(to: CGPoint(x: cx, y: cy - s * 0.4), control1: CGPoint(x: cx - s, y: cy - s * 0.3), control2: CGPoint(x: cx - s * 0.9, y: cy - s))
         p.addCurve(to: CGPoint(x: cx, y: cy + s * 0.35), control1: CGPoint(x: cx + s * 0.9, y: cy - s), control2: CGPoint(x: cx + s, y: cy - s * 0.3))
         ctx.fill(p, with: .color(color))
+    }
+}
+
+
+/// Shared prop trajectories so the toy sprite, hit sparkles, and cat choreography stay in sync.
+enum CatPlayPropPath {
+    typealias PropState = (x: CGFloat, y: CGFloat, rot: Double, sx: CGFloat, sy: CGFloat, alpha: Double)
+
+    /// Ball rolls in, cat pounces onto it (t≈0.46), then pops it up into two raised-paw swats before it rolls away.
+    static func ball(t: Double, side: CGFloat, catSize cs: CGFloat, propSize: CGFloat) -> PropState {
+        typealias M = CatInteractionMath
+        let groundY = cs * 0.34 - propSize * 0.36
+        func x(_ v: Double) -> Double { v * Double(cs) }
+        var px: Double
+        var lift: Double = 0
+        var sx: CGFloat = 1
+        var sy: CGFloat = 1
+        var alpha = 1.0
+        if t < 0.24 {
+            // Rolls in from the side and settles right in front of the crouching cat.
+            px = M.lerp(x(0.76), x(0.46), M.easeOut(t / 0.24))
+            alpha = min(1, t / 0.08)
+        } else if t < 0.46 {
+            px = x(0.46) + sin(((t - 0.24) / 0.22) * .pi * 2) * 1.5
+        } else if t < 0.54 {
+            let u = (t - 0.46) / 0.08
+            let press = sin(u * .pi)
+            sx = CGFloat(1 + 0.22 * press)
+            sy = CGFloat(1 - 0.22 * press)
+            px = x(0.46)
+        } else if t < 0.70 {
+            // Pops up right into the raised paw at t≈0.58, then arcs out and bounces back toward the cat.
+            let u = (t - 0.54) / 0.16
+            if u < 0.45 {
+                let k = u / 0.45
+                px = M.lerp(x(0.46), x(0.56), M.easeOut(k))
+                lift = sin(k * .pi) * 0.25
+            } else {
+                let k = (u - 0.45) / 0.55
+                px = M.lerp(x(0.56), x(0.44), M.easeInOut(k))
+                lift = sin(k * .pi) * 0.08
+            }
+        } else if t < 0.80 {
+            // Second pop-up right into the raised paw at t≈0.74.
+            let u = (t - 0.70) / 0.10
+            px = M.lerp(x(0.44), x(0.54), M.easeOut(u))
+            lift = sin(u * .pi) * 0.22
+        } else {
+            // Skips away cleanly inside the overlay bounds and fades out as the cat settles.
+            let u = min(1, (t - 0.80) / 0.14)
+            px = M.lerp(x(0.54), x(0.76), M.easeOut(u))
+            lift = sin(u * .pi) * 0.09
+            alpha = t > 0.84 ? max(0, 1 - (t - 0.84) / 0.10) : 1
+        }
+        let xPx = CGFloat(px) * side
+        let rot = Double(xPx) / Double(max(1, propSize * 0.5))
+        return (xPx, groundY - CGFloat(lift) * cs, rot, sx, sy, alpha)
+    }
+
+    /// Feather teaser dangled from above: high for the pounce hit, then lowered for the paw swats.
+    static func teaser(t: Double, side: CGFloat, catSize cs: CGFloat) -> PropState {
+        typealias M = CatInteractionMath
+        let enter = t < 0.14 ? M.easeOut(t / 0.14) : 1
+        let fadeIn = min(1, t / 0.10)
+        let exit = t > 0.84 ? max(0, 1 - (t - 0.84) / 0.10) : 1
+        let lower = t < 0.46 ? 0 : (t < 0.56 ? M.easeInOut((t - 0.46) / 0.10) : 1)
+        let hits = [0.36] + CatPlayChoreography.swatTimes(for: .teaser)
+        let jerk = hits.map { start -> Double in
+            let u = (t - start) / 0.14
+            return (u > 0 && u < 1) ? sin(u * .pi) : 0
+        }.max() ?? 0
+        let sway = sin(t * .pi * 5) * 0.02
+        let hx = M.lerp(0.32, 0.42, lower) + sway + 0.06 * jerk
+        let hy = M.lerp(-0.35, -0.15, lower) - 0.05 * jerk + cos(t * .pi * 5) * 0.012
+        let x = CGFloat(hx) * cs * side
+        let y = CGFloat(M.lerp(-0.56, hy, enter)) * cs
+        let rot = -Double(side) * 0.15 + sway * 0.6 + Double(side) * 0.45 * jerk
+        return (x, y, rot, 1, 1, fadeIn * exit)
+    }
+
+    /// Floor scratcher (wood_4) sits under the outstretched paws; the cat tree (wood_5) stands beside the cat.
+    static func scratchProp(item: MergeItem, t: Double, side: CGFloat, catSize cs: CGFloat) -> (x: CGFloat, y: CGFloat, size: CGFloat, sx: CGFloat, sy: CGFloat, alpha: Double) {
+        let floorY = cs * 0.40
+        let appear = min(1, t / 0.10)
+        let alpha = t > 0.90 ? max(0, 1 - (t - 0.90) / 0.10) : appear
+        let drop = (1 - CatInteractionMath.easeOut(appear)) * Double(cs) * 0.06
+        if CatPlayChoreography.isTower(item) {
+            let size = cs * 1.06
+            // Base sits on the floor; tall pink top perch aligns under dx = 0.33, dy = -0.35.
+            return (side * cs * 0.44, floorY - size * 0.34 - CGFloat(drop), size, 1, 1, alpha)
+        }
+        let size = cs * 0.68
+        var squish: CGFloat = 0
+        var pullShift: CGFloat = 0
+        if let phase = CatPlayChoreography.scratchPhase(t: t), phase >= 0.42 {
+            let k = CGFloat(sin(((phase - 0.42) / 0.58) * .pi))
+            squish = k * 0.035
+            pullShift = k * cs * 0.018
+        }
+        return (side * cs * 0.38 - side * pullShift, cs * 0.275 - CGFloat(drop), size, 1 + squish, 1 - squish, alpha)
+    }
+}
+
+/// Falls back to the closest legacy pose if a new play frame isn't bundled for a cat variant,
+/// so a missing sprite can never render as an empty image.
+enum CatPlayFrameAssets {
+    private static let fallbacks: [(suffix: String, legacy: String)] = [
+        ("_play_crouch", "_happy"),
+        ("_play_swat", "_play"),
+        ("_scratch_1", "_happy"),
+        ("_scratch_2", "_happy"),
+    ]
+
+    @MainActor private static var cache: [String: String] = [:]
+
+    /// The legacy kitten / Xueqiu leap sprites were drawn much smaller than every other pose; enlarge them
+    /// during play so crouch -> leap -> swat doesn't visibly shrink the cat mid-pounce.
+    static func poseScale(_ name: String) -> CGFloat {
+        name == "cat_play" || name == "cat_xueqiu_play" ? 1.3 : 1
+    }
+
+    @MainActor
+    static func resolved(_ name: String) -> String {
+        if let hit = cache[name] { return hit }
+        var result = name
+        if let rule = fallbacks.first(where: { name.hasSuffix($0.suffix) }), UIImage(named: name) == nil {
+            result = String(name.dropLast(rule.suffix.count)) + rule.legacy
+        }
+        cache[name] = result
+        return result
     }
 }

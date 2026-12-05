@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "cat_adult_play_crouch.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

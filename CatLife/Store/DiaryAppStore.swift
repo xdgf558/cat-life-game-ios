@@ -17,6 +17,12 @@ enum CatHomePose: String, Equatable {
     case eat
     case eat1 = "eat_1"
     case eat2 = "eat_2"
+    /// Toy play frames (all face right like `play`): hunting crouch, raised-paw swat, and the two
+    /// stretch-and-scratch strokes on a floor scratcher.
+    case playCrouch = "play_crouch"
+    case playSwat = "play_swat"
+    case scratch1 = "scratch_1"
+    case scratch2 = "scratch_2"
 
     func assetName(stage: CatGrowthStage = .kitten, cat: CatID = .primary) -> String {
         if cat == .xueqiu {
@@ -67,7 +73,8 @@ enum CatPlayStyle: String, Equatable, Sendable {
 
 struct CatInteractionAnim: Equatable, Sendable {
     static let eatDuration: TimeInterval = 1.6
-    static let playDuration: TimeInterval = 1.5
+    /// Long enough for a readable crouch -> pounce -> paw-swat rhythm instead of a single 1.5 s hop.
+    static let playDuration: TimeInterval = 2.2
 
     let id: UUID
     let kind: CatInteractionKind
