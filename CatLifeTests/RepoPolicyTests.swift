@@ -76,21 +76,37 @@ final class RepoPolicyTests: XCTestCase {
     }
 
     func testTrilingualFormatSpecifiersMatchAcrossAllLanguages() throws {
-        let regex = try NSRegularExpression(pattern: #"%(?:\d+\$)?(?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF]"#)
-        let posRegex = try NSRegularExpression(pattern: #"%\d+\$"#)
+        let regex = try NSRegularExpression(pattern: #"%(?:(\d+)\$)?((?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF])"#)
 
         func specs(in value: String) -> [String] {
             let cleaned = value.replacingOccurrences(of: "%%", with: "")
             let ns = cleaned as NSString
             let matches = regex.matches(in: cleaned, range: NSRange(location: 0, length: ns.length))
-            let raw = matches.map { ns.substring(with: $0.range) }
-            if raw.contains(where: { $0.contains("$") }) {
-                return raw.map { item in
-                    let r = NSRange(location: 0, length: (item as NSString).length)
-                    return posRegex.stringByReplacingMatches(in: item, range: r, withTemplate: "%")
-                }.sorted()
+            guard !matches.isEmpty else { return [] }
+            let hasPositional = matches.contains { $0.range(at: 1).location != NSNotFound }
+            if !hasPositional {
+                return matches.map { "%" + ns.substring(with: $0.range(at: 2)) }
             }
-            return raw
+            var slots: [Int: String] = [:]
+            var seq = 1
+            for match in matches {
+                let conv = "%" + ns.substring(with: match.range(at: 2))
+                let idx: Int
+                if match.range(at: 1).location != NSNotFound,
+                   let parsed = Int(ns.substring(with: match.range(at: 1))) {
+                    guard parsed > 0 else { return ["INVALID_POS_\(parsed):\(conv)"] }
+                    idx = parsed
+                } else {
+                    idx = seq
+                    seq += 1
+                }
+                if let existing = slots[idx], existing != conv {
+                    return ["CONFLICT_POS_\(idx):\(existing)!=\(conv)"]
+                }
+                slots[idx] = conv
+            }
+            let maxIdx = slots.keys.max() ?? 0
+            return (1...maxIdx).map { slots[$0] ?? "MISSING" }
         }
 
         let zh = GameStrings.chinese

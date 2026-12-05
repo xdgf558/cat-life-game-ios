@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import plistlib
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -90,12 +91,46 @@ class RepoRulesTests(unittest.TestCase):
             rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
             self.assertIn("debug-only-test-hooks", rules)
 
+    def test_catches_release_reachable_debug_disjunctions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Store" / "BadOr.swift").write_text(
+                "#if DEBUG || os(iOS)\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "GoodAnd.swift").write_text(
+                "#if DEBUG && os(iOS)\nlet ok = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "debug-only-test-hooks"]
+            self.assertEqual([v.path for v in violations], ["CatLife/Store/BadOr.swift"])
+
     def test_catches_trilingual_format_and_key_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_minimal_valid_repo(root)
             (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
                 'let dict = [\n    "greeting": "Hi %@",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n', encoding="utf-8"
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("trilingual-parity", rules)
+
+    def test_positional_format_specifiers_allow_reorder_and_catch_type_swap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            # Valid reorder: arg 1 is %@, arg 2 is %d
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "(%2$d) Hi %1$@",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(check_repo_rules.run_all_checks(root), [])
+
+            # Invalid type swap: arg 1 becomes %d, arg 2 becomes %@
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "(%1$d) Hi %2$@",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n',
+                encoding="utf-8",
             )
             rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
             self.assertIn("trilingual-parity", rules)
@@ -159,6 +194,23 @@ struct BadDesign: View {
             paths = {v.path for v in violations}
             self.assertEqual(paths, {"CatLife/Store/Leak.swift", "QA/device-report.md"})
             self.assertGreaterEqual(len(violations), 3)
+
+    def test_sanitization_respects_gitignore_for_local_build_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+            (root / ".gitignore").write_text("*.log\nlocal_out/\n", encoding="utf-8")
+            (root / "build.log").write_text("/Users/alice/local-cache\n00008110-001234567890ABCD\n", encoding="utf-8")
+            (root / "local_out").mkdir()
+            (root / "local_out" / "trace.txt").write_text("/Users/alice/trace\n", encoding="utf-8")
+            self.assertEqual(check_repo_rules.run_all_checks(root), [])
+
+            # Unignored QA report is still caught even before git add.
+            (root / "QA").mkdir()
+            (root / "QA" / "summary.md").write_text("/Users/alice/leaked-in-qa\n", encoding="utf-8")
+            violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "repo-sanitization"]
+            self.assertEqual([v.path for v in violations], ["QA/summary.md"])
 
     def test_catches_ablation_derived_a11y_and_card_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

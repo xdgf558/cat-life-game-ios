@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 import plistlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,7 +32,7 @@ SYSTEM_BLUR_RE = re.compile(r"\.(ultraThin|thin|regular|thick|ultraThick)Materia
 ZERO_SHADOW_RE = re.compile(r"\.shadow\([^)]*radius:\s*0(?:\.0+)?\b")
 FONT_SIZE_RE = re.compile(r"(?:\.system\(\s*size:|RoomTheme\.font\()\s*([0-9]+(?:\.[0-9]+)?)")
 STRING_ENTRY_RE = re.compile(r'"([^"\\]+)"\s*:\s*"((?:[^"\\]|\\.)*)"')
-PRINTF_SPEC_RE = re.compile(r"%(?:\d+\$)?(?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF]")
+PRINTF_SPEC_RE = re.compile(r"%(?:(\d+)\$)?((?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF])")
 APP_RELEASE_ENTRY_RE = re.compile(
     r'\.init\(\s*build:\s*(\d+)\s*,\s*version:\s*"([^"]+)"\s*,\s*date:\s*"([^"]+)"(?:\s*,\s*isPublicRelease:\s*(true|false))?\s*\)'
 )
@@ -151,21 +152,35 @@ def check_offline_no_network(root: Path) -> list[Violation]:
     return violations
 
 
+def is_strict_debug_condition(cond: str) -> bool:
+    """Return True only when `DEBUG` is a required conjunct (cannot execute in Release)."""
+    cleaned = strip_line_comment(cond).strip()
+    if "||" in cleaned:
+        return False
+    for part in cleaned.split("&&"):
+        term = part.strip()
+        while term.startswith("(") and term.endswith(")"):
+            term = term[1:-1].strip()
+        if term == "DEBUG":
+            return True
+    return False
+
+
 def check_debug_only_test_hooks(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in iter_swift_files(root / "CatLife"):
-        # Stack entries: None for non-DEBUG #if, "DEBUG" for #if DEBUG, "ELSE_OF_DEBUG" after #else
+        # Stack entries: "DEBUG" for strictly DEBUG-gated #if, "ELSE_OF_DEBUG" after #else, "OTHER" otherwise
         stack: list[str] = []
         for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             stripped = raw.strip()
             if stripped.startswith("#if "):
                 cond = stripped[4:].strip()
-                stack.append("DEBUG" if re.search(r"\bDEBUG\b", cond) and "!" not in cond else "OTHER")
+                stack.append("DEBUG" if is_strict_debug_condition(cond) else "OTHER")
                 continue
             if stripped.startswith("#elseif "):
                 if stack:
                     cond = stripped[8:].strip()
-                    stack[-1] = "DEBUG" if re.search(r"\bDEBUG\b", cond) and "!" not in cond else "OTHER"
+                    stack[-1] = "DEBUG" if is_strict_debug_condition(cond) else "OTHER"
                 continue
             if stripped.startswith("#else"):
                 if stack:
@@ -200,11 +215,34 @@ def parse_localization_file(path: Path) -> dict[str, str]:
 
 
 def normalize_format_specs(value: str) -> list[str]:
+    """Resolve printf placeholders to an ordered per-argument type vector `[arg1, arg2, ...]`.
+
+    Handles positional specifiers (`%2$@ %1$d`) by binding each type to its 1-based argument slot
+    rather than sorting alphabetically, so swapped argument types (`%1$d %2$@` vs `%@ %d`) are caught.
+    """
     cleaned = value.replace("%%", "")
-    specs = PRINTF_SPEC_RE.findall(cleaned)
-    if any("$" in s for s in specs):
-        return sorted(re.sub(r"%\d+\$", "%", s) for s in specs)
-    return specs
+    matches = list(PRINTF_SPEC_RE.finditer(cleaned))
+    if not matches:
+        return []
+    has_positional = any(m.group(1) is not None for m in matches)
+    if not has_positional:
+        return [f"%{m.group(2)}" for m in matches]
+    slots: dict[int, str] = {}
+    seq = 1
+    for m in matches:
+        pos_str, conv = m.group(1), f"%{m.group(2)}"
+        if pos_str is not None:
+            idx = int(pos_str)
+            if idx <= 0:
+                return [f"INVALID_POS_{idx}:{conv}"]
+        else:
+            idx = seq
+            seq += 1
+        if idx in slots and slots[idx] != conv:
+            return [f"CONFLICT_POS_{idx}:{slots[idx]}!={conv}"]
+        slots[idx] = conv
+    max_idx = max(slots)
+    return [slots.get(i, "MISSING") for i in range(1, max_idx + 1)]
 
 
 def check_trilingual_parity(root: Path) -> list[Violation]:
@@ -634,6 +672,21 @@ def check_privacy_target(root: Path) -> list[Violation]:
     return []
 
 
+def iter_sanitization_files(root: Path) -> list[Path]:
+    """Enumerate repository files respecting `.gitignore` when inside a Git worktree."""
+    if (root / ".git").exists():
+        try:
+            out = subprocess.check_output(
+                ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                stderr=subprocess.DEVNULL,
+            )
+            paths = [root / item for item in out.decode("utf-8", errors="ignore").split("\0") if item]
+            return sorted(p for p in paths if p.is_file())
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return sorted(p for p in root.rglob("*") if p.is_file())
+
+
 def check_repo_sanitization(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     scan_suffixes = {".swift", ".py", ".rb", ".sh", ".md", ".txt", ".json", ".log", ".yml", ".yaml"}
@@ -645,8 +698,8 @@ def check_repo_sanitization(root: Path) -> list[Violation]:
         "scripts/check_repo_rules.py",
         "scripts/test_check_repo_rules.py",
     }
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in scan_suffixes:
+    for path in iter_sanitization_files(root):
+        if path.suffix.lower() not in scan_suffixes:
             continue
         rpath = rel(root, path)
         if any(part in skip_dirs for part in path.relative_to(root).parts):
