@@ -149,4 +149,23 @@ final class RepoPolicyTests: XCTestCase {
             "https://github.com/xdgf558/cat-life-game-ios/blob/main/PRIVACY.md"
         )
     }
+
+    func testLocalizationDictionariesAvoidMechanicalZHTAndSingularPluralBugs() throws {
+        for (key, value) in GameStrings.traditionalChinese {
+            XCTAssertFalse(value.contains("導出"), "ZHT key \(key) should use 匯出 instead of 導出")
+            XCTAssertFalse(value.contains("保存"), "ZHT key \(key) should use 儲存 instead of 保存")
+            XCTAssertFalse(value.contains("間房間"), "ZHT key \(key) has redundant classifier 間房間")
+        }
+        for (key, value) in GameStrings.chinese {
+            XCTAssertFalse(value.contains("间房间"), "ZH key \(key) has redundant classifier 间房间")
+        }
+        let singularUnsafeDays = try NSRegularExpression(pattern: #"(?<!/\s)%d\s+Days\b"#)
+        for (key, value) in GameStrings.english {
+            let range = NSRange(location: 0, length: (value as NSString).length)
+            XCTAssertNil(
+                singularUnsafeDays.firstMatch(in: value, range: range),
+                "EN key \(key) ('\(value)') reads '1 Days' on day 1; use singular-safe phrasing"
+            )
+        }
+    }
 }

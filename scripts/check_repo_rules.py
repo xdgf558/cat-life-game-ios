@@ -38,6 +38,11 @@ APP_RELEASE_ENTRY_RE = re.compile(
 PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 PERSONAL_PATH_RE = re.compile(r"(?:/Users/[^/\s\"']+|/Volumes/AI作品素材)")
 UDID_RE = re.compile(r"\b00008\d{3}-[0-9A-Fa-f]{16}\b")
+PUBLIC_VIEW_RE = re.compile(r"^\s*public\s+(?:struct\s+\w+\s*:\s*View\b|init\s*\()")
+RAW_ROOM_KEY_RE = re.compile(r'"room\.\\\(')
+A11Y_SWALLOW_RE = re.compile(r"\.accessibilityElement\(\s*children:\s*\.(ignore|combine)\s*\)")
+EN_PLURAL_DAYS_RE = re.compile(r"(?<!/\s)%d\s+Days\b")
+CARD_STRUCT_RE = re.compile(r"^\s*(?:public\s+|internal\s+|private\s+)?struct\s+(\w+(?:CardView|PosterView))\s*:\s*View\b")
 
 NETWORK_SYMBOLS = ("URLSession", "WKWebView", "NWConnection", "CFNetwork", "URLRequest")
 VIEW_FORBIDDEN_IO = ("DiarySaveRepository", "FileManager", "URLSession")
@@ -60,6 +65,26 @@ def strip_line_comment(line: str) -> str:
         if not in_str and ch == "/" and idx + 1 < len(line) and line[idx + 1] == "/":
             return line[:idx]
     return line
+
+
+def strip_strings_and_comments(line: str) -> str:
+    code = strip_line_comment(line)
+    out: list[str] = []
+    in_str = False
+    escaped = False
+    for ch in code:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_str:
+            escaped = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if not in_str:
+            out.append(ch)
+    return "".join(out)
 
 
 def iter_swift_files(directory: Path) -> list[Path]:
@@ -276,6 +301,23 @@ def check_design_rules(root: Path) -> list[Violation]:
                 has_image_renderer = True
             if ".environment(\\.colorScheme, .light)" in code:
                 has_light_pin = True
+                # Light scheme pin must wrap background surfaces rather than sitting inside a dynamic .background(...)
+                for nxt_idx in range(lineno, min(len(lines), lineno + 10)):
+                    nxt_code = strip_line_comment(lines[nxt_idx]).strip()
+                    if not nxt_code:
+                        continue
+                    if not nxt_code.startswith("."):
+                        break
+                    if nxt_code.startswith(".background("):
+                        violations.append(
+                            Violation(
+                                "design-daylight-keepsake-export",
+                                rel(root, path),
+                                nxt_idx + 1,
+                                "Place `.environment(\\.colorScheme, .light)` AFTER `.background(...)` so exported keepsake mats stay daylight-colored in Dark Mode",
+                            )
+                        )
+                        break
             if ("rareBadgeFill" in code or "RoomTheme.gold" in code) and (".foregroundStyle(.white)" in code or ".foregroundColor(.white)" in code):
                 violations.append(
                     Violation(
@@ -283,6 +325,24 @@ def check_design_rules(root: Path) -> list[Violation]:
                         rel(root, path),
                         lineno,
                         "White text on gold fill is banned; pair gold surfaces with RoomTheme.rareBadgeInk",
+                    )
+                )
+            if PUBLIC_VIEW_RE.match(code):
+                violations.append(
+                    Violation(
+                        "views-no-public-modifier",
+                        rel(root, path),
+                        lineno,
+                        "App-target SwiftUI views should remain internal (omit unnecessary `public`)",
+                    )
+                )
+            if RAW_ROOM_KEY_RE.search(code):
+                violations.append(
+                    Violation(
+                        "views-use-gamestrings-helpers",
+                        rel(root, path),
+                        lineno,
+                        'Use `GameStrings.roomName(...)` instead of raw `"room.\\(...)"` lookup',
                     )
                 )
         if has_image_renderer and not has_light_pin:
@@ -294,6 +354,159 @@ def check_design_rules(root: Path) -> list[Violation]:
                     "Views using ImageRenderer must pin `.environment(\\.colorScheme, .light)` for daylight keepsakes",
                 )
             )
+    return violations
+
+
+def check_localization_idiomatic_copy(root: Path) -> list[Violation]:
+    """Catch repeated ablation copy failures: mechanical ZHT verbs, duplicate classifiers, singular-unsafe EN."""
+    violations: list[Violation] = []
+    loc_dir = root / "CatLife" / "Localization"
+    zht_path = loc_dir / "GameStrings+ZHT.swift"
+    if zht_path.is_file():
+        for key, value in parse_localization_file(zht_path).items():
+            for bad, replacement in (("導出", "匯出"), ("保存", "儲存"), ("間房間", "間房 / 個房間")):
+                if bad in value:
+                    violations.append(
+                        Violation(
+                            "localization-idiomatic-copy",
+                            rel(root, zht_path),
+                            None,
+                            f"Key `{key}` uses non-idiomatic Traditional Chinese `{bad}`; prefer `{replacement}`",
+                        )
+                    )
+    zh_path = loc_dir / "GameStrings+ZH.swift"
+    if zh_path.is_file():
+        for key, value in parse_localization_file(zh_path).items():
+            if "间房间" in value:
+                violations.append(
+                    Violation(
+                        "localization-idiomatic-copy",
+                        rel(root, zh_path),
+                        None,
+                        f"Key `{key}` contains redundant classifier `间房间`; use `间猫房` or `个房间`",
+                    )
+                )
+    en_path = loc_dir / "GameStrings+EN.swift"
+    if en_path.is_file():
+        for key, value in parse_localization_file(en_path).items():
+            if EN_PLURAL_DAYS_RE.search(value):
+                violations.append(
+                    Violation(
+                        "localization-idiomatic-copy",
+                        rel(root, en_path),
+                        None,
+                        f"Key `{key}` uses singular-unsafe `{value}` (reads '1 Days' on day 1); use `Day %d ...`",
+                    )
+                )
+    return violations
+
+
+def check_a11y_and_card_hygiene(root: Path) -> list[Violation]:
+    """Catch repeated ablation UI failures: VoiceOver swallowing buttons, decorative symbols exposed, missing monospacedDigit."""
+    violations: list[Violation] = []
+    for path in iter_swift_files(root / "CatLife" / "Views"):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        # 1. Brace-scoped check: .accessibilityElement(children: .ignore|.combine) must not wrap Button/ShareLink
+        block_stack: list[dict[str, object]] = []
+        last_closed_by_depth: dict[int, dict[str, object]] = {}
+        for lineno, raw in enumerate(lines, 1):
+            clean = strip_strings_and_comments(raw)
+            stripped = clean.strip()
+            has_interactive = bool(re.search(r"\b(Button|ShareLink)\s*(\(|\{)", clean))
+            if has_interactive:
+                for blk in block_stack:
+                    blk["has_interactive"] = True
+            for ch in clean:
+                if ch == "{":
+                    block_stack.append({"start": lineno, "has_interactive": False})
+                elif ch == "}":
+                    if block_stack:
+                        closed = block_stack.pop()
+                        if closed["has_interactive"] and block_stack:
+                            block_stack[-1]["has_interactive"] = True
+                        last_closed_by_depth[len(block_stack)] = closed
+            m = A11Y_SWALLOW_RE.search(clean)
+            if m and "lint:allow-a11y-swallow" not in raw:
+                target_blk = last_closed_by_depth.get(len(block_stack))
+                if target_blk and target_blk["has_interactive"]:
+                    violations.append(
+                        Violation(
+                            "a11y-container-swallows-button",
+                            rel(root, path),
+                            lineno,
+                            f"`.accessibilityElement(children: .{m.group(1)})` wraps an interactive Button/ShareLink (started line {target_blk['start']}); use `.contain` or scope summary to non-interactive content",
+                        )
+                    )
+            elif stripped and not stripped.startswith(".") and not stripped.startswith("}") and not stripped.startswith(")") and "RoundedRectangle" not in stripped and "strokeBorder" not in stripped and "fill(" not in stripped:
+                last_closed_by_depth.pop(len(block_stack), None)
+
+    # 2. Keepsake/Card checks in RoomCardViews.swift
+    room_cards = root / "CatLife" / "Views" / "RoomCardViews.swift"
+    if room_cards.is_file():
+        lines = room_cards.read_text(encoding="utf-8").splitlines()
+        # 2a. CardView / PosterView structs rendering formatted/interpolated counters must use .monospacedDigit()
+        i = 0
+        while i < len(lines):
+            m = CARD_STRUCT_RE.match(strip_line_comment(lines[i]))
+            if not m:
+                i += 1
+                continue
+            struct_name = m.group(1)
+            start_line = i + 1
+            depth = 0
+            started = False
+            body_lines: list[str] = []
+            while i < len(lines):
+                clean = strip_strings_and_comments(lines[i])
+                body_lines.append(strip_line_comment(lines[i]))
+                for ch in clean:
+                    if ch == "{":
+                        depth += 1
+                        started = True
+                    elif ch == "}":
+                        depth -= 1
+                i += 1
+                if started and depth == 0:
+                    break
+            joined = "\n".join(body_lines)
+            renders_numbers = bool(re.search(r"(GameStrings\.format|\\\([^)]*(Count|days|level|Level|total|Total|got|Got|value|Value))", joined))
+            if renders_numbers and ".monospacedDigit()" not in joined:
+                violations.append(
+                    Violation(
+                        "design-monospaced-digit-counters",
+                        rel(root, room_cards),
+                        start_line,
+                        f"`{struct_name}` renders numeric counters without `.monospacedDigit()`",
+                    )
+                )
+
+        # 2b. Decorative Image(systemName:) in RoomCardViews.swift outside Button/ShareLink must hide or label for VoiceOver
+        interactive_depth = 0
+        brace_depth = 0
+        interactive_depths: list[int] = []
+        for idx, raw in enumerate(lines):
+            code = strip_line_comment(raw)
+            clean = strip_strings_and_comments(raw)
+            if re.search(r"\b(Button|ShareLink)\s*(\(|\{)", clean):
+                interactive_depths.append(brace_depth)
+            for ch in clean:
+                if ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    brace_depth = max(0, brace_depth - 1)
+                    while interactive_depths and brace_depth <= interactive_depths[-1]:
+                        interactive_depths.pop()
+            if "Image(systemName:" in code and not interactive_depths:
+                window = "\n".join(strip_line_comment(lines[j]) for j in range(idx, min(len(lines), idx + 8)))
+                if ".accessibilityHidden(true)" not in window and ".accessibilityLabel(" not in window:
+                    violations.append(
+                        Violation(
+                            "a11y-decorative-symbols-hidden",
+                            rel(root, room_cards),
+                            idx + 1,
+                            "Decorative `Image(systemName:)` in keepsake card must specify `.accessibilityHidden(true)` (or an explicit `.accessibilityLabel`)",
+                        )
+                    )
     return violations
 
 
@@ -451,7 +664,9 @@ def run_all_checks(root: Path) -> list[Violation]:
         check_offline_no_network,
         check_debug_only_test_hooks,
         check_trilingual_parity,
+        check_localization_idiomatic_copy,
         check_design_rules,
+        check_a11y_and_card_hygiene,
         check_share_immutability,
         check_version_release_sync,
         check_privacy_target,

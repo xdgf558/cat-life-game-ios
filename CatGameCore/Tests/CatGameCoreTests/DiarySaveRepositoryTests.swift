@@ -365,4 +365,44 @@ final class DiarySaveRepositoryTests: XCTestCase {
             XCTAssertFalse(badState.isValid, "Expected invalid customName: \(bad.debugDescription)")
         }
     }
+
+    func testLegacyV5SaveDecodesCleanlyWithAdoptedXueqiuAndPreservesCanonicalCats() async throws {
+        // Guard against schema regressions where future features invent parallel adoption flags
+        // or add non-optional fields that break existing schemaVersion == 5 player saves.
+        let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        let nowMs = DayClock.epochMs(t0)
+
+        var source = DiaryGameState.fresh(now: nowMs)
+        source.cats[.xiaoju]?.level = 6
+        source.cats[.xiaoju]?.customName = "橘座"
+        source.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs, customName: "雪团")
+        source.home.furnitureOwned = [.windowCushion, .cardboardBox]
+        source.home.layout = [
+            PlacedFurniture(id: .windowCushion, room: .livingroom, x: 0.45, bottom: 0.14),
+            PlacedFurniture(id: .cardboardBox, room: .bedroom, x: 0.62, bottom: 0.12),
+        ]
+
+        // Strip any future optional keys to simulate a frozen v5 disk payload with only canonical keys.
+        let rawEncoded = try JSONEncoder().encode(source)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: rawEncoded) as? [String: Any])
+        json["schemaVersion"] = 5
+        let frozenV5Bytes = try JSONSerialization.data(withJSONObject: json)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let repo = DiarySaveRepository(directory: dir)
+        try frozenV5Bytes.write(to: repo.saveURL)
+
+        let loaded = try await repo.loadOrCreate(now: t0.addingTimeInterval(120))
+        let disposition = await repo.lastLoadDisposition
+        XCTAssertEqual(disposition, .loaded)
+        XCTAssertTrue(loaded.isValid)
+        XCTAssertEqual(loaded.primaryCat.customName, "橘座")
+        XCTAssertNotNil(loaded.cats[.xueqiu], "Canonical cats[.xueqiu] must remain the source of truth for Xueqiu adoption")
+        XCTAssertEqual(loaded.cats[.xueqiu]?.customName, "雪团")
+        XCTAssertEqual(loaded.home.furnitureOwned, [.windowCushion, .cardboardBox])
+        XCTAssertEqual(loaded.home.layout.count, 2)
+    }
 }

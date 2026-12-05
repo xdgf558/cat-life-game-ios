@@ -153,6 +153,114 @@ struct BadDesign: View {
             rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
             self.assertIn("repo-sanitization", rules)
 
+    def test_catches_ablation_derived_a11y_and_card_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Views" / "RoomCardViews.swift").write_text(
+                """import SwiftUI
+struct BadSummaryCardView: View {
+    let dayCount = 12
+    var body: some View {
+        VStack {
+            Image(systemName: "house.fill")
+            Text("\\(dayCount)")
+            Button("Share") {}
+        }
+        .accessibilityElement(children: .combine)
+        .environment(\\.colorScheme, .light)
+        .background(RoomTheme.paper)
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertTrue(
+                {
+                    "a11y-container-swallows-button",
+                    "a11y-decorative-symbols-hidden",
+                    "design-monospaced-digit-counters",
+                    "design-daylight-keepsake-export",
+                }.issubset(rules)
+            )
+
+    def test_accepts_compliant_card_and_a11y_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Views" / "RoomCardViews.swift").write_text(
+                """import SwiftUI
+struct GoodSummaryCardView: View {
+    let dayCount = 12
+    var body: some View {
+        VStack {
+            VStack {
+                Image(systemName: "house.fill")
+                    .accessibilityHidden(true)
+                Text("\\(dayCount)")
+                    .monospacedDigit()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Summary")
+            Button("Share") {}
+        }
+        .background(RoomTheme.paper)
+        .environment(\\.colorScheme, .light)
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            self.assertEqual(check_repo_rules.run_all_checks(root), [])
+
+    def test_catches_non_idiomatic_localization_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Localization" / "GameStrings+ZH.swift").write_text(
+                'let dict = [\n    "greeting": "共 %d 间房间",\n    "release.75.title": "T",\n    "release.75.body": "B"\n]\n',
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Localization" / "GameStrings+ZHT.swift").write_text(
+                'let dict = [\n    "greeting": "保存並導出 %d 間房間",\n    "release.75.title": "T",\n    "release.75.body": "B"\n]\n',
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "%d Days Together",\n    "release.75.title": "T",\n    "release.75.body": "B"\n]\n',
+                encoding="utf-8",
+            )
+            violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "localization-idiomatic-copy"]
+            paths = {v.path for v in violations}
+            self.assertEqual(
+                paths,
+                {
+                    "CatLife/Localization/GameStrings+ZH.swift",
+                    "CatLife/Localization/GameStrings+ZHT.swift",
+                    "CatLife/Localization/GameStrings+EN.swift",
+                },
+            )
+            self.assertGreaterEqual(len(violations), 5)
+
+    def test_catches_public_views_and_raw_room_lookup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            (root / "CatLife" / "Views" / "LeakedPublic.swift").write_text(
+                """import SwiftUI
+public struct LeakedPublicView: View {
+    public init() {}
+    public var body: some View {
+        Text(GameStrings.t("room.\\(room.rawValue)"))
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("views-no-public-modifier", rules)
+            self.assertIn("views-use-gamestrings-helpers", rules)
+
 
 if __name__ == "__main__":
     unittest.main()
