@@ -76,7 +76,9 @@ final class RepoPolicyTests: XCTestCase {
     }
 
     func testTrilingualFormatSpecifiersMatchAcrossAllLanguages() throws {
-        let regex = try NSRegularExpression(pattern: #"%(?:(\d+)\$)?((?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF])"#)
+        let regex = try NSRegularExpression(
+            pattern: #"%(?:(\d+)\$)?[-+#0]*(?:(\*)|\d+)?(?:\.(?:(\*)|\d+))?((?:hh|h|ll|l|q|L|z|t|j)?[@dDuUxXoOfeEgGcCsSpaAF])"#
+        )
 
         func specs(in value: String) -> [String] {
             let cleaned = value.replacingOccurrences(of: "%%", with: "")
@@ -85,12 +87,20 @@ final class RepoPolicyTests: XCTestCase {
             guard !matches.isEmpty else { return [] }
             let hasPositional = matches.contains { $0.range(at: 1).location != NSNotFound }
             if !hasPositional {
-                return matches.map { "%" + ns.substring(with: $0.range(at: 2)) }
+                var out: [String] = []
+                for match in matches {
+                    if match.range(at: 2).location != NSNotFound { out.append("%d") }
+                    if match.range(at: 3).location != NSNotFound { out.append("%d") }
+                    out.append("%" + ns.substring(with: match.range(at: 4)))
+                }
+                return out
             }
             var slots: [Int: String] = [:]
             var seq = 1
             for match in matches {
-                let conv = "%" + ns.substring(with: match.range(at: 2))
+                if match.range(at: 2).location != NSNotFound { slots[seq] = "%d"; seq += 1 }
+                if match.range(at: 3).location != NSNotFound { slots[seq] = "%d"; seq += 1 }
+                let conv = "%" + ns.substring(with: match.range(at: 4))
                 let idx: Int
                 if match.range(at: 1).location != NSNotFound,
                    let parsed = Int(ns.substring(with: match.range(at: 1))) {

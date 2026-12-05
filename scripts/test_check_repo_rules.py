@@ -91,7 +91,7 @@ class RepoRulesTests(unittest.TestCase):
             rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
             self.assertIn("debug-only-test-hooks", rules)
 
-    def test_catches_release_reachable_debug_disjunctions(self) -> None:
+    def test_catches_release_reachable_debug_disjunctions_and_negations(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_minimal_valid_repo(root)
@@ -99,12 +99,27 @@ class RepoRulesTests(unittest.TestCase):
                 "#if DEBUG || os(iOS)\nlet s = MockRewardedAdService()\n#endif\n",
                 encoding="utf-8",
             )
+            (root / "CatLife" / "Store" / "BadNegatedAnd.swift").write_text(
+                "#if !(os(iOS) && DEBUG && os(macOS))\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadNegatedDebug.swift").write_text(
+                "#if !DEBUG\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
             (root / "CatLife" / "Store" / "GoodAnd.swift").write_text(
-                "#if DEBUG && os(iOS)\nlet ok = MockRewardedAdService()\n#endif\n",
+                "#if DEBUG && (os(iOS) || os(macOS))\nlet ok = MockRewardedAdService()\n#endif\n",
                 encoding="utf-8",
             )
             violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "debug-only-test-hooks"]
-            self.assertEqual([v.path for v in violations], ["CatLife/Store/BadOr.swift"])
+            self.assertEqual(
+                sorted(v.path for v in violations),
+                [
+                    "CatLife/Store/BadNegatedAnd.swift",
+                    "CatLife/Store/BadNegatedDebug.swift",
+                    "CatLife/Store/BadOr.swift",
+                ],
+            )
 
     def test_catches_trilingual_format_and_key_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -130,6 +145,20 @@ class RepoRulesTests(unittest.TestCase):
             # Invalid type swap: arg 1 becomes %d, arg 2 becomes %@
             (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
                 'let dict = [\n    "greeting": "(%1$d) Hi %2$@",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n',
+                encoding="utf-8",
+            )
+            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
+            self.assertIn("trilingual-parity", rules)
+
+            # Width/precision modifiers (`%02d`, `%.1f`) must be parsed, not skipped
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "Hi %@ (%02d)",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(check_repo_rules.run_all_checks(root), [])
+
+            (root / "CatLife" / "Localization" / "GameStrings+EN.swift").write_text(
+                'let dict = [\n    "greeting": "Hi %@ (%.1f)",\n    "release.75.title": "Title",\n    "release.75.body": "Body"\n]\n',
                 encoding="utf-8",
             )
             rules = {v.rule for v in check_repo_rules.run_all_checks(root)}

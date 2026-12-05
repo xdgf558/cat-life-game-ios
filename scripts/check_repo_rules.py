@@ -32,7 +32,9 @@ SYSTEM_BLUR_RE = re.compile(r"\.(ultraThin|thin|regular|thick|ultraThick)Materia
 ZERO_SHADOW_RE = re.compile(r"\.shadow\([^)]*radius:\s*0(?:\.0+)?\b")
 FONT_SIZE_RE = re.compile(r"(?:\.system\(\s*size:|RoomTheme\.font\()\s*([0-9]+(?:\.[0-9]+)?)")
 STRING_ENTRY_RE = re.compile(r'"([^"\\]+)"\s*:\s*"((?:[^"\\]|\\.)*)"')
-PRINTF_SPEC_RE = re.compile(r"%(?:(\d+)\$)?((?:ll|l|z)?[@dDuUxXoOfeEgGcCsSpaAF])")
+PRINTF_SPEC_RE = re.compile(
+    r"%(?:(\d+)\$)?[-+#0]*(?:(\*)|\d+)?(?:\.(?:(\*)|\d+))?((?:hh|h|ll|l|q|L|z|t|j)?[@dDuUxXoOfeEgGcCsSpaAF])"
+)
 APP_RELEASE_ENTRY_RE = re.compile(
     r'\.init\(\s*build:\s*(\d+)\s*,\s*version:\s*"([^"]+)"\s*,\s*date:\s*"([^"]+)"(?:\s*,\s*isPublicRelease:\s*(true|false))?\s*\)'
 )
@@ -152,46 +154,118 @@ def check_offline_no_network(root: Path) -> list[Violation]:
     return violations
 
 
+_IF_TOKEN_RE = re.compile(r"\s*(&&|\|\||!|\(|\)|[A-Za-z_][A-Za-z0-9_]*(?:\([^()]*\))?)")
+
+
 def is_strict_debug_condition(cond: str) -> bool:
-    """Return True only when `DEBUG` is a required conjunct (cannot execute in Release)."""
+    """Return True only when the Swift `#if` expression is provably False in Release (`DEBUG == False`).
+
+    Uses 3-valued Kleene logic (`False`, `True`, `None` for unknown predicates) over a recursive-descent
+    parse of `!`, `&&`, `||`, and parentheses so nested negations like `#if !(os(iOS) && DEBUG && os(macOS))`
+    or disjunctions like `#if DEBUG || os(iOS)` can never slip through. Fails closed on syntax errors.
+    """
     cleaned = strip_line_comment(cond).strip()
-    if "||" in cleaned:
+    if not cleaned:
         return False
-    for part in cleaned.split("&&"):
-        term = part.strip()
-        while term.startswith("(") and term.endswith(")"):
-            term = term[1:-1].strip()
-        if term == "DEBUG":
+    tokens: list[str] = []
+    pos = 0
+    while pos < len(cleaned):
+        m = _IF_TOKEN_RE.match(cleaned, pos)
+        if not m or m.end() == pos:
+            return False
+        tokens.append(m.group(1))
+        pos = m.end()
+    idx = 0
+
+    def parse_or() -> bool | None:
+        nonlocal idx
+        val = parse_and()
+        while idx < len(tokens) and tokens[idx] == "||":
+            idx += 1
+            rhs = parse_and()
+            if val is True or rhs is True:
+                val = True
+            elif val is False and rhs is False:
+                val = False
+            else:
+                val = None
+        return val
+
+    def parse_and() -> bool | None:
+        nonlocal idx
+        val = parse_unary()
+        while idx < len(tokens) and tokens[idx] == "&&":
+            idx += 1
+            rhs = parse_unary()
+            if val is False or rhs is False:
+                val = False
+            elif val is True and rhs is True:
+                val = True
+            else:
+                val = None
+        return val
+
+    def parse_unary() -> bool | None:
+        nonlocal idx
+        if idx < len(tokens) and tokens[idx] == "!":
+            idx += 1
+            sub = parse_unary()
+            return None if sub is None else (not sub)
+        return parse_primary()
+
+    def parse_primary() -> bool | None:
+        nonlocal idx
+        if idx >= len(tokens):
+            raise ValueError("unexpected end")
+        tok = tokens[idx]
+        if tok == "(":
+            idx += 1
+            val = parse_or()
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError("unclosed paren")
+            idx += 1
+            return val
+        if tok in (")", "&&", "||", "!"):
+            raise ValueError(f"unexpected token {tok}")
+        idx += 1
+        if tok in ("DEBUG", "false"):
+            return False
+        if tok == "true":
             return True
-    return False
+        return None
+
+    try:
+        result = parse_or()
+    except ValueError:
+        return False
+    return idx == len(tokens) and result is False
 
 
 def check_debug_only_test_hooks(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in iter_swift_files(root / "CatLife"):
-        # Stack entries: "DEBUG" for strictly DEBUG-gated #if, "ELSE_OF_DEBUG" after #else, "OTHER" otherwise
-        stack: list[str] = []
+        # Stack entries: True when the active branch of this `#if` block is provably unreachable in Release.
+        stack: list[bool] = []
         for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             stripped = raw.strip()
-            if stripped.startswith("#if "):
-                cond = stripped[4:].strip()
-                stack.append("DEBUG" if is_strict_debug_condition(cond) else "OTHER")
+            if re.match(r"^#if(?:\s|\()", stripped):
+                cond = stripped[3:].strip()
+                stack.append(is_strict_debug_condition(cond))
                 continue
-            if stripped.startswith("#elseif "):
+            if re.match(r"^#elseif(?:\s|\()", stripped):
                 if stack:
-                    cond = stripped[8:].strip()
-                    stack[-1] = "DEBUG" if is_strict_debug_condition(cond) else "OTHER"
+                    cond = stripped[7:].strip()
+                    stack[-1] = is_strict_debug_condition(cond)
                 continue
-            if stripped.startswith("#else"):
+            if re.match(r"^#else\b", stripped):
                 if stack:
-                    stack[-1] = "ELSE_OF_DEBUG" if stack[-1] == "DEBUG" else "OTHER"
+                    stack[-1] = False
                 continue
-            if stripped.startswith("#endif"):
+            if re.match(r"^#endif\b", stripped):
                 if stack:
                     stack.pop()
                 continue
-            in_debug = "DEBUG" in stack and "ELSE_OF_DEBUG" not in stack
-            if in_debug:
+            if any(stack):
                 continue
             code = strip_line_comment(raw)
             for token in DEBUG_ONLY_TOKENS:
@@ -215,7 +289,8 @@ def parse_localization_file(path: Path) -> dict[str, str]:
 
 
 def normalize_format_specs(value: str) -> list[str]:
-    """Resolve printf placeholders to an ordered per-argument type vector `[arg1, arg2, ...]`.
+    """Resolve printf placeholders (including flags/width/precision like `%02d`, `%.1f`) to an
+    ordered per-argument type vector `[arg1, arg2, ...]`.
 
     Handles positional specifiers (`%2$@ %1$d`) by binding each type to its 1-based argument slot
     rather than sorting alphabetically, so swapped argument types (`%1$d %2$@` vs `%@ %d`) are caught.
@@ -226,11 +301,24 @@ def normalize_format_specs(value: str) -> list[str]:
         return []
     has_positional = any(m.group(1) is not None for m in matches)
     if not has_positional:
-        return [f"%{m.group(2)}" for m in matches]
+        out: list[str] = []
+        for m in matches:
+            if m.group(2):
+                out.append("%d")
+            if m.group(3):
+                out.append("%d")
+            out.append(f"%{m.group(4)}")
+        return out
     slots: dict[int, str] = {}
     seq = 1
     for m in matches:
-        pos_str, conv = m.group(1), f"%{m.group(2)}"
+        pos_str, star_w, star_p, conv = m.group(1), m.group(2), m.group(3), f"%{m.group(4)}"
+        if star_w:
+            slots[seq] = "%d"
+            seq += 1
+        if star_p:
+            slots[seq] = "%d"
+            seq += 1
         if pos_str is not None:
             idx = int(pos_str)
             if idx <= 0:
