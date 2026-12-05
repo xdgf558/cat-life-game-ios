@@ -5469,6 +5469,319 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
+    func testM4VisitIdentityColdAndWarmVisitZeroSaveMutationAndReplyLoop() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_760_011_200)
+        let nowMs = DayClock.epochMs(noon)
+
+        // 1. VisitIdentityStore persists in UserDefaults and survives `resetProgress()`.
+        let suiteA = "CatLife.M4Test.HostA.\(UUID().uuidString)"
+        let defaultsA = try XCTUnwrap(UserDefaults(suiteName: suiteA))
+        defer { defaultsA.removePersistentDomain(forName: suiteA) }
+
+        var hostInitial = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        hostInitial.tutorialActive = false
+        hostInitial.primaryCat.level = 8
+        hostInitial.primaryCat.customName = "橘座"
+        hostInitial.home.furnitureOwned = [.windowCushion, .catBed]
+        hostInitial.home.layout = [
+            PlacedFurniture(id: .windowCushion, room: .livingroom, x: 0.16, bottom: 0.63, flip: false),
+            PlacedFurniture(id: .catBed, room: .bedroom, x: 0.20, bottom: 0.75, flip: false),
+        ]
+        for photo in DiaryCatalog.photos.prefix(12) {
+            hostInitial.addPhoto(photo.id, now: nowMs)
+        }
+
+        let hostRepo = FlakySaveRepository(initialState: hostInitial)
+        let hostStore = DiaryAppStore(
+            repository: hostRepo,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsA
+        )
+        try await bootstrapReady(hostStore)
+        let hostVisitID = hostStore.selfVisitID
+        XCTAssertTrue(DiaryVisit.isValidVisitID(hostVisitID))
+        XCTAssertEqual(defaultsA.string(forKey: VisitIdentityStore.storageKey), hostVisitID)
+
+        // QR code & Room Card with QR render cleanly at 1000x800 without mutating state.
+        let stateBeforeQR = hostStore.state
+        let hostShareURL = try XCTUnwrap(hostStore.homeVisitURL(for: .livingroom))
+        XCTAssertFalse(hostShareURL.absoluteString.contains("橘座"), "Visit URL must never contain custom cat names")
+        let qrUIImage = try XCTUnwrap(VisitQRCodeRenderer.makeUIImage(for: hostShareURL))
+        XCTAssertGreaterThan(qrUIImage.size.width, 60)
+        let cardWithQR = try XCTUnwrap(
+            HomeRoomCardPosterView.renderUIImage(
+                snapshot: hostStore.roomStageSnapshot(for: .livingroom),
+                primaryCatName: GameStrings.catName(.primary),
+                bondLevel: hostStore.state.primaryCat.level,
+                photosCollected: hostStore.photoProgress.got,
+                photosTotal: hostStore.photoProgress.total,
+                qrImage: Image(uiImage: qrUIImage)
+            )
+        )
+        XCTAssertEqual(cardWithQR.cgImage?.width, 1000)
+        XCTAssertEqual(cardWithQR.cgImage?.height, 800)
+        XCTAssertEqual(hostStore.state, stateBeforeQR)
+
+        // Self-card check: opening one's own URL shows toast and never enters Visitor Mode.
+        hostStore.notices.dismiss()
+        hostStore.handleIncomingURL(hostShareURL)
+        XCTAssertNil(hostStore.activeVisitSession)
+        XCTAssertNil(hostStore.pendingReplyNote)
+        XCTAssertEqual(hostStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+
+        // 2. Cold launch on a brand-new install (`DiarySaveRepository` on an empty directory) with Host A's card:
+        //    - Must NOT create `cat-diary-save-v1.json` on disk during cold visit, 10 pets, or switching to unlocked empty Entrance!
+        //    - If player quits without entering own home and starts playing 5 days later, `createdAt` is Day 6 (`daysTogether == 1`, NOT `6`)!
+        let tempDirB = FileManager.default.temporaryDirectory.appendingPathComponent("CatLife-M4FreshVisit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDirB) }
+        let suiteB = "CatLife.M4Test.VisitorB.\(UUID().uuidString)"
+        let defaultsB = try XCTUnwrap(UserDefaults(suiteName: suiteB))
+        defer { defaultsB.removePersistentDomain(forName: suiteB) }
+
+        let clockB = MutableTestClock(noon)
+        let diskRepoB = DiarySaveRepository(directory: tempDirB)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path))
+
+        do {
+            let coldVisitor = DiaryAppStore(
+                repository: diskRepoB,
+                adService: MockRewardedAdService(),
+                clock: { clockB.now },
+                calendar: utcCal,
+                userDefaults: defaultsB
+            )
+            coldVisitor.handleIncomingURL(hostShareURL)
+            await coldVisitor.bootstrap(enterImmediately: false)
+
+            XCTAssertFalse(coldVisitor.hasEntered, "Cold-launched visitor mode must not trigger enterDiary() while visiting")
+            XCTAssertNotNil(coldVisitor.activeVisitSession)
+            XCTAssertEqual(coldVisitor.activeVisitSession?.selectedRoom, .livingroom)
+            // Host A is Lv.8 -> all 4 rooms (Living Room, Bedroom, empty Entrance, empty Balcony) are unlocked and switchable!
+            XCTAssertEqual(coldVisitor.activeVisitSession?.card.homeSnapshot.availableRooms, RoomID.allCases)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Cold visit must NOT create save file on disk")
+
+            for tap in 1...10 {
+                coldVisitor.petVisitedCat()
+                XCTAssertEqual(coldVisitor.activeVisitSession?.petCount, tap)
+                XCTAssertEqual(coldVisitor.activeVisitSession?.showsPurrBubble, tap >= 5)
+            }
+            coldVisitor.selectVisitRoom(.entrance)
+            XCTAssertEqual(coldVisitor.activeVisitSession?.selectedRoom, .entrance, "Unlocked empty Entrance must be switchable")
+            coldVisitor.tickHomePresence()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Petting & switching rooms must still leave 0 save files on disk")
+        }
+
+        // Player B opens the app 5 days later to actually start their own diary -> `daysTogether` starts at 1, NOT 6!
+        let day6Noon = noon.addingTimeInterval(5 * 86_400)
+        clockB.now = day6Noon
+        let visitorStore = DiaryAppStore(
+            repository: diskRepoB,
+            adService: MockRewardedAdService(),
+            clock: { clockB.now },
+            calendar: utcCal,
+            userDefaults: defaultsB
+        )
+        visitorStore.handleIncomingURL(hostShareURL)
+        await visitorStore.bootstrap(enterImmediately: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Second visit before ever starting own diary still writes 0 save files")
+
+        // Visitor B builds preset reply index 1 ("你家布置得真舒服") with B's own snapshot while still unstarted.
+        let replyURLFromB = try XCTUnwrap(visitorStore.replyVisitURL(to: hostVisitID, messageIndex: 1, room: .livingroom))
+        let decodedReply = try XCTUnwrap(DiaryVisit.decode(url: replyURLFromB))
+        if case .reply(let fromB, let toA, let mIdx, _) = decodedReply {
+            XCTAssertEqual(fromB, visitorStore.selfVisitID)
+            XCTAssertEqual(toA, hostVisitID)
+            XCTAssertEqual(mIdx, 1)
+        } else {
+            XCTFail("Expected .reply card")
+        }
+
+        // Unstarted Visitor B taps their OWN freshly generated reply link while still in A's room:
+        // only the self-card hint shows; B stays in A's room and NO save file is created yet.
+        visitorStore.notices.dismiss()
+        visitorStore.handleIncomingURL(replyURLFromB)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+        XCTAssertFalse(visitorStore.hasEntered, "Opening one's own reply while visiting must not enter own diary")
+        XCTAssertEqual(visitorStore.activeVisitSession?.card.senderID, hostVisitID, "Visitor must stay in friend's room")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Own reply link must not create a save before adopting")
+        visitorStore.notices.dismiss()
+
+        // Unstarted Visitor B receives A's reply addressed to B and taps "收好": the note closes and B returns
+        // to the cover WITHOUT creating a save.
+        let replyURLFromA = try XCTUnwrap(hostStore.replyVisitURL(to: visitorStore.selfVisitID, messageIndex: 0, room: .livingroom))
+        visitorStore.handleIncomingURL(replyURLFromA)
+        XCTAssertNotNil(visitorStore.pendingReplyNote)
+        visitorStore.dismissReplyNote()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(visitorStore.pendingReplyNote)
+        XCTAssertNil(visitorStore.activeVisitSession)
+        XCTAssertFalse(visitorStore.hasEntered, "\"收好\" must not enter own diary for a player without a save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "\"收好\" must not create a save before adopting")
+
+        // On the cover (no diary yet), opening one's own reply shows the hint and still writes nothing.
+        visitorStore.handleIncomingURL(replyURLFromB)
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+        XCTAssertFalse(visitorStore.hasEntered)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path))
+        visitorStore.notices.dismiss()
+
+        // Back into A's room to continue the adoption flow.
+        visitorStore.handleIncomingURL(hostShareURL)
+        XCTAssertNotNil(visitorStore.activeVisitSession)
+        // Visitor B taps "我也想养一只" (`closeVisitSession()`): NOW creates save stamped at Day 6 (`daysTogether == 1`)!
+        visitorStore.closeVisitSession()
+        try await waitUntil { !visitorStore.isSaving }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path))
+        XCTAssertNil(visitorStore.activeVisitSession)
+        XCTAssertTrue(visitorStore.hasEntered)
+        XCTAssertTrue(visitorStore.state.tutorialActive)
+        XCTAssertEqual(visitorStore.activeScreen, .home)
+        XCTAssertEqual(visitorStore.state.createdAt, DayClock.epochMs(day6Noon))
+        XCTAssertEqual(visitorStore.daysTogether, 1, "Companion days must start from actual diary adoption day, not earlier visit day")
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.adoptWelcomeToast"))
+
+        // Re-opening the EXACT same invitation URL after exiting Visitor Mode must work again!
+        visitorStore.handleIncomingURL(hostShareURL)
+        XCTAssertNotNil(visitorStore.activeVisitSession, "Same invite URL must reopen cleanly after exiting Visitor Mode")
+        visitorStore.petVisitedCat()
+        visitorStore.selectVisitRoom(.bedroom)
+        // Duplicate delivery WHILE actively viewing the same invite is ignored so petCount/selectedRoom aren't wiped:
+        visitorStore.handleIncomingURL(hostShareURL)
+        XCTAssertEqual(visitorStore.activeVisitSession?.petCount, 1)
+        XCTAssertEqual(visitorStore.activeVisitSession?.selectedRoom, .bedroom)
+        visitorStore.closeVisitSession()
+        XCTAssertNil(visitorStore.activeVisitSession)
+
+        // 2b. Corrupt primary + readable backup, cold launch from an invite: the primary file must stay
+        //     byte-for-byte untouched while visiting; repair is written only after entering own diary.
+        let tempDirD = FileManager.default.temporaryDirectory.appendingPathComponent("CatLife-M4CorruptVisit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDirD) }
+        let suiteD = "CatLife.M4Test.CorruptD.\(UUID().uuidString)"
+        let defaultsD = try XCTUnwrap(UserDefaults(suiteName: suiteD))
+        defer { defaultsD.removePersistentDomain(forName: suiteD) }
+        let diskRepoD = DiarySaveRepository(directory: tempDirD)
+        var backupState = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        backupState.coins = 4321
+        try await diskRepoD.save(backupState, now: noon)
+        try? FileManager.default.removeItem(at: diskRepoD.backupURL)
+        try FileManager.default.copyItem(at: diskRepoD.saveURL, to: diskRepoD.backupURL)
+        let corruptBytes = Data("{corrupt-primary".utf8)
+        try corruptBytes.write(to: diskRepoD.saveURL)
+        let backupBytes = try Data(contentsOf: diskRepoD.backupURL)
+
+        let corruptVisitor = DiaryAppStore(
+            repository: diskRepoD,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsD
+        )
+        corruptVisitor.handleIncomingURL(hostShareURL)
+        await corruptVisitor.bootstrap(enterImmediately: false)
+        XCTAssertNotNil(corruptVisitor.activeVisitSession)
+        XCTAssertEqual(corruptVisitor.state.coins, 4321, "Backup is read into memory")
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.saveURL), corruptBytes, "Visiting must not overwrite the corrupt primary with the backup")
+        corruptVisitor.petVisitedCat()
+        corruptVisitor.tickHomePresence()
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.saveURL), corruptBytes)
+
+        corruptVisitor.closeVisitSession()
+        try await waitUntil { !corruptVisitor.isSaving }
+        XCTAssertTrue(corruptVisitor.hasEntered)
+        let repairedRepo = DiarySaveRepository(directory: tempDirD)
+        let repaired = try await repairedRepo.loadExisting(persistRecovery: false)
+        let repairedDisposition = await repairedRepo.lastLoadDisposition
+        XCTAssertEqual(repairedDisposition, .loaded, "Primary file must be valid again after entering own diary")
+        XCTAssertEqual(repaired?.coins, 4321, "Entering own diary repairs the primary from the recovered backup")
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.backupURL), backupBytes, "Backup stays intact")
+        // 3. Host A on Workshop (`activeScreen == .workshop`) opens B's reply and stays across midnight:
+        //    - Workshop's periodic `refreshDayIfNeeded()` must NOT advance `state.dayKey` or write to disk while visiting!
+        //    - Exiting Visitor Mode catches up `dayKey` cleanly AND allows re-opening `replyURLFromB` later!
+        let hostClock = MutableTestClock(noon)
+        let hostMidnightStore = DiaryAppStore(
+            repository: hostRepo,
+            adService: MockRewardedAdService(),
+            clock: { hostClock.now },
+            calendar: utcCal,
+            userDefaults: defaultsA
+        )
+        try await bootstrapReady(hostMidnightStore)
+        hostMidnightStore.switchScreen(to: .workshop)
+        try await waitUntil { !hostMidnightStore.isSaving }
+        await hostRepo.clearSavedHistory()
+        let dayKeyBeforeVisit = hostMidnightStore.state.dayKey
+
+        hostMidnightStore.handleIncomingURL(replyURLFromB)
+        XCTAssertNotNil(hostMidnightStore.pendingReplyNote, "Reply addressed to selfVisitID must show reply arrival note first")
+        XCTAssertNil(hostMidnightStore.activeVisitSession)
+
+        hostMidnightStore.openReplyNoteVisitBack()
+        XCTAssertNil(hostMidnightStore.pendingReplyNote)
+        XCTAssertEqual(hostMidnightStore.activeVisitSession?.card.senderID, visitorStore.selfVisitID)
+
+        // Cross midnight while Workshop sits underneath VisitorOverlayView calling `refreshDayIfNeeded()`:
+        hostClock.now = noon.addingTimeInterval(16 * 3600) // next UTC day 04:00
+        XCTAssertFalse(hostMidnightStore.refreshDayIfNeeded(), "Workshop midnight polling must not mutate state during Friend Visit")
+        XCTAssertEqual(hostMidnightStore.state.dayKey, dayKeyBeforeVisit, "Host dayKey must remain untouched while visiting friend")
+        let savesWhileVisitingAcrossMidnight = await hostRepo.savedHistory.count
+        XCTAssertEqual(savesWhileVisitingAcrossMidnight, 0, "Zero disk saves may occur while visiting across midnight from Workshop")
+
+        // Close Visitor Mode -> returns to Workshop and catches up new day cleanly!
+        hostMidnightStore.closeVisitSession()
+        try await waitUntil { !hostMidnightStore.isSaving }
+        XCTAssertNil(hostMidnightStore.activeVisitSession)
+        XCTAssertEqual(hostMidnightStore.activeScreen, .workshop, "Closing warm-launched Visitor Mode must return to previous screen")
+        XCTAssertGreaterThan(hostMidnightStore.state.dayKey, dayKeyBeforeVisit, "Exiting Visitor Mode after midnight catches up day rollover")
+
+        // Opening the exact same reply URL again after closing must present the reply note again (and dismissing it also resets dedup)!
+        hostMidnightStore.handleIncomingURL(replyURLFromB)
+        XCTAssertNotNil(hostMidnightStore.pendingReplyNote, "Same reply URL must reopen after previous session closed")
+        hostMidnightStore.dismissReplyNote()
+        XCTAssertNil(hostMidnightStore.pendingReplyNote)
+
+        // 4. Shared iPad landscape (`1366x1024`) & iPhone portrait (`375x667`) cat hitbox coordinates match `RoomStageSnapshotView`!
+        let stageData = hostMidnightStore.roomStageSnapshot(for: .livingroom, forceShowPrimaryCat: true)
+        for viewport in [CGSize(width: 1366, height: 1024), CGSize(width: 1024, height: 1366), CGSize(width: 375, height: 667)] {
+            let sFrame = RoomStageSnapshotView.stageFrame(for: stageData, in: viewport)
+            let cRect = RoomStageSnapshotView.primaryCatRect(for: stageData, in: viewport)
+            let spotX = stageData.showsXueqiu
+                ? min(RoomID.livingroom.defaultXiaojuSpot.x, RoomID.maxXiaojuXWithXueqiu)
+                : RoomID.livingroom.defaultXiaojuSpot.x
+            let expectedX = sFrame.minX + sFrame.width * CGFloat(spotX)
+            let expectedY = sFrame.minY + sFrame.height * CGFloat(RoomID.livingroom.defaultXiaojuSpot.y)
+            let expectedSize = sFrame.width * 0.41 * (stageData.xiaojuStage ?? .kitten).displayScale
+            XCTAssertEqual(cRect.midX, expectedX, accuracy: 0.001)
+            XCTAssertEqual(cRect.midY, expectedY, accuracy: 0.001)
+            XCTAssertEqual(cRect.width, expectedSize, accuracy: 0.001)
+        }
+
+        // Third-party player C opening B->A reply URL skips the note and opens B's room directly.
+        let suiteC = "CatLife.M4Test.ThirdC.\(UUID().uuidString)"
+        let defaultsC = try XCTUnwrap(UserDefaults(suiteName: suiteC))
+        defer { defaultsC.removePersistentDomain(forName: suiteC) }
+        let storeC = DiaryAppStore(
+            repository: FlakySaveRepository(initialState: hostInitial),
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsC
+        )
+        try await bootstrapReady(storeC)
+        storeC.handleIncomingURL(replyURLFromB)
+        XCTAssertNil(storeC.pendingReplyNote)
+        XCTAssertEqual(storeC.activeVisitSession?.card.senderID, visitorStore.selfVisitID)
+
+        // `resetProgress()` must NOT reset `selfVisitID`.
+        hostStore.resetProgress()
+        try await waitUntil { !hostStore.isSaving }
+        XCTAssertEqual(hostStore.selfVisitID, hostVisitID, "resetProgress() must preserve selfVisitID")
+    }
+
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()
         while store.currentPhotoModalID != nil {
@@ -5637,6 +5950,14 @@ private actor GatedDiskSaveRepository: GameSaveRepository {
         saveCount = 0
         advanceBySaveIndex = map
         self.clock = clock
+    }
+
+    func loadExisting() async throws -> DiaryGameState? {
+        try await backing.loadExisting()
+    }
+
+    func loadExisting(persistRecovery: Bool) async throws -> DiaryGameState? {
+        try await backing.loadExisting(persistRecovery: persistRecovery)
     }
 
     func loadOrCreate(now: Date) async throws -> DiaryGameState {

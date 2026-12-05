@@ -9,8 +9,10 @@
 /* Begin PBXBuildFile section */
 		0774CC7C6097748BACEBAC9C995B8946 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D3F3606CE359BA66F06C62F76D06C0D7 /* InfoPlist.strings */; };
 		0F81DA74FC178C85008E4DD8E139E50F /* AdMobRewardedAdService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */; };
+		12C0433B87E99FF1E6DE4D32E63B9FCC /* VisitIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43892EE4F44951C433D302583F373C5 /* VisitIdentityStore.swift */; };
 		19A6BB089EE854E0FA504FF81DFD5075 /* CatGameCore in Frameworks */ = {isa = PBXBuildFile; productRef = 15A39717F6A87D967DF75968516A6645 /* CatGameCore */; };
 		243F41E51162752F88AEC27D70F0C641 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */; };
+		2C3EB14248B408FB5FD9EC5EACC48C58 /* VisitorOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E8D9C8F735EF8EBCC441868F8A99DCC /* VisitorOverlayView.swift */; };
 		2E3C14209EB703D6DC7CE8426EA40147 /* SettingsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F9F0C88903D53D607D36409CD8AFC2F /* SettingsSheetView.swift */; };
 		2E8DF0244B05489DD260B2EFCA02567F /* ShopSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A104F3A1CCDCCD357958233526C85B /* ShopSheetView.swift */; };
 		30F6789E1884481C98332A7F1AC3902F /* DiaryAppStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C343CBFD3609CE65B48AD946F67882A6 /* DiaryAppStoreTests.swift */; };
@@ -92,6 +94,7 @@
 		8AFAD04BFD3083852B34E21A1AA84F16 /* CatLifeApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CatLifeApp.swift; path = App/CatLifeApp.swift; sourceTree = "<group>"; };
 		8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AdMobConfiguration.swift; path = Store/AdMobConfiguration.swift; sourceTree = "<group>"; };
 		8DA18E08BDBE858EFAFEDF6F3ADF7FEF /* GameStrings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameStrings.swift; path = Localization/GameStrings.swift; sourceTree = "<group>"; };
+		8E8D9C8F735EF8EBCC441868F8A99DCC /* VisitorOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VisitorOverlayView.swift; path = Views/VisitorOverlayView.swift; sourceTree = "<group>"; };
 		8FE6908265204FA97119F74C94517EF5 /* CatLifeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		900F683012A44D5B101A8CFCC1FA12F8 /* CatLifeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatLifeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		97E6E1ABE310825953CA6ECAB921D447 /* GameStrings+ZHT.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "GameStrings+ZHT.swift"; path = "Localization/GameStrings+ZHT.swift"; sourceTree = "<group>"; };
@@ -99,6 +102,7 @@
 		997575A7A5CB10AF9EEA6DE647468A75 /* GameSavePipeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GameSavePipeline.swift; path = Store/GameSavePipeline.swift; sourceTree = "<group>"; };
 		9E1C0B25B45DF1D8F3A368A113C4D4AC /* CatLife.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CatLife.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3FA123F88090E7410A2D0DD15F0261B /* WorkshopView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkshopView.swift; path = Views/WorkshopView.swift; sourceTree = "<group>"; };
+		A43892EE4F44951C433D302583F373C5 /* VisitIdentityStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VisitIdentityStore.swift; path = Services/VisitIdentityStore.swift; sourceTree = "<group>"; };
 		A6048D5C345FA2A0D230CBF04F17E866 /* DiaryAppStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DiaryAppStore.swift; path = Store/DiaryAppStore.swift; sourceTree = "<group>"; };
 		A785308D2CC9C25DA90FFD6A229EEF4B /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeView.swift; path = Views/HomeView.swift; sourceTree = "<group>"; };
 		A82F6958AAF3E03AE4241E750105C612 /* SettingsAudioControl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsAudioControl.swift; path = Views/SettingsAudioControl.swift; sourceTree = "<group>"; };
@@ -108,6 +112,7 @@
 		F5ED1C0223A48DC25C4DE3E47E8A9491 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		F91DB913FF95FD2DBDBCF6950DEEC310 /* GameStrings+ZH.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "GameStrings+ZH.swift"; path = "Localization/GameStrings+ZH.swift"; sourceTree = "<group>"; };
 		FC13562B126664F8C12E0FAF7AE8211A /* CoverView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CoverView.swift; path = Views/CoverView.swift; sourceTree = "<group>"; };
+		FCB99E51184A2108499CC31412C38224 /* CatLife.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = CatLife.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -207,6 +212,7 @@
 				F91DB913FF95FD2DBDBCF6950DEEC310 /* GameStrings+ZH.swift */,
 				97E6E1ABE310825953CA6ECAB921D447 /* GameStrings+ZHT.swift */,
 				8DA18E08BDBE858EFAFEDF6F3ADF7FEF /* GameStrings.swift */,
+				A43892EE4F44951C433D302583F373C5 /* VisitIdentityStore.swift */,
 				8BF22F2B448F9E91283CD77C1DF25379 /* AdMobConfiguration.swift */,
 				1833BE8795B6E0D0DA21583AD1142DC6 /* AdMobRewardedAdService.swift */,
 				7EB45096BA7E14D93D8815D3A987364D /* AdService.swift */,
@@ -226,12 +232,14 @@
 				5F9F0C88903D53D607D36409CD8AFC2F /* SettingsSheetView.swift */,
 				6FEEFE4923D12B1E85FA446A80ECFD71 /* SettingsSoundPage.swift */,
 				84A104F3A1CCDCCD357958233526C85B /* ShopSheetView.swift */,
+				8E8D9C8F735EF8EBCC441868F8A99DCC /* VisitorOverlayView.swift */,
 				A3FA123F88090E7410A2D0DD15F0261B /* WorkshopView.swift */,
 				3E3BC292D4D67D945EDA739100FD77E3 /* Assets.xcassets */,
 				49FCCEEB04197D12EDD88AE993EABD81 /* PrivacyInfo.xcprivacy */,
 				D3F3606CE359BA66F06C62F76D06C0D7 /* InfoPlist.strings */,
 				7B8F4C5E045C279A366063C216822577 /* Audio */,
 				4FEAC05500CE33F846E9A79081159076 /* Info.plist */,
+				FCB99E51184A2108499CC31412C38224 /* CatLife.entitlements */,
 			);
 			name = CatLife;
 			path = CatLife;
@@ -414,6 +422,7 @@
 				79312016265F2164EDF91CEB17CFA882 /* GameStrings+ZH.swift in Sources */,
 				389441D2651691726BA30403BDCEA076 /* GameStrings+ZHT.swift in Sources */,
 				889F5C7A12A0FB7DD7EFAABFEB85BC12 /* GameStrings.swift in Sources */,
+				12C0433B87E99FF1E6DE4D32E63B9FCC /* VisitIdentityStore.swift in Sources */,
 				AE8495541A9822FACD84FF62C1272604 /* AdMobConfiguration.swift in Sources */,
 				0F81DA74FC178C85008E4DD8E139E50F /* AdMobRewardedAdService.swift in Sources */,
 				DF8265F3B260E3C4434F943C2F0BC5AC /* AdService.swift in Sources */,
@@ -433,6 +442,7 @@
 				2E3C14209EB703D6DC7CE8426EA40147 /* SettingsSheetView.swift in Sources */,
 				E9B2BF0054EA2CD0C2D6346BCD485EE4 /* SettingsSoundPage.swift in Sources */,
 				2E8DF0244B05489DD260B2EFCA02567F /* ShopSheetView.swift in Sources */,
+				2C3EB14248B408FB5FD9EC5EACC48C58 /* VisitorOverlayView.swift in Sources */,
 				B319A78FAF322D5A486FCD6F603DB894 /* WorkshopView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -560,6 +570,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = CatLife/CatLife.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -694,6 +705,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = CatLife/CatLife.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;

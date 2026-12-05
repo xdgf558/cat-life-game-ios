@@ -26,6 +26,19 @@
 		<string>zh-Hant</string>
 		<string>en</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.stationcat.catlife.native.visit</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>catlife</string>
+			</array>
+		</dict>
+	</array>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-8414435891336795~9817881239</string>
 	<key>CatLifeAdMobMaterialUnitID</key>

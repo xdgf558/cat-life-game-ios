@@ -386,6 +386,15 @@ enum GameStrings {
         text("milestone.\(id.rawValue).body")
     }
 
+    static func visitReplyMessage(_ index: Int) -> String {
+        let clamped = min(DiaryVisit.replyMessageCount - 1, max(0, index))
+        return text("visitor.reply.\(clamped)")
+    }
+
+    static func visitReplyShareTitle(messageIndex: Int) -> String {
+        format("visitor.replyShareTitle", visitReplyMessage(messageIndex))
+    }
+
     static func wishLabel(_ goal: WishGoal) -> String {
         switch goal {
         case .pet: text("wish.goal.pet")

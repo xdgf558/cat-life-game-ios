@@ -121,7 +121,7 @@ struct RoomStageSnapshotView: View {
         }
     }
 
-    private func stageFrame(in size: CGSize) -> CGRect {
+    static func stageFrame(for data: RoomStageSnapshotData, in size: CGSize) -> CGRect {
         let W = max(1, size.width)
         let H = max(1, size.height)
         if H >= W * 1.4 {
@@ -196,9 +196,20 @@ struct RoomStageSnapshotView: View {
         return CGRect(x: 0, y: -winTop, width: W, height: baseH)
     }
 
+    static func primaryCatRect(for data: RoomStageSnapshotData, in size: CGSize) -> CGRect {
+        let frame = stageFrame(for: data, in: size)
+        let feet = data.room.defaultXiaojuSpot
+        let xiaojuX = data.showsXueqiu ? min(feet.x, RoomID.maxXiaojuXWithXueqiu) : feet.x
+        let stage = data.xiaojuStage ?? .kitten
+        let catSize = frame.width * 0.41 * stage.displayScale
+        let cx = frame.minX + frame.width * CGFloat(xiaojuX)
+        let cy = frame.minY + frame.height * CGFloat(feet.y)
+        return CGRect(x: cx - catSize / 2, y: cy - catSize / 2, width: catSize, height: catSize)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let frame = stageFrame(in: geo.size)
+            let frame = Self.stageFrame(for: data, in: geo.size)
             ZStack {
                 RoomTheme.edgeBackdrop(for: data.light)
 
@@ -390,13 +401,14 @@ struct HomeRoomCardPosterView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 46 * scale, height: 46 * scale)
+                            .frame(width: 48 * scale, height: 48 * scale)
                             .padding(3 * scale)
                             .background(Color.white, in: RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6 * scale, style: .continuous)
                                     .stroke(Self.cedarRule, lineWidth: 1)
                             )
+                            .accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, 18 * scale)
@@ -466,6 +478,7 @@ struct RoomCardShareButton: View {
     let photosCollected: Int
     let photosTotal: Int
     let shareTitle: String
+    var visitURL: URL? = nil
     var fallbackAssetName: String? = nil
     var labelKey: String = "roomCard.shareButton"
     var usePrimaryCTAStyle: Bool = false
@@ -476,7 +489,14 @@ struct RoomCardShareButton: View {
 
     private var signature: String {
         let layoutSig = snapshot.placedFurniture.map { "\($0.id.rawValue)@\($0.x),\($0.bottom),\($0.flip)" }.joined(separator: ";")
-        return "\(snapshot.room.rawValue)|\(snapshot.light.rawValue)|\(snapshot.activeSkin.rawValue)|\(layoutSig)|\(snapshot.xiaojuStage?.rawValue ?? "none")|\(snapshot.xiaojuPose.rawValue)|\(snapshot.showsXueqiu)|\(snapshot.xueqiuPose.rawValue)|\(snapshot.featuredFurniture?.rawValue ?? "")|\(primaryCatName)|\(bondLevel)|\(photosCollected)/\(photosTotal)|\(GameLocalization.shared.cacheSignature)"
+        return "\(snapshot.room.rawValue)|\(snapshot.light.rawValue)|\(snapshot.activeSkin.rawValue)|\(layoutSig)|\(snapshot.xiaojuStage?.rawValue ?? "none")|\(snapshot.xiaojuPose.rawValue)|\(snapshot.showsXueqiu)|\(snapshot.xueqiuPose.rawValue)|\(snapshot.featuredFurniture?.rawValue ?? "")|\(primaryCatName)|\(bondLevel)|\(photosCollected)/\(photosTotal)|\(visitURL?.absoluteString ?? "")|\(GameLocalization.shared.cacheSignature)"
+    }
+
+    private var shareMessageText: String {
+        if let visitURL {
+            return "\(shareTitle)\n\(visitURL.absoluteString)"
+        }
+        return shareTitle
     }
 
     private var fallbackImage: Image {
@@ -496,7 +516,7 @@ struct RoomCardShareButton: View {
         let link = ShareLink(
             item: activeImage,
             subject: Text(shareTitle),
-            message: Text(shareTitle),
+            message: Text(shareMessageText),
             preview: SharePreview(shareTitle, image: activeImage)
         ) {
             HStack(spacing: 6) {
@@ -531,7 +551,8 @@ struct RoomCardShareButton: View {
             primaryCatName: primaryCatName,
             bondLevel: bondLevel,
             photosCollected: photosCollected,
-            photosTotal: photosTotal
+            photosTotal: photosTotal,
+            qrImage: VisitQRCodeRenderer.makeImage(for: visitURL)
         ) {
             renderedImage = Image(uiImage: uiImage)
         } else {
@@ -549,6 +570,7 @@ struct RoomCardShareSheetView: View {
         let snap = store.roomStageSnapshot(for: store.activeRoom)
         let progress = store.photoProgress
         let shareTitle = store.homeShareTitle
+        let visitURL = store.homeVisitURL(for: store.activeRoom)
 
         NavigationStack {
             ScrollView {
@@ -561,6 +583,7 @@ struct RoomCardShareSheetView: View {
                                 bondLevel: store.state.primaryCat.level,
                                 photosCollected: progress.got,
                                 photosTotal: progress.total,
+                                qrImage: VisitQRCodeRenderer.makeImage(for: visitURL),
                                 compact: true
                             )
                             .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
@@ -586,18 +609,40 @@ struct RoomCardShareSheetView: View {
                     }
                     .padding(.top, 8)
 
-                    RoomCardShareButton(
-                        snapshot: snap,
-                        primaryCatName: GameStrings.catName(.primary),
-                        bondLevel: store.state.primaryCat.level,
-                        photosCollected: progress.got,
-                        photosTotal: progress.total,
-                        shareTitle: shareTitle,
-                        labelKey: "roomCard.shareButton",
-                        usePrimaryCTAStyle: true,
-                        expandHorizontally: true
-                    )
-                    .accessibilityIdentifier("roomCardPrimaryShareButton")
+                    VStack(spacing: 10) {
+                        RoomCardShareButton(
+                            snapshot: snap,
+                            primaryCatName: GameStrings.catName(.primary),
+                            bondLevel: store.state.primaryCat.level,
+                            photosCollected: progress.got,
+                            photosTotal: progress.total,
+                            shareTitle: shareTitle,
+                            visitURL: visitURL,
+                            labelKey: "roomCard.shareButton",
+                            usePrimaryCTAStyle: true,
+                            expandHorizontally: true
+                        )
+                        .accessibilityIdentifier("roomCardPrimaryShareButton")
+
+                        if let visitURL {
+                            Button {
+                                UIPasteboard.general.string = visitURL.absoluteString
+                                store.notices.show(GameStrings.text("roomCard.linkCopiedToast"))
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "link")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(GameStrings.text("roomCard.copyLink"))
+                                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline, maxScale: 1.22))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(SoftPaperButtonStyle())
+                            .accessibilityIdentifier("roomCardCopyLinkButton")
+                        }
+                    }
                 }
                 .padding(18)
             }

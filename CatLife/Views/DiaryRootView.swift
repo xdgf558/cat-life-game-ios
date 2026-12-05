@@ -84,8 +84,8 @@ struct DiaryRootView: View {
                 .zIndex(18)
             }
 
-            // Warm hand-crafted Toast strip
-            if store.hasEntered, let toast = store.notices.toast {
+            // Warm hand-crafted Toast strip (also on the cover, e.g. opening one's own card before adopting)
+            if store.isLoaded, let toast = store.notices.toast {
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {
@@ -105,99 +105,29 @@ struct DiaryRootView: View {
                 }
                 .allowsHitTesting(false)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .zIndex(19)
+                .zIndex(29)
             }
 
-            // Story, Keepsake & Monetization Overlays (highest priority first)
-            if !(store.hasEntered && store.overlaysReady) {
-                EmptyView()
-            } else if store.showingAdoptionModal {
-                AdoptionOverlayView {
-                    store.dismissAdoptionModal()
+            // Friend Room Visit & Reply Arrival Overlays (priority above keepsakes/tutorial; zero save mutation)
+            if store.isLoaded, store.loadError == nil {
+                if let replyCard = store.pendingReplyNote,
+                   case .reply(_, _, let msgIdx, _) = replyCard {
+                    VisitorReplyNoteOverlayView(
+                        messageIndex: msgIdx,
+                        onVisitBack: { store.openReplyNoteVisitBack() },
+                        onKeep: { store.dismissReplyNote() }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(28)
+                } else if let session = store.activeVisitSession {
+                    VisitorOverlayView(store: store, session: session)
+                        .transition(.opacity)
+                        .zIndex(27)
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(24)
-            } else if let arrival = store.arrivalModal {
-                OutingArrivalOverlayView(arrival: arrival) {
-                    store.dismissArrivalModal()
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(23)
-            } else if let story = store.currentStoryModal {
-                CustomerStoryOverlayView(story: story) {
-                    store.dismissCurrentStoryModal()
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(22)
-            } else if let milestone = store.milestoneModal {
-                let progress = store.photoProgress
-                MilestoneOverlayView(
-                    milestone: milestone,
-                    daysTogether: store.daysTogether,
-                    report: milestone.hasCompanionReport ? store.companionReport(for: milestone.milestoneDays ?? store.daysTogether) : nil,
-                    collagePhotoIDs: store.collagePhotoIDs,
-                    bondLevel: store.state.primaryCat.level,
-                    photosCollected: progress.got,
-                    photosTotal: progress.total,
-                    currentDate: store.currentDate,
-                    calendar: store.calendar
-                ) {
-                    store.dismissMilestoneModal()
-                }
-                .id(milestone)
-                .onAppear {
-                    store.markMilestonePresented(milestone)
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(21)
-            } else if let photoID = store.currentPhotoModalID {
-                let furnSnap: RoomStageSnapshotData? = DiaryShareContent.firstFurnitureID(forPhotoID: photoID).map { furnID in
-                    let targetRoom = DiaryShareContent.roomForFurnitureShare(furnID, in: store.state)
-                    return store.roomStageSnapshot(for: targetRoom, featuredFurniture: furnID)
-                }
-                let progress = store.photoProgress
-                PhotoRevealOverlayView(
-                    photoID: photoID,
-                    capturedAt: store.state.diary.photoDates[photoID],
-                    createdAt: store.state.createdAt,
-                    calendar: store.calendar,
-                    furnitureRoomSnapshot: furnSnap,
-                    primaryCatName: GameStrings.catName(.primary),
-                    bondLevel: store.state.primaryCat.level,
-                    photosCollected: progress.got,
-                    photosTotal: progress.total,
-                    homeShareTitle: store.homeShareTitle,
-                    onKeep: { store.dismissCurrentPhotoModal() }
-                )
-                .id(photoID)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(20)
-            } else if let festivalCard = store.festivalCardModal {
-                FestivalCardOverlayView(
-                    festival: festivalCard,
-                    daysTogether: store.daysTogether,
-                    isDuo: store.hasXueqiu
-                ) {
-                    store.dismissFestivalCardModal()
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(20)
-            } else if let levelUp = store.currentLevelUpModal {
-                LevelUpOverlayView(item: levelUp) {
-                    store.dismissCurrentLevelUpModal()
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(20)
-            } else if let offer = store.activeAdOffer {
-                AdOfferOverlayView(
-                    offer: offer,
-                    currentCoins: store.state.coins,
-                    onWatch: { store.watchActiveAd() },
-                    onRefuse: { store.refuseActiveAd() }
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(25)
             }
+
+            // Story, Keepsake & Monetization Overlays (highest priority first; paused during Friend Visit)
+            keepsakeOverlay
 
             #if DEBUG
             if store.hasEntered, let slot = store.playingMockAdSlot {
@@ -248,5 +178,109 @@ struct DiaryRootView: View {
         .onChange(of: scenePhase) { _, phase in
             store.setForeground(phase == .active)
         }
+        .onOpenURL { url in
+            store.handleIncomingURL(url)
+        }
+    }
+
+    @ViewBuilder
+    private var keepsakeOverlay: some View {
+        if !(store.hasEntered && store.overlaysReady) || store.isVisitingFriend {
+            EmptyView()
+        } else if store.showingAdoptionModal {
+            AdoptionOverlayView {
+                store.dismissAdoptionModal()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(24)
+        } else if let arrival = store.arrivalModal {
+            OutingArrivalOverlayView(arrival: arrival) {
+                store.dismissArrivalModal()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(23)
+        } else if let story = store.currentStoryModal {
+            CustomerStoryOverlayView(story: story) {
+                store.dismissCurrentStoryModal()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(22)
+        } else if let milestone = store.milestoneModal {
+            let progress = store.photoProgress
+            MilestoneOverlayView(
+                milestone: milestone,
+                daysTogether: store.daysTogether,
+                report: milestone.hasCompanionReport ? store.companionReport(for: milestone.milestoneDays ?? store.daysTogether) : nil,
+                collagePhotoIDs: store.collagePhotoIDs,
+                bondLevel: store.state.primaryCat.level,
+                photosCollected: progress.got,
+                photosTotal: progress.total,
+                currentDate: store.currentDate,
+                calendar: store.calendar
+            ) {
+                store.dismissMilestoneModal()
+            }
+            .id(milestone)
+            .onAppear {
+                store.markMilestonePresented(milestone)
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(21)
+        } else if let photoID = store.currentPhotoModalID {
+            photoRevealOverlay(for: photoID)
+        } else if let festivalCard = store.festivalCardModal {
+            FestivalCardOverlayView(
+                festival: festivalCard,
+                daysTogether: store.daysTogether,
+                isDuo: store.hasXueqiu
+            ) {
+                store.dismissFestivalCardModal()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(20)
+        } else if let levelUp = store.currentLevelUpModal {
+            LevelUpOverlayView(item: levelUp) {
+                store.dismissCurrentLevelUpModal()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(20)
+        } else if let offer = store.activeAdOffer {
+            AdOfferOverlayView(
+                offer: offer,
+                currentCoins: store.state.coins,
+                onWatch: { store.watchActiveAd() },
+                onRefuse: { store.refuseActiveAd() }
+            )
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(25)
+        }
+    }
+
+    private func photoRevealOverlay(for photoID: String) -> some View {
+        let furnID = DiaryShareContent.firstFurnitureID(forPhotoID: photoID)
+        let furnRoom = furnID.map { DiaryShareContent.roomForFurnitureShare($0, in: store.state) }
+        let furnSnap: RoomStageSnapshotData? = if let furnID, let furnRoom {
+            store.roomStageSnapshot(for: furnRoom, featuredFurniture: furnID)
+        } else {
+            nil
+        }
+        let progress = store.photoProgress
+        return PhotoRevealOverlayView(
+            photoID: photoID,
+            capturedAt: store.state.diary.photoDates[photoID],
+            createdAt: store.state.createdAt,
+            calendar: store.calendar,
+            furnitureRoomSnapshot: furnSnap,
+            primaryCatName: GameStrings.catName(.primary),
+            bondLevel: store.state.primaryCat.level,
+            photosCollected: progress.got,
+            photosTotal: progress.total,
+            homeShareTitle: store.homeShareTitle,
+            furnitureVisitURL: furnRoom.flatMap { store.homeVisitURL(for: $0) },
+            onKeep: { store.dismissCurrentPhotoModal() }
+        )
+        .id(photoID)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .zIndex(20)
     }
 }

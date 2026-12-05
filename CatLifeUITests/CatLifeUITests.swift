@@ -368,6 +368,79 @@ final class CatLifeUITests: XCTestCase {
     }
 
     @MainActor
+    func testFriendVisitOverlayPetPurrReplySheetAndExit() {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        if isPad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        defer {
+            if isPad {
+                XCUIDevice.shared.orientation = .portrait
+            }
+        }
+        let lang = UITestLanguage.active()
+        let app = XCUIApplication()
+        // `r=1-1s` = bit 0 (`window_cushion`) in Living Room + bit 6 (`cat_bed`, 64 == "1s" base36) in Bedroom.
+        let visitURL = "https://wwwstationcat.org/visit?v=1&t=h&k=f1r2n3d4&rm=l&sk=1&xq=1&r=1-1s&lv=9&p=24"
+        app.launchArguments = ["-uiTestMultiRoom", "-uiTestLanguage", lang.rawValue, "-uiTestVisitURL", visitURL]
+        app.launch()
+
+        // Must enter Friend Visit within 3s without stopping at Cover or popping tutorial/photo modals.
+        let visitorRoot = app.descendants(matching: .any)["visitorOverlayRoot"]
+        XCTAssertTrue(visitorRoot.waitForExistence(timeout: 6), "Cold launch with valid visit URL must open VisitorOverlayView directly")
+        let headerBar = app.descendants(matching: .any)["visitorHeaderBar"]
+        XCTAssertTrue(headerBar.exists)
+        XCTAssertTrue(headerBar.label.contains("24/36"), "Visitor header must announce friend's diary progress: \(headerBar.label)")
+
+        let rawLeak = visitorRoot.descendants(matching: .any).matching(Self.rawAssetPredicate).firstMatch
+        XCTAssertFalse(rawLeak.exists, "Visitor overlay must never expose raw asset filenames to VoiceOver: \(rawLeak.debugDescription)")
+
+        // Pet friend's Marmalade 5 times on upper-face coordinate -> triggers `呼噜噜……` / `Purrrr...` bubble.
+        let visitorCat = app.buttons["visitorCatButton"]
+        XCTAssertTrue(visitorCat.waitForExistence(timeout: 3))
+        let catFaceCoord = visitorCat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        for _ in 0..<5 {
+            catFaceCoord.tap()
+        }
+        let purrBubble = app.descendants(matching: .any)["visitorPurrBubble"]
+        XCTAssertTrue(purrBubble.waitForExistence(timeout: 2), "5 taps on friend's cat face must reveal purr bubble")
+        attachScreenshot(named: "10-Visitor-Overlay-Purr")
+
+        // Lv.9 host has unlocked all 4 rooms (even though Entrance & Balcony have no furniture placed!).
+        let bedroomTab = app.buttons["visitorRoomTab_bedroom"]
+        XCTAssertTrue(app.buttons["visitorRoomTab_livingroom"].exists)
+        XCTAssertTrue(bedroomTab.exists)
+        XCTAssertTrue(app.buttons["visitorRoomTab_entrance"].exists, "Unlocked empty Entrance must appear in Visitor room tabs")
+        XCTAssertTrue(app.buttons["visitorRoomTab_balcony"].exists, "Unlocked empty Balcony must appear in Visitor room tabs")
+        bedroomTab.tap()
+        attachScreenshot(named: "10b-Visitor-Bedroom")
+
+        // Open "给主人回个话" / "Leave a Note" -> 4 preset options, ZERO text fields (Guideline 1.2).
+        let replyBtn = app.buttons["visitorReplyButton"]
+        XCTAssertTrue(replyBtn.exists)
+        replyBtn.tap()
+        let opt1 = app.buttons["visitorReplyOption_1"]
+        XCTAssertTrue(opt1.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["visitorReplyOption_0"].exists)
+        XCTAssertTrue(app.buttons["visitorReplyOption_2"].exists)
+        XCTAssertTrue(app.buttons["visitorReplyOption_3"].exists)
+        XCTAssertEqual(app.textFields.count, 0, "Reply sheet must have zero free-text inputs")
+        opt1.tap()
+        XCTAssertTrue(opt1.isSelected, "Tapped preset reply option must become selected")
+        XCTAssertTrue(app.buttons["visitorReplySendButton"].exists)
+        XCTAssertTrue(app.buttons["visitorReplyCopyLinkButton"].exists)
+        attachScreenshot(named: "10c-Visitor-Reply-Sheet")
+        app.buttons["visitorReplyCancelButton"].tap()
+
+        // Exit back to player's own home.
+        let exitBtn = app.buttons["visitorExitButton"]
+        XCTAssertTrue(exitBtn.waitForExistence(timeout: 3))
+        exitBtn.tap()
+        let ownCat = app.descendants(matching: .any)["homeCatButton"]
+        XCTAssertTrue(ownCat.waitForExistence(timeout: 5), "Closing Visitor Mode must enter player's own Home")
+    }
+
+    @MainActor
     private func enterFromCover(_ app: XCUIApplication, enterButton: XCUIElement) {
         enterButton.tap()
         if enterButton.waitForExistence(timeout: 0.8) {

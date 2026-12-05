@@ -60,6 +60,7 @@ audio_folder = app_group.new_file('Audio')
 audio_folder.last_known_file_type = 'folder'
 app.resources_build_phase.add_file_reference(audio_folder)
 app_group.new_file('Info.plist')
+app_group.new_file('CatLife.entitlements')
 
 package = project.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
 package.relative_path = 'CatGameCore'
@@ -89,6 +90,7 @@ app.build_configurations.each do |config|
     'PRODUCT_BUNDLE_IDENTIFIER' => 'com.stationcat.catlife.native',
     'PRODUCT_NAME' => 'CatLife',
     'INFOPLIST_FILE' => 'CatLife/Info.plist',
+    'CODE_SIGN_ENTITLEMENTS' => 'CatLife/CatLife.entitlements',
     'GENERATE_INFOPLIST_FILE' => 'NO',
     'OTHER_LDFLAGS' => '$(inherited) -ObjC',
     'SWIFT_VERSION' => '6.0',
