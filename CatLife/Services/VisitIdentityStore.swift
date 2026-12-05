@@ -32,7 +32,9 @@ enum VisitIdentityStore {
 
 /// Renders crisp, unblurred QR codes from serverless `https://wwwstationcat.org/visit?...` URLs.
 enum VisitQRCodeRenderer {
-    private static let context = CIContext(options: [.useSoftwareRenderer: false])
+    // CIContext is documented thread-safe by Apple; `nonisolated(unsafe)` satisfies Swift 6 strict
+    // concurrency on Xcode 16.4 / iOS 18.5 SDK where CIContext is not yet annotated Sendable.
+    private nonisolated(unsafe) static let context = CIContext(options: [.useSoftwareRenderer: false])
 
     static func makeUIImage(for url: URL, scaleFactor: Int = 6) -> UIImage? {
         guard let data = url.absoluteString.data(using: .utf8),

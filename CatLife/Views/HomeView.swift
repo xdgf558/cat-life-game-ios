@@ -2477,12 +2477,15 @@ private struct CatInteractPropOverlay: View {
                     let fade = min(1, (t - 0.18) / 0.10) * min(1, (0.80 - t) / 0.14)
                     for ox in [-7.0, 7.0] {
                         let phase = t * 10 + ox
-                        let rise = ((t * 2.2 + (ox > 0 ? 0.5 : 0)).truncatingRemainder(dividingBy: 1)) * 12
+                        let oxCG = CGFloat(ox)
+                        let riseCG = CGFloat(((t * 2.2 + (ox > 0 ? 0.5 : 0)).truncatingRemainder(dividingBy: 1)) * 12)
+                        let swayCG = CGFloat(sin(phase))
+                        let baseY = by - bowl.size * 0.35 - riseCG
                         var p = Path()
-                        p.move(to: CGPoint(x: bx + ox, y: by - bowl.size * 0.35 - rise))
+                        p.move(to: CGPoint(x: bx + oxCG, y: baseY))
                         p.addQuadCurve(
-                            to: CGPoint(x: bx + ox - sin(phase) * 3, y: by - bowl.size * 0.35 - 16 - rise),
-                            control: CGPoint(x: bx + ox + sin(phase) * 4, y: by - bowl.size * 0.35 - 8 - rise)
+                            to: CGPoint(x: bx + oxCG - swayCG * 3, y: baseY - 16),
+                            control: CGPoint(x: bx + oxCG + swayCG * 4, y: baseY - 8)
                         )
                         ctx.stroke(p, with: .color(.white.opacity(0.75 * fade)), lineWidth: 2)
                     }

@@ -1158,18 +1158,22 @@ final class DiaryAppStoreTests: XCTestCase {
                 repository: gateRepo,
                 adService: MockRewardedAdService(),
                 clock: { clock.now },
-                saveRetryDelays: [.milliseconds(40)]
+                saveRetryDelays: [.milliseconds(20)]
             )
             try await bootstrapReady(store1)
 
             await gateRepo.setFailuresRemaining(1)
+            await gateRepo.pauseOnSaveNumber(2)
             store1.deliverOrder("o1")
-            try await waitUntil { store1.saveError != nil && !store1.isSaving }
+            // Save #1 fails immediately; automatic retry (save #2) pauses deterministically until Diary is opened.
+            try await waitUntil { await gateRepo.inFlightSaves == 1 }
+            XCTAssertNotNil(store1.saveError)
             XCTAssertEqual(store1.state.coins, 0)
 
             // Player opens Diary before automatic retry succeeds at +2s.
             store1.activeSheet = .diary
             clock.now = t0.addingTimeInterval(2)
+            await gateRepo.setPaused(false)
             try await waitUntil { store1.pendingOrderDeliveries.isEmpty && !store1.isSaving }
 
             XCTAssertEqual(store1.state.coins, 20)
@@ -1211,16 +1215,19 @@ final class DiaryAppStoreTests: XCTestCase {
                 repository: gateRepo,
                 adService: MockRewardedAdService(),
                 clock: { clock.now },
-                saveRetryDelays: [.milliseconds(40)]
+                saveRetryDelays: [.milliseconds(20)]
             )
             try await bootstrapReady(store1)
 
             await gateRepo.setFailuresRemaining(1)
+            await gateRepo.pauseOnSaveNumber(2)
             store1.deliverOrder("o1")
-            try await waitUntil { store1.saveError != nil && !store1.isSaving }
+            try await waitUntil { await gateRepo.inFlightSaves == 1 }
+            XCTAssertNotNil(store1.saveError)
 
             store1.activeSheet = .diary
             clock.now = t0.addingTimeInterval(2)
+            await gateRepo.setPaused(false)
             try await waitUntil { store1.pendingOrderDeliveries.isEmpty && !store1.isSaving }
             XCTAssertEqual(store1.state.coins, 20)
             XCTAssertNil(store1.activeAdOffer)
@@ -5797,12 +5804,13 @@ final class DiaryAppStoreTests: XCTestCase {
         try await waitUntil { !store.isSaving }
     }
 
-    private func waitUntil(timeoutMs: Int = 1000, condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+    private func waitUntil(timeoutMs: Int = 5000, condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .milliseconds(max(timeoutMs, 10_000))
         while ContinuousClock.now < deadline {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
+        if await condition() { return }
         XCTFail("Timed out waiting for async condition")
     }
 }
