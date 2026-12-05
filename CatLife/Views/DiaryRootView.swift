@@ -84,8 +84,8 @@ struct DiaryRootView: View {
                 .zIndex(18)
             }
 
-            // Warm hand-crafted Toast strip
-            if (store.hasEntered || store.isVisitingFriend), let toast = store.notices.toast {
+            // Warm hand-crafted Toast strip (also on the cover, e.g. opening one's own card before adopting)
+            if store.isLoaded, let toast = store.notices.toast {
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {

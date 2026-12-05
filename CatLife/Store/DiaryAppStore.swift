@@ -840,6 +840,12 @@ final class DiaryAppStore {
         guard pendingReplyNote != nil else { return }
         pendingReplyNote = nil
         activeVisitQuery = nil
+        // "收好" only closes the note: a player without their own diary yet goes back to the cover
+        // instead of having a save created (adoption happens only via "我也想养一只" / the cover button).
+        guard hasPersistedOwnSave || hasEntered else {
+            reconcileAudio()
+            return
+        }
         finishReturningFromVisit()
     }
 

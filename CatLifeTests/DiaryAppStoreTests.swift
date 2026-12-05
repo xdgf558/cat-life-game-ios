@@ -5610,6 +5610,29 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(visitorStore.activeVisitSession?.card.senderID, hostVisitID, "Visitor must stay in friend's room")
         XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Own reply link must not create a save before adopting")
         visitorStore.notices.dismiss()
+
+        // Unstarted Visitor B receives A's reply addressed to B and taps "收好": the note closes and B returns
+        // to the cover WITHOUT creating a save.
+        let replyURLFromA = try XCTUnwrap(hostStore.replyVisitURL(to: visitorStore.selfVisitID, messageIndex: 0, room: .livingroom))
+        visitorStore.handleIncomingURL(replyURLFromA)
+        XCTAssertNotNil(visitorStore.pendingReplyNote)
+        visitorStore.dismissReplyNote()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(visitorStore.pendingReplyNote)
+        XCTAssertNil(visitorStore.activeVisitSession)
+        XCTAssertFalse(visitorStore.hasEntered, "\"收好\" must not enter own diary for a player without a save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "\"收好\" must not create a save before adopting")
+
+        // On the cover (no diary yet), opening one's own reply shows the hint and still writes nothing.
+        visitorStore.handleIncomingURL(replyURLFromB)
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+        XCTAssertFalse(visitorStore.hasEntered)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path))
+        visitorStore.notices.dismiss()
+
+        // Back into A's room to continue the adoption flow.
+        visitorStore.handleIncomingURL(hostShareURL)
+        XCTAssertNotNil(visitorStore.activeVisitSession)
         // Visitor B taps "我也想养一只" (`closeVisitSession()`): NOW creates save stamped at Day 6 (`daysTogether == 1`)!
         visitorStore.closeVisitSession()
         try await waitUntil { !visitorStore.isSaving }
