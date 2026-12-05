@@ -93,13 +93,13 @@ final class DiaryAppStoreTests: XCTestCase {
         }
     }
 
-    func testAppReleaseIncludesBuild75AndPreservesHistoricalBuilds() {
-        XCTAssertEqual(AppVersion.current.version, "1.1.0")
-        XCTAssertEqual(AppVersion.current.buildNumber, 75)
-        XCTAssertEqual(AppRelease.recent.map(\.build), [75, 73])
-        XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
+    func testAppReleaseIncludesBuild76AndPreservesHistoricalBuilds() {
+        XCTAssertEqual(AppVersion.current.version, "1.2.0")
+        XCTAssertEqual(AppVersion.current.buildNumber, 76)
+        XCTAssertEqual(AppRelease.recent.map(\.build), [76, 75, 73])
+        XCTAssertEqual(AppRelease.recent.first?.version, "1.2.0")
         let allBuilds = Set(AppRelease.history.map(\.build))
-        XCTAssertTrue(allBuilds.isSuperset(of: [75, 74, 73, 72, 71, 70, 69]))
+        XCTAssertTrue(allBuilds.isSuperset(of: [76, 75, 74, 73, 72, 71, 70, 69]))
     }
 
     func testRelaunchAtTutorialFinishRequeuesTutorialPhotoModal() async throws {
@@ -3292,10 +3292,10 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertFalse(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(49 * 60)))
         XCTAssertTrue(AdMobRewardedAdService.isCachedAdExpired(loadedAt: loadTime, now: loadTime.addingTimeInterval(50 * 60)))
 
-        // 3. Bundle Info.plist ships valid production AdMob IDs, Google SKAdNetwork IDs, 1.1.0 (75), and trilingual ATT description.
+        // 3. Bundle Info.plist ships valid production AdMob IDs, Google SKAdNetwork IDs, 1.2.0 (76), and trilingual ATT description.
         let bundleInfo = try XCTUnwrap(Bundle.main.infoDictionary)
-        XCTAssertEqual(bundleInfo["CFBundleShortVersionString"] as? String, "1.1.0")
-        XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "75")
+        XCTAssertEqual(bundleInfo["CFBundleShortVersionString"] as? String, "1.2.0")
+        XCTAssertEqual(bundleInfo["CFBundleVersion"] as? String, "76")
         XCTAssertTrue(
             AdMobRewardedAdService.hasTrackingUsageDescription(in: bundleInfo),
             "Info.plist must include a non-empty NSUserTrackingUsageDescription for ATT"
@@ -3350,8 +3350,8 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(skIDs.count, 50, "SKAdNetworkItems must not contain duplicates")
         XCTAssertTrue(skIDs.contains("cstr6suwn9.skadnetwork"))
         XCTAssertTrue(skIDs.contains("3qcr597p9d.skadnetwork"))
-        XCTAssertEqual(AppRelease.recent.first?.build, 75)
-        XCTAssertEqual(AppRelease.recent.first?.version, "1.1.0")
+        XCTAssertEqual(AppRelease.recent.first?.build, 76)
+        XCTAssertEqual(AppRelease.recent.first?.version, "1.2.0")
 
         // 4. Disabled ad mode still cleanly suppresses both material & wage offers.
         let disabledAdService = DisabledRewardedAdService()

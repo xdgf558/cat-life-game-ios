@@ -396,6 +396,8 @@ extension GameStrings {
         "settings.save.notYet": "Not saved yet",
         "home.switchCatHint": "Tap to switch between Marmalade and Snowball",
         "home.toyUses": "×%d",
+        "release.76.title": "1.2.0 Friend Visits, Room Cards & Playtime",
+        "release.76.body": "Adds custom cat names for Marmalade and Snowball, a refreshed Sunlit Washi sketchbook UI with Dark Mode polish, HD room keepsakes and 2×2 milestone collage cards, account-free offline friend room visits with 4 reply postcards, plus 16 new play and scratch frames with lifelike animations across all 5 toys.",
         "release.75.title": "1.1.0 Cozy Stocking Night & Seasons",
         "release.75.body": "Adds the 4th Garden merge chain, 12 seasonal outing keepsakes, 30/60/100-day Companion Reports & seasonal particles, the new furniture drawer with batch theme sets, the limited-time Christmas Cozy Stocking Night event, 2-frame cat eating & 5 toy animations, smoother one-tap order delivery and room-entry walking, plus optional rewarded video ads.",
         "release.74.title": "1.1.0 Cozy Stocking Night & Seasons",
