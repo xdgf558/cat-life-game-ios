@@ -145,13 +145,20 @@ struct BadDesign: View {
             self.assertIn("version-release-sync", rules)
             self.assertIn("privacy-url-target", rules)
 
-    def test_catches_personal_path_leak(self) -> None:
+    def test_catches_personal_path_and_udid_leaks_including_qa_docs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_minimal_valid_repo(root)
             (root / "CatLife" / "Store" / "Leak.swift").write_text('let p = "/Users/alice/secret"\n', encoding="utf-8")
-            rules = {v.rule for v in check_repo_rules.run_all_checks(root)}
-            self.assertIn("repo-sanitization", rules)
+            (root / "QA").mkdir()
+            (root / "QA" / "device-report.md").write_text(
+                "Device: 00008110-001234567890ABCD\nPath: /Users/bob/Desktop/build\n",
+                encoding="utf-8",
+            )
+            violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "repo-sanitization"]
+            paths = {v.path for v in violations}
+            self.assertEqual(paths, {"CatLife/Store/Leak.swift", "QA/device-report.md"})
+            self.assertGreaterEqual(len(violations), 3)
 
     def test_catches_ablation_derived_a11y_and_card_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -204,6 +211,14 @@ struct GoodSummaryCardView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Summary")
             Button("Share") {}
+            Button {
+                print("copy")
+            } label: {
+                HStack {
+                    Image(systemName: "link")
+                    Text("Copy Link")
+                }
+            }
         }
         .background(RoomTheme.paper)
         .environment(\\.colorScheme, .light)

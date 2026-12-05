@@ -4,7 +4,7 @@ Domain principles not checked by `scripts/check_repo_rules.py` or `RepoPolicyTes
 
 ## Product & Copy Tone
 - **Warm diary voice**: Write in gentle, plain cat-care diary prose across `zh-Hans`, `zh-Hant`, and `en` (use idiomatic Traditional Chinese and singular-safe English). Avoid corporate/casino copy, urgency pressure, or fake social proof (never show fake player counts, rarity percentages, or leaderboards).
-- **Zero-reward sharing & local-only UGC**: Social sharing, keepsake exports, and visit links exist purely for affection—never attach coins, energy, XP, or items. Custom cat names stay strictly local on-device.
+- **Zero-reward sharing & local-only UGC**: Social sharing, keepsake exports, and visit links exist purely for affection—never attach coins, energy, XP, or items. Custom cat names stay local on-device: serverless friend visit links (`VisitCard` / URL parameters) must never carry custom cat names, while player-initiated exported room keepsake images may display them.
 - **Equal-prominence optional ads**: Rewarded ads stay strictly optional with clear opt-out (`No thanks`).
 - **Save safety**: Preserve backward compatibility with older saves (`cats[.xueqiu]` is the canonical adoption source of truth); on corrupt data or save failure, never silently wipe progress or award uncommitted rewards.
 

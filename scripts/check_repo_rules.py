@@ -481,21 +481,31 @@ def check_a11y_and_card_hygiene(root: Path) -> list[Violation]:
                 )
 
         # 2b. Decorative Image(systemName:) in RoomCardViews.swift outside Button/ShareLink must hide or label for VoiceOver
-        interactive_depth = 0
         brace_depth = 0
         interactive_depths: list[int] = []
+        clean_lines = [strip_strings_and_comments(raw) for raw in lines]
         for idx, raw in enumerate(lines):
             code = strip_line_comment(raw)
-            clean = strip_strings_and_comments(raw)
+            clean = clean_lines[idx]
             if re.search(r"\b(Button|ShareLink)\s*(\(|\{)", clean):
                 interactive_depths.append(brace_depth)
-            for ch in clean:
+            for pos, ch in enumerate(clean):
                 if ch == "{":
                     brace_depth += 1
                 elif ch == "}":
                     brace_depth = max(0, brace_depth - 1)
-                    while interactive_depths and brace_depth <= interactive_depths[-1]:
-                        interactive_depths.pop()
+                    if interactive_depths and brace_depth <= interactive_depths[-1]:
+                        rest = clean[pos + 1 :].strip()
+                        if not rest:
+                            for look in range(idx + 1, min(len(clean_lines), idx + 4)):
+                                candidate = clean_lines[look].strip()
+                                if candidate:
+                                    rest = candidate
+                                    break
+                        # Keep interactive scope open across multi-trailing closures like `Button { ... } label: { ... }`
+                        if not re.match(r"^,?\s*label\s*:\s*\{", rest):
+                            while interactive_depths and brace_depth <= interactive_depths[-1]:
+                                interactive_depths.pop()
             if "Image(systemName:" in code and not interactive_depths:
                 window = "\n".join(strip_line_comment(lines[j]) for j in range(idx, min(len(lines), idx + 8)))
                 if ".accessibilityHidden(true)" not in window and ".accessibilityLabel(" not in window:
@@ -626,34 +636,29 @@ def check_privacy_target(root: Path) -> list[Violation]:
 
 def check_repo_sanitization(root: Path) -> list[Violation]:
     violations: list[Violation] = []
-    scan_dirs = [
-        root / "CatLife",
-        root / "CatGameCore" / "Sources",
-        root / "CatGameCore" / "Tests",
-        root / "CatLifeTests",
-        root / "CatLifeUITests",
-        root / "scripts",
-    ]
+    scan_suffixes = {".swift", ".py", ".rb", ".sh", ".md", ".txt", ".json", ".log", ".yml", ".yaml"}
+    skip_dirs = {".git", ".build", "Assets.xcassets", "CatLife.xcodeproj"}
     exempt_personal_path = {
+        "AGENTS.md",
+        "ArtSource/build68/furniture3d/render.sh",
         "scripts/verify.sh",
         "scripts/check_repo_rules.py",
         "scripts/test_check_repo_rules.py",
     }
-    for d in scan_dirs:
-        if not d.is_dir():
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in scan_suffixes:
             continue
-        for path in sorted(d.rglob("*")):
-            if not path.is_file() or path.suffix not in (".swift", ".py", ".rb", ".sh"):
-                continue
-            rpath = rel(root, path)
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            for lineno, line in enumerate(text.splitlines(), 1):
-                if PRIVATE_KEY_RE.search(line) and rpath != "scripts/check_repo_rules.py" and rpath != "scripts/test_check_repo_rules.py":
-                    violations.append(Violation("repo-sanitization", rpath, lineno, "Private key material must not be committed"))
-                if UDID_RE.search(line) and rpath != "scripts/test_check_repo_rules.py":
-                    violations.append(Violation("repo-sanitization", rpath, lineno, "Personal device UDID must not be committed"))
-                if rpath not in exempt_personal_path and PERSONAL_PATH_RE.search(line):
-                    violations.append(Violation("repo-sanitization", rpath, lineno, "Hardcoded personal local path must not be committed in source"))
+        rpath = rel(root, path)
+        if any(part in skip_dirs for part in path.relative_to(root).parts):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if PRIVATE_KEY_RE.search(line) and rpath not in ("scripts/check_repo_rules.py", "scripts/test_check_repo_rules.py"):
+                violations.append(Violation("repo-sanitization", rpath, lineno, "Private key material must not be committed"))
+            if UDID_RE.search(line) and rpath != "scripts/test_check_repo_rules.py":
+                violations.append(Violation("repo-sanitization", rpath, lineno, "Personal device UDID must not be committed"))
+            if rpath not in exempt_personal_path and PERSONAL_PATH_RE.search(line):
+                violations.append(Violation("repo-sanitization", rpath, lineno, "Hardcoded personal local path must not be committed"))
     return violations
 
 

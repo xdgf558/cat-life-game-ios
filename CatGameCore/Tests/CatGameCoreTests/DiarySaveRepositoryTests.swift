@@ -367,27 +367,39 @@ final class DiarySaveRepositoryTests: XCTestCase {
     }
 
     func testLegacyV5SaveDecodesCleanlyWithAdoptedXueqiuAndPreservesCanonicalCats() async throws {
-        // Guard against schema regressions where future features invent parallel adoption flags
-        // or add non-optional fields that break existing schemaVersion == 5 player saves.
+        // Frozen, immutable schemaVersion == 5 payload captured from v1.2.0 (never regenerated from
+        // live DiaryGameState.fresh) so any future non-optional field or parallel adoption flag that
+        // breaks backward compatibility with real v5 saves fails immediately.
+        let frozenV5JSON = #"""
+        {
+          "ads": {"claimedKeys":[],"disabledToday":[],"ledger":[],"nextClaimSeq":1,"offeredMaterialKeys":[],"offeredTargetIDs":[],"refusals":["material",0,"wage",0],"used":["material",0,"wage",0]},
+          "board": {"cells":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],"pending":[]},
+          "cats": ["xiaoju",{"customName":"橘座","feedCount":0,"flags":{"fullBelly":false,"hungry":false,"toyWornOut":false},"furnitureUsed":[],"id":"xiaoju","itemsTried":[],"level":6,"mood":50,"petCount":0,"playCount":0,"satiety":80,"updatedAt":1760000000000,"xp":0},"xueqiu",{"customName":"雪团","feedCount":0,"flags":{"fullBelly":false,"hungry":false,"toyWornOut":false},"furnitureUsed":[],"id":"xueqiu","itemsTried":[],"level":1,"mood":50,"petCount":0,"playCount":0,"satiety":80,"updatedAt":1760000000000,"xp":0}],
+          "coins": 0,
+          "createdAt": 1760000000000,
+          "dayKey": 20251009,
+          "diary": {"photoDates":{},"photos":[]},
+          "energy": {"current":30,"updatedAt":1760000000000},
+          "festivalCards": [],
+          "home": {"activeSkin":"skin_default","food":[],"furnitureOwned":["window_cushion","cardboard_box"],"layout":[{"bottom":0.14,"flip":false,"id":"window_cushion","room":"livingroom","x":0.45},{"bottom":0.12,"flip":false,"id":"cardboard_box","room":"bedroom","x":0.62}],"outingsDay":0,"outingsToday":0,"outingsTotal":0,"recallUsedToday":false,"skinsOwned":["skin_default"],"storedPlacements":[],"toys":[],"treasures":[]},
+          "nextTargetID": 1,
+          "orders": {"active":[],"completedTotal":0,"customerProgress":["petshop",0,"ajian",0,"grandma",0],"materialAdOrderIDs":[],"nextID":1,"rerollsUsedToday":0,"storiesSeen":[],"storyBackpay":0},
+          "schemaVersion": 5,
+          "settings": {"audio":{"catEnabled":true,"catVolume":0.65,"effectsEnabled":true,"effectsVolume":0.65,"haptics":true,"musicEnabled":true,"musicVolume":0.35,"nightQuiet":true,"sceneMusic":true}},
+          "tutorialActive": true,
+          "updatedAt": 1760000000000
+        }
+        """#
+        let frozenV5Bytes = Data(frozenV5JSON.utf8)
+
+        // Direct decode must succeed without relying on repository fallback.
+        let direct = try JSONDecoder().decode(DiaryGameState.self, from: frozenV5Bytes)
+        XCTAssertTrue(direct.isValid)
+        XCTAssertEqual(direct.primaryCat.level, 6)
+        XCTAssertEqual(direct.primaryCat.customName, "橘座")
+        XCTAssertEqual(direct.cats[.xueqiu]?.customName, "雪团")
+
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
-        let nowMs = DayClock.epochMs(t0)
-
-        var source = DiaryGameState.fresh(now: nowMs)
-        source.cats[.xiaoju]?.level = 6
-        source.cats[.xiaoju]?.customName = "橘座"
-        source.cats[.xueqiu] = DiaryCatState(id: .xueqiu, now: nowMs, customName: "雪团")
-        source.home.furnitureOwned = [.windowCushion, .cardboardBox]
-        source.home.layout = [
-            PlacedFurniture(id: .windowCushion, room: .livingroom, x: 0.45, bottom: 0.14),
-            PlacedFurniture(id: .cardboardBox, room: .bedroom, x: 0.62, bottom: 0.12),
-        ]
-
-        // Strip any future optional keys to simulate a frozen v5 disk payload with only canonical keys.
-        let rawEncoded = try JSONEncoder().encode(source)
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: rawEncoded) as? [String: Any])
-        json["schemaVersion"] = 5
-        let frozenV5Bytes = try JSONSerialization.data(withJSONObject: json)
-
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -399,6 +411,7 @@ final class DiarySaveRepositoryTests: XCTestCase {
         let disposition = await repo.lastLoadDisposition
         XCTAssertEqual(disposition, .loaded)
         XCTAssertTrue(loaded.isValid)
+        XCTAssertEqual(loaded.primaryCat.level, 6)
         XCTAssertEqual(loaded.primaryCat.customName, "橘座")
         XCTAssertNotNil(loaded.cats[.xueqiu], "Canonical cats[.xueqiu] must remain the source of truth for Xueqiu adoption")
         XCTAssertEqual(loaded.cats[.xueqiu]?.customName, "雪团")
