@@ -166,6 +166,14 @@ class RepoRulesTests(unittest.TestCase):
                 'let doc = """\n#if DEBUG\n"""\nlet s = MockRewardedAdService()\n',
                 encoding="utf-8",
             )
+            (root / "CatLife" / "Store" / "BadElseWithCommentedIf.swift").write_text(
+                "#if DEBUG\nlet a = 1\n#else // #if DEBUG\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadNestedOuterElse.swift").write_text(
+                "#if DEBUG\n#if os(iOS)\nlet ok1 = MockRewardedAdService()\n#else\nlet ok2 = MockRewardedAdService()\n#endif\n#else\nlet bad = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
             # Valid DEBUG-only code that must NOT false-positive:
             (root / "CatLife" / "Store" / "GoodStringElseAndInlineComment.swift").write_text(
                 '#if /* comment */ DEBUG\nlet label = "#else"\nlet raw = #"#endif"#\nlet ok = MockRewardedAdService()\n#endif\n',
@@ -179,7 +187,9 @@ class RepoRulesTests(unittest.TestCase):
                     "CatLife/Store/BadBomElse.swift",
                     "CatLife/Store/BadCodeBeforeIf.swift",
                     "CatLife/Store/BadCommentedIf.swift",
+                    "CatLife/Store/BadElseWithCommentedIf.swift",
                     "CatLife/Store/BadMultilineCommentElse.swift",
+                    "CatLife/Store/BadNestedOuterElse.swift",
                     "CatLife/Store/BadNoSemiCodeElse.swift",
                     "CatLife/Store/BadSameLineCodeElse.swift",
                     "CatLife/Store/BadSameLineElseIf.swift",
