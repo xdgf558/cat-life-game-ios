@@ -4515,6 +4515,12 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.30), .play, "Pounces up onto the cat tree")
         XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.50), .happy, "Perches proudly on the platform")
         XCTAssertEqual(CatInteractionMath.pose(kind: .play, item: tower, t: 0.58), .playSwat, "Swats from the top perch")
+        let perchMotion = CatInteractionMath.bodyMotion(kind: .play, item: tower, t: 0.50, side: 1, catSize: 200)
+        XCTAssertLessThanOrEqual(perchMotion.dy, -100, "Perching paws must sit up on the top pink cushion, not below it")
+        XCTAssertGreaterThan(CatPlayFrameAssets.poseOffsetY("cat_play", catSize: 200), 30, "Kitten leap sprite needs downward baseline compensation")
+        XCTAssertGreaterThan(CatPlayFrameAssets.poseOffsetY("cat_xueqiu_play", catSize: 200), 35, "Xueqiu leap sprite needs downward baseline compensation")
+        XCTAssertEqual(CatPlayFrameAssets.poseOffsetY("cat_adult_play", catSize: 200), 0)
+        XCTAssertEqual(CatPlayFrameAssets.poseOffsetY("cat_junior_play", catSize: 200), 0)
         XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.30, side: 1), "Faces right when jumping up to tower")
         XCTAssertTrue(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.80, side: 1), "Turns around to face left when hopping down off tower")
         XCTAssertFalse(CatInteractionMath.shouldFlip(kind: .play, item: tower, t: 0.80, side: -1), "Mirrored side turns right when hopping down off tower")
@@ -5808,6 +5814,7 @@ final class DiaryAppStoreTests: XCTestCase {
         try await waitUntil { !hostStore.isSaving }
         XCTAssertEqual(hostStore.selfVisitID, hostVisitID, "resetProgress() must preserve selfVisitID")
     }
+
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()

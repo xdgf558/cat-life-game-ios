@@ -483,6 +483,7 @@ struct HomeView: View {
             store.displayedPose(for: .primary).assetName(stage: stage, cat: .primary)
         }
         let poseScale: CGFloat = activeAnim == nil ? 1 : CatPlayFrameAssets.poseScale(assetName)
+        let poseOffsetY: CGFloat = activeAnim == nil ? 0 : CatPlayFrameAssets.poseOffsetY(assetName, catSize: catSize)
         let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
         let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.018 : 1.0
 
@@ -515,7 +516,7 @@ struct HomeView: View {
                 .frame(width: catSize, height: catSize)
                 .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX * poseScale, y: bodyMotion.scaleY * poseScale, anchor: .bottom)
                 .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
-                .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
+                .offset(x: bodyMotion.dx, y: bodyMotion.dy + poseOffsetY + walkBobY)
                 .scaleEffect(
                     x: catPressed ? 1.06 : 1.0,
                     y: catPressed ? 0.93 : breatheScaleY,
@@ -594,6 +595,7 @@ struct HomeView: View {
             store.displayedPose(for: .xueqiu).assetName(cat: .xueqiu)
         }
         let poseScale: CGFloat = activeAnim == nil ? 1 : CatPlayFrameAssets.poseScale(assetName)
+        let poseOffsetY: CGFloat = activeAnim == nil ? 0 : CatPlayFrameAssets.poseOffsetY(assetName, catSize: catSize)
         let walkBobY: CGFloat = (activeAnim == nil && snap.isWalking) ? -CGFloat((snap.walkFrame - 1) % 2) * 0.012 * catSize : 0
         let breatheScaleY: CGFloat = (activeAnim == nil && !snap.isWalking && idleBreathe && !reduceMotion) ? 1.015 : 1.0
 
@@ -618,7 +620,7 @@ struct HomeView: View {
                 .frame(width: catSize, height: catSize)
                 .scaleEffect(x: (flipped ? -1.0 : 1.0) * bodyMotion.scaleX * poseScale, y: bodyMotion.scaleY * poseScale, anchor: .bottom)
                 .rotationEffect(.radians(bodyMotion.rot), anchor: .bottom)
-                .offset(x: bodyMotion.dx, y: bodyMotion.dy + walkBobY)
+                .offset(x: bodyMotion.dx, y: bodyMotion.dy + poseOffsetY + walkBobY)
                 .scaleEffect(
                     x: xueqiuPressed ? 1.06 : 1.0,
                     y: xueqiuPressed ? 0.93 : breatheScaleY,
@@ -2134,7 +2136,7 @@ enum CatPlayChoreography {
         switch style {
         case .ball, .teaser:
             let isTeaser = style == .teaser
-            let leapHeight = isTeaser ? 0.24 : 0.08
+            let leapHeight = isTeaser ? 0.30 : 0.16
             let leapReach = isTeaser ? 0.10 : 0.16
             // 1. Lock on + butt wiggle (crouch, rear shimmies faster as the pounce nears).
             if t < 0.24 {
@@ -2186,7 +2188,10 @@ enum CatPlayChoreography {
             return Frame(pose: .happy, motion: motion(dx: 0.05 * (1 - u)))
 
         case .scratch where isTower(item):
-            // Cat tree: crouch beside the base, leap up onto the top pink perch, swat, then turn & hop down.
+            // Cat tree: crouch beside the base, leap up onto the top pink perch (x≈0.36, y≈-0.153 -> dy≈-0.50),
+            // swat, then turn & hop down.
+            let perchDX = 0.36
+            let perchDY = -0.50
             if t < 0.18 {
                 let u = t / 0.18
                 let wiggle = sin(u * .pi * 8) * max(0, (u - 0.4) / 0.6)
@@ -2195,22 +2200,21 @@ enum CatPlayChoreography {
             if t < 0.40 {
                 let u = (t - 0.18) / 0.22
                 let e = M.easeInOut(u)
-                return Frame(pose: .play, motion: motion(dx: M.lerp(-0.10, 0.33, e), dy: M.lerp(0, -0.35, e) - 0.11 * sin(u * .pi), rot: 0.05 * sin(u * .pi)))
+                return Frame(pose: .play, motion: motion(dx: M.lerp(-0.10, perchDX, e), dy: M.lerp(0, perchDY, e) - 0.12 * sin(u * .pi), rot: 0.05 * sin(u * .pi)))
             }
             if t < 0.72 {
-                let perchDY = -0.35
-                if let swat = swatFrame(at: t, baseDX: 0.33, times: [0.56]) {
+                if let swat = swatFrame(at: t, baseDX: perchDX, times: [0.56]) {
                     return Frame(pose: swat.pose, motion: CatBodyMotion(dx: swat.motion.dx, dy: swat.motion.dy + cs * CGFloat(perchDY), scaleX: swat.motion.scaleX, scaleY: swat.motion.scaleY, rot: swat.motion.rot))
                 }
                 let land = t < 0.46 ? sin(((t - 0.40) / 0.06) * .pi) : 0
-                return Frame(pose: t < 0.46 ? .playCrouch : .happy, motion: motion(dx: 0.33, dy: perchDY, sx: 1 + 0.05 * land, sy: 1 - 0.07 * land))
+                return Frame(pose: t < 0.46 ? .playCrouch : .happy, motion: motion(dx: perchDX, dy: perchDY, sx: 1 + 0.05 * land, sy: 1 - 0.07 * land))
             }
             if t < 0.88 {
                 let u = (t - 0.72) / 0.16
                 let e = M.easeInOut(u)
                 return Frame(
                     pose: .play,
-                    motion: motion(dx: M.lerp(0.33, -0.04, e), dy: M.lerp(-0.35, 0, e) - 0.09 * sin(u * .pi), rot: -0.14 * sin(u * .pi)),
+                    motion: motion(dx: M.lerp(perchDX, -0.04, e), dy: M.lerp(perchDY, 0, e) - 0.10 * sin(u * .pi), rot: -0.14 * sin(u * .pi)),
                     facingReversed: true
                 )
             }
@@ -2553,7 +2557,7 @@ struct CatInteractPropOverlay: View {
                     }
                 }
             case .scratch where CatPlayChoreography.isTower(item):
-                for (hitAt, dy) in [(0.40, -0.02), (0.56, -0.22)] {
+                for (hitAt, dy) in [(0.40, -0.20), (0.56, -0.40)] {
                     let ht = (t - hitAt) / 0.20
                     if ht > 0 && ht < 1 {
                         let e = CatInteractionMath.easeOut(ht)
@@ -2753,10 +2757,19 @@ enum CatPlayFrameAssets {
 
     @MainActor private static var cache: [String: String] = [:]
 
-    /// The legacy kitten / Xueqiu leap sprites were drawn much smaller than every other pose; enlarge them
-    /// during play so crouch -> leap -> swat doesn't visibly shrink the cat mid-pounce.
+    /// The legacy kitten / Xueqiu leap sprites were drawn much smaller and higher in their 720×720 canvas
+    /// than every other pose; scale them up and shift their baseline down so `play_crouch -> play` takes off
+    /// smoothly from the floor without shrinking or teleporting upward on the first leap frame.
     static func poseScale(_ name: String) -> CGFloat {
         name == "cat_play" || name == "cat_xueqiu_play" ? 1.3 : 1
+    }
+
+    static func poseOffsetY(_ name: String, catSize: CGFloat) -> CGFloat {
+        switch name {
+        case "cat_play": return catSize * 0.188
+        case "cat_xueqiu_play": return catSize * 0.212
+        default: return 0
+        }
     }
 
     @MainActor
