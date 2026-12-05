@@ -104,7 +104,9 @@ final class DiaryM2SystemsTests: XCTestCase {
         XCTAssertEqual(DiaryOuting.treasureTimes(reloadedM2, id: .ginkgo), 2)
 
         // Corrupt v2 save missing `storiesSeen` must fail decoding and recover backup instead of repaying backpay!
-        try await repo.save(reloadedM2, now: DayClock.date(fromEpochMs: t0 + 1_200_000))
+        var nextM2 = reloadedM2
+        nextM2.updatedAt = t0 + 1_200_000
+        try await repo.save(nextM2, now: DayClock.date(fromEpochMs: t0 + 1_200_000))
         var corruptV2 = savedJSON
         var corruptOrders = try XCTUnwrap(corruptV2["orders"] as? [String: Any])
         corruptOrders.removeValue(forKey: "storiesSeen")
