@@ -393,7 +393,13 @@ final class AdMobRewardedAdService: NSObject, RewardedAdService, FullScreenConte
         requestConfig.coarseLocationCollectionEnabled = false
         requestConfig.publisherPrivacyPersonalizationState = .default
 
-        _ = await MobileAds.shared.start()
+        // Use the completion-handler overload so non-Sendable InitializationStatus never crosses
+        // actor isolation under Swift 6.1 (Xcode 16.4 / iOS 18.5 SDK on CI).
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            MobileAds.shared.start { _ in
+                continuation.resume()
+            }
+        }
         mobileAdsStarted = true
         resetBackoffAndPreloadMissing()
     }
