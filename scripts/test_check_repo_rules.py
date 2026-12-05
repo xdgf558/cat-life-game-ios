@@ -121,6 +121,73 @@ class RepoRulesTests(unittest.TestCase):
                 ],
             )
 
+    def test_catches_else_elseif_endif_with_leading_comments_code_and_fake_directives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_valid_repo(root)
+            # Valid Swift forms where `#else` / `#elseif` / `#endif` does not start at column 0:
+            (root / "CatLife" / "Store" / "BadBlockCommentElse.swift").write_text(
+                "#if DEBUG\nlet a = 1\n/* release */ #else\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadMultilineCommentElse.swift").write_text(
+                "#if DEBUG\n/* nested /* block */\ncomment */ #else\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadSameLineCodeElse.swift").write_text(
+                '#if DEBUG\nlet url = "https://example.com"; #else\nlet s = MockRewardedAdService()\n#endif\n',
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadNoSemiCodeElse.swift").write_text(
+                "#if DEBUG\nlet a = 1 #else\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadBomElse.swift").write_text(
+                "#if DEBUG\nlet a = 1\n\ufeff#else\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadSameLineElseIf.swift").write_text(
+                "#if DEBUG\nlet a = 1; #elseif os(iOS)\nlet s = MockRewardedAdService()\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadSameLineEndIf.swift").write_text(
+                "#if DEBUG\nlet a = 1; #endif\nlet s = MockRewardedAdService()\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadCodeBeforeIf.swift").write_text(
+                "let s = MockRewardedAdService(); #if DEBUG\nlet ok = 1\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadCommentedIf.swift").write_text(
+                "/*\n#if DEBUG\n*/\nlet s = MockRewardedAdService()\n",
+                encoding="utf-8",
+            )
+            (root / "CatLife" / "Store" / "BadStringIf.swift").write_text(
+                'let doc = """\n#if DEBUG\n"""\nlet s = MockRewardedAdService()\n',
+                encoding="utf-8",
+            )
+            # Valid DEBUG-only code that must NOT false-positive:
+            (root / "CatLife" / "Store" / "GoodStringElseAndInlineComment.swift").write_text(
+                '#if /* comment */ DEBUG\nlet label = "#else"\nlet raw = #"#endif"#\nlet ok = MockRewardedAdService()\n#endif\n',
+                encoding="utf-8",
+            )
+            violations = [v for v in check_repo_rules.run_all_checks(root) if v.rule == "debug-only-test-hooks"]
+            self.assertEqual(
+                sorted(v.path for v in violations),
+                [
+                    "CatLife/Store/BadBlockCommentElse.swift",
+                    "CatLife/Store/BadBomElse.swift",
+                    "CatLife/Store/BadCodeBeforeIf.swift",
+                    "CatLife/Store/BadCommentedIf.swift",
+                    "CatLife/Store/BadMultilineCommentElse.swift",
+                    "CatLife/Store/BadNoSemiCodeElse.swift",
+                    "CatLife/Store/BadSameLineCodeElse.swift",
+                    "CatLife/Store/BadSameLineElseIf.swift",
+                    "CatLife/Store/BadSameLineEndIf.swift",
+                    "CatLife/Store/BadStringIf.swift",
+                ],
+            )
+
     def test_catches_trilingual_format_and_key_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

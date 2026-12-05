@@ -241,35 +241,213 @@ def is_strict_debug_condition(cond: str) -> bool:
     return idx == len(tokens) and result is False
 
 
+def _iter_swift_code_and_directives(text: str) -> list[tuple[int, str, str, str]]:
+    """Lex Swift source into ordered `(lineno, kind, directive, payload)` events.
+
+    - `kind == "code"`: non-comment source fragments (preserving string literal contents so string
+      tokens like `"-uiTest..."` remain searchable).
+    - `kind == "directive"`: conditional compilation directives (`if`, `elseif`, `else`, `endif`)
+      found outside comments and string literals, even when preceded by statements, `/* ... */`
+      block comments, or a BOM on the same line (all legal in Swift).
+    """
+    src = text.replace("\r\n", "\n").replace("\r", "\n")
+    events: list[tuple[int, str, str, str]] = []
+    i = 0
+    n = len(src)
+    lineno = 1
+    block_comment_depth = 0
+    in_string: tuple[int, bool] | None = None  # (hash_count, is_multiline)
+    interp_stack: list[tuple[int, bool, int]] = []  # (hash_count, is_multiline, paren_depth)
+    code_buf: list[str] = []
+    code_lineno = 1
+
+    def flush_code() -> None:
+        if code_buf:
+            events.append((code_lineno, "code", "", "".join(code_buf)))
+            code_buf.clear()
+
+    def append_code(chunk: str) -> None:
+        nonlocal code_lineno
+        if not code_buf:
+            code_lineno = lineno
+        code_buf.append(chunk)
+
+    while i < n:
+        if block_comment_depth > 0:
+            if src.startswith("/*", i):
+                block_comment_depth += 1
+                i += 2
+            elif src.startswith("*/", i):
+                block_comment_depth -= 1
+                i += 2
+                if block_comment_depth == 0 and code_buf:
+                    code_buf.append(" ")
+            else:
+                if src[i] == "\n":
+                    flush_code()
+                    lineno += 1
+                i += 1
+            continue
+
+        if in_string is not None:
+            hc, is_multiline = in_string
+            close_delim = ('"""' if is_multiline else '"') + ("#" * hc)
+            if src.startswith(close_delim, i):
+                append_code(close_delim)
+                i += len(close_delim)
+                in_string = None
+                continue
+            if not is_multiline and src[i] == "\n":
+                flush_code()
+                lineno += 1
+                i += 1
+                in_string = None
+                continue
+            esc_prefix = "\\" + ("#" * hc)
+            if src.startswith(esc_prefix, i):
+                after = i + len(esc_prefix)
+                if after < n and src[after] == "(":
+                    append_code(src[i : after + 1])
+                    i = after + 1
+                    interp_stack.append((hc, is_multiline, 1))
+                    in_string = None
+                    continue
+                if after < n:
+                    if src[after] == "\n":
+                        append_code(src[i:after])
+                        flush_code()
+                        lineno += 1
+                        i = after + 1
+                    else:
+                        append_code(src[i : after + 1])
+                        i = after + 1
+                    continue
+            if src[i] == "\n":
+                flush_code()
+                lineno += 1
+                i += 1
+            else:
+                append_code(src[i])
+                i += 1
+            continue
+
+        ch = src[i]
+        if ch == "\n":
+            flush_code()
+            lineno += 1
+            i += 1
+            continue
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j == -1 else j
+            continue
+        if src.startswith("/*", i):
+            block_comment_depth = 1
+            i += 2
+            continue
+        if interp_stack:
+            if ch == "(":
+                hc, ml, depth = interp_stack[-1]
+                interp_stack[-1] = (hc, ml, depth + 1)
+                append_code("(")
+                i += 1
+                continue
+            if ch == ")":
+                hc, ml, depth = interp_stack[-1]
+                append_code(")")
+                i += 1
+                if depth == 1:
+                    interp_stack.pop()
+                    in_string = (hc, ml)
+                else:
+                    interp_stack[-1] = (hc, ml, depth - 1)
+                continue
+
+        if ch == '"' or ch == "#":
+            hc = 0
+            while i + hc < n and src[i + hc] == "#":
+                hc += 1
+            if i + hc < n and src[i + hc] == '"':
+                if src.startswith('"""', i + hc):
+                    append_code(src[i : i + hc + 3])
+                    i += hc + 3
+                    in_string = (hc, True)
+                else:
+                    append_code(src[i : i + hc + 1])
+                    i += hc + 1
+                    in_string = (hc, False)
+                continue
+
+        if ch == "#":
+            matched_kw: str | None = None
+            for kw in ("elseif", "endif", "else", "if"):
+                end = i + 1 + len(kw)
+                if src.startswith(kw, i + 1) and (end == n or not (src[end].isalnum() or src[end] == "_")):
+                    matched_kw = kw
+                    break
+            if matched_kw is not None:
+                flush_code()
+                dir_lineno = lineno
+                i += 1 + len(matched_kw)
+                if matched_kw in ("if", "elseif"):
+                    cond_parts: list[str] = []
+                    while i < n and src[i] != "\n":
+                        if block_comment_depth > 0:
+                            if src.startswith("/*", i):
+                                block_comment_depth += 1
+                                i += 2
+                            elif src.startswith("*/", i):
+                                block_comment_depth -= 1
+                                i += 2
+                                if block_comment_depth == 0:
+                                    cond_parts.append(" ")
+                            else:
+                                i += 1
+                        elif src.startswith("//", i):
+                            j = src.find("\n", i)
+                            i = n if j == -1 else j
+                            break
+                        elif src.startswith("/*", i):
+                            block_comment_depth = 1
+                            i += 2
+                        else:
+                            cond_parts.append(src[i])
+                            i += 1
+                    events.append((dir_lineno, "directive", matched_kw, "".join(cond_parts).strip()))
+                else:
+                    events.append((dir_lineno, "directive", matched_kw, ""))
+                continue
+
+        append_code(ch)
+        i += 1
+
+    flush_code()
+    return events
+
+
 def check_debug_only_test_hooks(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in iter_swift_files(root / "CatLife"):
         # Stack entries: True when the active branch of this `#if` block is provably unreachable in Release.
         stack: list[bool] = []
-        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            stripped = raw.strip()
-            if re.match(r"^#if(?:\s|\()", stripped):
-                cond = stripped[3:].strip()
-                stack.append(is_strict_debug_condition(cond))
-                continue
-            if re.match(r"^#elseif(?:\s|\()", stripped):
-                if stack:
-                    cond = stripped[7:].strip()
-                    stack[-1] = is_strict_debug_condition(cond)
-                continue
-            if re.match(r"^#else\b", stripped):
-                if stack:
-                    stack[-1] = False
-                continue
-            if re.match(r"^#endif\b", stripped):
-                if stack:
-                    stack.pop()
+        for lineno, kind, directive, payload in _iter_swift_code_and_directives(path.read_text(encoding="utf-8")):
+            if kind == "directive":
+                if directive == "if":
+                    stack.append(is_strict_debug_condition(payload))
+                elif directive == "elseif":
+                    if stack:
+                        stack[-1] = is_strict_debug_condition(payload)
+                elif directive == "else":
+                    if stack:
+                        stack[-1] = False
+                elif directive == "endif":
+                    if stack:
+                        stack.pop()
                 continue
             if any(stack):
                 continue
-            code = strip_line_comment(raw)
             for token in DEBUG_ONLY_TOKENS:
-                if token in code:
+                if token in payload:
                     violations.append(
                         Violation(
                             "debug-only-test-hooks",
