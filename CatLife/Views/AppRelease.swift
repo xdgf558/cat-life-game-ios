@@ -28,6 +28,7 @@ struct AppRelease: Identifiable, Sendable {
     // Keep internal TestFlight history as data. Settings › Release Notes only renders
     // public App Store releases (1.0.0 build 73 onward), latest three entries.
     static let history: [AppRelease] = [
+        .init(build: 76, version: "1.2.0", date: "2026-12-05", isPublicRelease: true),
         .init(build: 75, version: "1.1.0", date: "2026-12-03", isPublicRelease: true),
         .init(build: 74, version: "1.1.0", date: "2026-12-02"),
         .init(build: 73, version: "1.0.0", date: "2026-11-29", isPublicRelease: true),
