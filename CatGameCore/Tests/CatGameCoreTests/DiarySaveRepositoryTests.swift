@@ -35,6 +35,30 @@ final class DiarySaveRepositoryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: legacyURL), legacyBytes)
     }
 
+    func testInMemoryBackupRecoveryLeavesCorruptPrimaryUntouched() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+        let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        var state = try await repo.loadOrCreate(now: t0)
+        state.coins = 321
+        try await repo.save(state, now: t0.addingTimeInterval(60))
+        try? FileManager.default.removeItem(at: repo.backupURL)
+        try FileManager.default.copyItem(at: repo.saveURL, to: repo.backupURL)
+        let corrupt = Data("{corrupt".utf8)
+        try corrupt.write(to: repo.saveURL)
+
+        let recovered = try await repo.loadExisting(persistRecovery: false)
+        let disposition = await repo.lastLoadDisposition
+        XCTAssertEqual(recovered?.coins, 321)
+        XCTAssertEqual(disposition, .recoveredBackup)
+        XCTAssertEqual(try Data(contentsOf: repo.saveURL), corrupt, "Read-only recovery must not rewrite the primary")
+
+        // Default recovery still repairs the primary for normal launches.
+        _ = try await repo.loadExisting()
+        XCTAssertNotEqual(try Data(contentsOf: repo.saveURL), corrupt)
+    }
+
     func testNewerSchemaVersionIsRejectedWithoutOverwriting() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

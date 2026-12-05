@@ -5600,6 +5600,16 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTFail("Expected .reply card")
         }
 
+        // Unstarted Visitor B taps their OWN freshly generated reply link while still in A's room:
+        // only the self-card hint shows; B stays in A's room and NO save file is created yet.
+        visitorStore.notices.dismiss()
+        visitorStore.handleIncomingURL(replyURLFromB)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(visitorStore.notices.toast, GameStrings.text("visitHost.selfCardToast"))
+        XCTAssertFalse(visitorStore.hasEntered, "Opening one's own reply while visiting must not enter own diary")
+        XCTAssertEqual(visitorStore.activeVisitSession?.card.senderID, hostVisitID, "Visitor must stay in friend's room")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Own reply link must not create a save before adopting")
+        visitorStore.notices.dismiss()
         // Visitor B taps "我也想养一只" (`closeVisitSession()`): NOW creates save stamped at Day 6 (`daysTogether == 1`)!
         visitorStore.closeVisitSession()
         try await waitUntil { !visitorStore.isSaving }
@@ -5624,6 +5634,48 @@ final class DiaryAppStoreTests: XCTestCase {
         visitorStore.closeVisitSession()
         XCTAssertNil(visitorStore.activeVisitSession)
 
+        // 2b. Corrupt primary + readable backup, cold launch from an invite: the primary file must stay
+        //     byte-for-byte untouched while visiting; repair is written only after entering own diary.
+        let tempDirD = FileManager.default.temporaryDirectory.appendingPathComponent("CatLife-M4CorruptVisit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDirD) }
+        let suiteD = "CatLife.M4Test.CorruptD.\(UUID().uuidString)"
+        let defaultsD = try XCTUnwrap(UserDefaults(suiteName: suiteD))
+        defer { defaultsD.removePersistentDomain(forName: suiteD) }
+        let diskRepoD = DiarySaveRepository(directory: tempDirD)
+        var backupState = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        backupState.coins = 4321
+        try await diskRepoD.save(backupState, now: noon)
+        try? FileManager.default.removeItem(at: diskRepoD.backupURL)
+        try FileManager.default.copyItem(at: diskRepoD.saveURL, to: diskRepoD.backupURL)
+        let corruptBytes = Data("{corrupt-primary".utf8)
+        try corruptBytes.write(to: diskRepoD.saveURL)
+        let backupBytes = try Data(contentsOf: diskRepoD.backupURL)
+
+        let corruptVisitor = DiaryAppStore(
+            repository: diskRepoD,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            userDefaults: defaultsD
+        )
+        corruptVisitor.handleIncomingURL(hostShareURL)
+        await corruptVisitor.bootstrap(enterImmediately: false)
+        XCTAssertNotNil(corruptVisitor.activeVisitSession)
+        XCTAssertEqual(corruptVisitor.state.coins, 4321, "Backup is read into memory")
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.saveURL), corruptBytes, "Visiting must not overwrite the corrupt primary with the backup")
+        corruptVisitor.petVisitedCat()
+        corruptVisitor.tickHomePresence()
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.saveURL), corruptBytes)
+
+        corruptVisitor.closeVisitSession()
+        try await waitUntil { !corruptVisitor.isSaving }
+        XCTAssertTrue(corruptVisitor.hasEntered)
+        let repairedRepo = DiarySaveRepository(directory: tempDirD)
+        let repaired = try await repairedRepo.loadExisting(persistRecovery: false)
+        let repairedDisposition = await repairedRepo.lastLoadDisposition
+        XCTAssertEqual(repairedDisposition, .loaded, "Primary file must be valid again after entering own diary")
+        XCTAssertEqual(repaired?.coins, 4321, "Entering own diary repairs the primary from the recovered backup")
+        XCTAssertEqual(try Data(contentsOf: diskRepoD.backupURL), backupBytes, "Backup stays intact")
         // 3. Host A on Workshop (`activeScreen == .workshop`) opens B's reply and stays across midnight:
         //    - Workshop's periodic `refreshDayIfNeeded()` must NOT advance `state.dayKey` or write to disk while visiting!
         //    - Exiting Visitor Mode catches up `dayKey` cleanly AND allows re-opening `replyURLFromB` later!
@@ -5879,6 +5931,10 @@ private actor GatedDiskSaveRepository: GameSaveRepository {
 
     func loadExisting() async throws -> DiaryGameState? {
         try await backing.loadExisting()
+    }
+
+    func loadExisting(persistRecovery: Bool) async throws -> DiaryGameState? {
+        try await backing.loadExisting(persistRecovery: persistRecovery)
     }
 
     func loadOrCreate(now: Date) async throws -> DiaryGameState {

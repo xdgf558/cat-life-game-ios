@@ -5,6 +5,8 @@ protocol GameSaveRepository: Sendable {
     var lastLoadDisposition: SaveLoadDisposition { get async }
     var lastSavedAt: Date? { get async }
     func loadExisting() async throws -> DiaryGameState?
+    /// Loads without writing a recovered backup back to the primary file when `persistRecovery == false`.
+    func loadExisting(persistRecovery: Bool) async throws -> DiaryGameState?
     func loadOrCreate(now: Date) async throws -> DiaryGameState
     func save(_ state: DiaryGameState, now: Date) async throws
 }
@@ -13,9 +15,17 @@ extension GameSaveRepository {
     func loadExisting() async throws -> DiaryGameState? {
         try await loadOrCreate(now: Date())
     }
+
+    func loadExisting(persistRecovery: Bool) async throws -> DiaryGameState? {
+        try await loadExisting()
+    }
 }
 
 extension DiarySaveRepository: GameSaveRepository {
+    func loadExisting() async throws -> DiaryGameState? {
+        try await loadExisting(persistRecovery: true)
+    }
+
     func loadOrCreate(now: Date) async throws -> DiaryGameState {
         try await loadOrCreate(now: now, calendar: .current)
     }

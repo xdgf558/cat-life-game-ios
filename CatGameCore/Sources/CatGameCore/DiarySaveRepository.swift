@@ -33,7 +33,10 @@ public actor DiarySaveRepository {
         self.backupURL = directory.appendingPathComponent("cat-diary-save-v1.backup.json")
     }
 
-    public func loadExisting() async throws -> DiaryGameState? {
+    /// - Parameter persistRecovery: When `false`, a backup recovered from a corrupt/missing primary is
+    ///   returned in memory only and the primary file is left byte-for-byte untouched (used by Friend Visit
+    ///   cold launches so nothing is written before the player enters their own diary).
+    public func loadExisting(persistRecovery: Bool = true) async throws -> DiaryGameState? {
         let fm = FileManager.default
         if fm.fileExists(atPath: saveURL.path) {
             let primaryData = try Data(contentsOf: saveURL)
@@ -46,11 +49,11 @@ public actor DiarySaveRepository {
             } catch SaveRepositoryError.unsupportedSchemaVersion(let version) {
                 throw SaveRepositoryError.unsupportedSchemaVersion(version)
             } catch {
-                return try recoverBackup()
+                return try recoverBackup(persist: persistRecovery)
             }
         }
         if fm.fileExists(atPath: backupURL.path) {
-            return try recoverBackup()
+            return try recoverBackup(persist: persistRecovery)
         }
         return nil
     }
@@ -90,7 +93,7 @@ public actor DiarySaveRepository {
         lastSavedAt = now
     }
 
-    private func recoverBackup() throws -> DiaryGameState {
+    private func recoverBackup(persist: Bool = true) throws -> DiaryGameState {
         guard FileManager.default.fileExists(atPath: backupURL.path) else {
             throw SaveRepositoryError.unreadableSave
         }
@@ -99,8 +102,10 @@ public actor DiarySaveRepository {
         var state = try decode(data)
         DiaryLedger.recoverPendingOnStartup(&state)
         let persistedAt = backupSavedAt ?? DayClock.date(fromEpochMs: state.updatedAt)
-        try encode(state).write(to: saveURL, options: .atomic)
-        try? FileManager.default.setAttributes([.modificationDate: persistedAt], ofItemAtPath: saveURL.path)
+        if persist {
+            try encode(state).write(to: saveURL, options: .atomic)
+            try? FileManager.default.setAttributes([.modificationDate: persistedAt], ofItemAtPath: saveURL.path)
+        }
         lastLoadDisposition = .recoveredBackup
         lastSavedAt = persistedAt
         return state

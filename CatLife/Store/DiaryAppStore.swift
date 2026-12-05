@@ -369,6 +369,7 @@ final class DiaryAppStore {
     @ObservationIgnored private var pendingIncomingURL: URL?
     @ObservationIgnored private var visitPoseTask: Task<Void, Never>?
     @ObservationIgnored private var hasPersistedOwnSave = false
+    @ObservationIgnored private var needsDeferredBackupRepair = false
 
     private var pendingMilestoneQueue: [MilestoneID] = []
     private(set) var arrivalModal: OutingArrival?
@@ -801,7 +802,9 @@ final class DiaryAppStore {
         let dedupKey = DiaryVisit.encodeQuery(card, balance: engine.balance)
 
         if card.senderID == selfVisitID {
-            if !hasEntered {
+            // Never create or touch the player's own save from their own card: if they are still visiting a
+            // friend (or have no diary yet) just show the hint and wait for "我也想养一只" / the cover button.
+            if !hasEntered, !isVisitingFriend, hasPersistedOwnSave {
                 enterDiary(revealOverlaysImmediately: true)
             }
             notices.show(GameStrings.text("visitHost.selfCardToast"))
@@ -1220,10 +1223,13 @@ final class DiaryAppStore {
                 loaded = resolved
                 persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: resolved.updatedAt)
                 hasPersistedOwnSave = true
-            } else if let existing = try await repository.loadExisting() {
+            } else if let existing = try await repository.loadExisting(persistRecovery: false) {
+                // Cover / Friend Visit cold launch: a backup recovered from a corrupt primary stays in memory;
+                // the primary file is only repaired once the player actually enters their own diary.
                 loaded = existing
                 persistedAt = await repository.lastSavedAt ?? DayClock.date(fromEpochMs: existing.updatedAt)
                 hasPersistedOwnSave = true
+                needsDeferredBackupRepair = await repository.lastLoadDisposition == .recoveredBackup
             } else {
                 loaded = DiaryGameState.fresh(now: DayClock.epochMs(loadNow), calendar: calendar)
                 persistedAt = nil
@@ -1280,6 +1286,10 @@ final class DiaryAppStore {
         }
         hasEntered = true
         let startOut = engine.start(now: nowMs)
+        if needsDeferredBackupRepair {
+            needsDeferredBackupRepair = false
+            scheduleSave(force: true)
+        }
         syncStateAndApply(events: startOut.events, save: false, allowOutingReturnWalk: false)
         if state.orders.storyBackpay > 0 {
             let backpayOut = engine.takeStoryBackpay(now: nowMs)
