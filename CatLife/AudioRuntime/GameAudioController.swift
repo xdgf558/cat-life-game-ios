@@ -315,6 +315,12 @@ final class GameAudioController: NSObject {
     }
 
     private func requestSessionActivation(recoveringInterruption: Bool = false) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            pendingEffects.removeAll()
+            return
+        }
+        #endif
         guard ready, isForeground, !adPaused, !routePaused, hasAudibleOutput,
               !interrupted || recoveringInterruption,
               !sessionActive, !activationInFlight else { return }

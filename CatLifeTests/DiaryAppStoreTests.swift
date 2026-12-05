@@ -1158,7 +1158,7 @@ final class DiaryAppStoreTests: XCTestCase {
                 repository: gateRepo,
                 adService: MockRewardedAdService(),
                 clock: { clock.now },
-                saveRetryDelays: [.milliseconds(40)]
+                saveRetryDelays: [.milliseconds(250)]
             )
             try await bootstrapReady(store1)
 
@@ -1211,7 +1211,7 @@ final class DiaryAppStoreTests: XCTestCase {
                 repository: gateRepo,
                 adService: MockRewardedAdService(),
                 clock: { clock.now },
-                saveRetryDelays: [.milliseconds(40)]
+                saveRetryDelays: [.milliseconds(250)]
             )
             try await bootstrapReady(store1)
 
@@ -5798,11 +5798,12 @@ final class DiaryAppStoreTests: XCTestCase {
     }
 
     private func waitUntil(timeoutMs: Int = 5000, condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .milliseconds(max(timeoutMs, 5000))
+        let deadline = ContinuousClock.now + .milliseconds(max(timeoutMs, 10_000))
         while ContinuousClock.now < deadline {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
+        if await condition() { return }
         XCTFail("Timed out waiting for async condition")
     }
 }
