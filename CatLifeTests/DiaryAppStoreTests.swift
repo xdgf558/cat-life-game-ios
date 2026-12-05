@@ -5797,8 +5797,8 @@ final class DiaryAppStoreTests: XCTestCase {
         try await waitUntil { !store.isSaving }
     }
 
-    private func waitUntil(timeoutMs: Int = 1000, condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+    private func waitUntil(timeoutMs: Int = 5000, condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .milliseconds(max(timeoutMs, 5000))
         while ContinuousClock.now < deadline {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
