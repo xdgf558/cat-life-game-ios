@@ -491,7 +491,7 @@ struct HomeView: View {
 
         return ZStack {
             Ellipse()
-                .fill(RoomTheme.ink.opacity(0.20 * (1 - 0.42 * airFactor)))
+                .fill(RoomTheme.ink.opacity(0.20 * (1 - 0.42 * Double(airFactor))))
                 .frame(width: catSize * 0.68, height: catSize * 0.16)
                 .scaleEffect(1 - 0.30 * airFactor)
                 .blur(radius: 7)
@@ -603,7 +603,7 @@ struct HomeView: View {
 
         return ZStack {
             Ellipse()
-                .fill(RoomTheme.ink.opacity(0.18 * (1 - 0.42 * airFactor)))
+                .fill(RoomTheme.ink.opacity(0.18 * (1 - 0.42 * Double(airFactor))))
                 .frame(width: catSize * 0.65, height: catSize * 0.15)
                 .scaleEffect(1 - 0.30 * airFactor)
                 .blur(radius: 6)
@@ -2347,7 +2347,6 @@ struct CatInteractPropOverlay: View {
     private var playPropLayer: some View {
         let style = CatPlayStyle.of(item)
         let propSize = max(34, min(50, catSize * 0.34))
-        let floorY = catSize * 0.34
 
         switch style {
         case .ball:
