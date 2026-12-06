@@ -23,12 +23,14 @@ struct ShopSheetView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    Picker("", selection: $selectedTab) {
-                        Text(GameStrings.text("shop.tab.basic")).tag(ShopTab.basic)
-                        Text(GameStrings.text("shop.tab.themes")).tag(ShopTab.themes)
-                        Text(GameStrings.text("shop.tab.skins")).tag(ShopTab.skins)
-                    }
-                    .pickerStyle(.segmented)
+                    LiquidGlassSegmentedTabs(
+                        selection: $selectedTab,
+                        options: [
+                            .init(value: .basic, title: GameStrings.text("shop.tab.basic"), accessibilityIdentifier: "shopTab_basic"),
+                            .init(value: .themes, title: GameStrings.text("shop.tab.themes"), accessibilityIdentifier: "shopTab_themes"),
+                            .init(value: .skins, title: GameStrings.text("shop.tab.skins"), accessibilityIdentifier: "shopTab_skins")
+                        ]
+                    )
 
                     if store.isNightSaleActive && selectedTab != .basic {
                         HStack(spacing: 8) {

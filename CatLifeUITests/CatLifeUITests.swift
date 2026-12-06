@@ -288,9 +288,26 @@ final class CatLifeUITests: XCTestCase {
         let settingsButton = app.buttons["homeSettingsButton"]
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 3))
         settingsButton.tap()
-        XCTAssertTrue(app.buttons["settingsSoundRow"].waitForExistence(timeout: 3))
+        let soundRow = app.buttons["settingsSoundRow"]
+        XCTAssertTrue(soundRow.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["settingsCatNamesRow"].exists)
         attachScreenshot(named: "03-Settings-List")
+
+        // Sound detail page: verify LiquidGlassSwitch + LiquidGlassSlider render and toggle cleanly without double-firing.
+        soundRow.tap()
+        let musicToggle = app.buttons["audioMusicToggle"]
+        XCTAssertTrue(musicToggle.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["audioMusicVolume"].exists)
+        let beforeToggleVal = musicToggle.value as? String
+        musicToggle.tap()
+        let afterToggleVal = musicToggle.value as? String
+        XCTAssertNotEqual(beforeToggleVal, afterToggleVal, "LiquidGlassSwitch tap must flip state exactly once")
+        musicToggle.tap()
+        XCTAssertEqual(musicToggle.value as? String, beforeToggleVal, "LiquidGlassSwitch second tap must restore original state")
+        attachScreenshot(named: "03b-Settings-Sound")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(soundRow.waitForExistence(timeout: 3))
         app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap()
         XCTAssertTrue(xiaoju.waitForExistence(timeout: 3))
 

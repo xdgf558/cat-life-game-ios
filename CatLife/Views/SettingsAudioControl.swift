@@ -42,14 +42,14 @@ struct SettingsAudioControl: View {
 
     var body: some View {
         VStack(spacing: compact ? 4 : 12) {
-            Toggle(isOn: Binding(
+            LiquidGlassSwitch(isOn: Binding(
                 get: { settings[keyPath: channel.enabledKeyPath] },
                 set: { value in
                     guard settings[keyPath: channel.enabledKeyPath] != value else { return }
                     settings[keyPath: channel.enabledKeyPath] = value
                     onChange()
                     onCommit()
-                })) {
+                }), tint: RoomTheme.coral) {
                 HStack(spacing: 10) {
                     GameIconTile(symbol: channel.symbol, tint: channel.tint,
                                  background: channel.tint.opacity(0.15), size: compact ? 36 : 40)
@@ -66,27 +66,28 @@ struct SettingsAudioControl: View {
                     }
                 }
             }
-            .tint(RoomTheme.coral)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
             .accessibilityIdentifier(channel.toggleID)
 
             HStack(spacing: compact ? 10 : 8) {
                 Image(systemName: "speaker.wave.1.fill").foregroundStyle(RoomTheme.secondary)
                     .frame(width: compact ? 36 : 18).accessibilityHidden(true)
-                Slider(value: Binding(
-                    get: { settings[keyPath: channel.volumeKeyPath] },
-                    set: { value in
-                        guard settings[keyPath: channel.volumeKeyPath] != value else { return }
-                        settings[keyPath: channel.volumeKeyPath] = value
-                        onChange()
-                    }), in: 0...1, step: 0.05,
-                       onEditingChanged: { editing in if !editing { onCommit() } })
-                    .tint(RoomTheme.coral)
-                    .disabled(!settings[keyPath: channel.enabledKeyPath])
-                    .accessibilityLabel(GameStrings.text(channel.volumeTitleKey))
-                    .accessibilityValue(volumePercent)
-                    .accessibilityIdentifier(channel.sliderID)
+                LiquidGlassSlider(
+                    value: Binding(
+                        get: { settings[keyPath: channel.volumeKeyPath] },
+                        set: { value in
+                            guard settings[keyPath: channel.volumeKeyPath] != value else { return }
+                            settings[keyPath: channel.volumeKeyPath] = value
+                            onChange()
+                        }),
+                    bounds: 0...1,
+                    step: 0.05,
+                    tint: RoomTheme.coral,
+                    onEditingChanged: { editing in if !editing { onCommit() } }
+                )
+                .disabled(!settings[keyPath: channel.enabledKeyPath])
+                .accessibilityLabel(GameStrings.text(channel.volumeTitleKey))
+                .accessibilityValue(volumePercent)
+                .accessibilityIdentifier(channel.sliderID)
                 Text(volumePercent)
                     .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1))
                     .monospacedDigit()
@@ -96,11 +97,17 @@ struct SettingsAudioControl: View {
                     Button(action: onPreview) {
                         Label(GameStrings.text("audio.listen"), systemImage: "play.fill")
                             .font(RoomTheme.badgeFont)
-                            .padding(.horizontal, 11).frame(minHeight: 44)
-                            .background(RoomTheme.recessedLinen, in: Capsule())
-                            .overlay(Capsule().stroke(RoomTheme.wood.opacity(0.65), lineWidth: 1))
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background {
+                                LiquidGlassSurface(
+                                    cornerRadius: 22,
+                                    tint: RoomTheme.recessedLinen,
+                                    tintOpacity: 0.90,
+                                    interactive: true
+                                )
+                            }
                     }
-                    .buttonStyle(.plain).foregroundStyle(RoomTheme.coralDeep)
+                    .buttonStyle(CraftIconBadgeButtonStyle()).foregroundStyle(RoomTheme.coralDeep)
                     .fixedSize(horizontal: true, vertical: false)
                     .disabled(previewDisabled || !settings[keyPath: channel.enabledKeyPath]
                               || settings[keyPath: channel.volumeKeyPath] == 0)
