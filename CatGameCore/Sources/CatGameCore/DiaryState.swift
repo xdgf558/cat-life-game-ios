@@ -568,8 +568,8 @@ public enum TutorialStep: String, Equatable, Sendable {
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
     /// v6 adds `home.renovation` (`RenovationState`) for the Lv.9 corner attic loft & 5-step hard renovation.
-    /// Bumping from 5 → 6 ensures 1.2.0 (schema v5) rejects downgrade cleanly instead of dropping renovation progress.
-    public static let currentSchemaVersion = 6
+    /// v7 adds `movedInAt` & `completedAt` timestamps on `RenovationState` for Before/After poster dates & duration.
+    public static let currentSchemaVersion = 7
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -721,10 +721,36 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
            let lowerBound = decodedHome.inferredOutingsLowerBound() {
             decodedHome.outingsTotal = max(decodedHome.outingsTotal, lowerBound)
         }
-        home = decodedHome
         festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)
         festivalCards = try c.decodeIfPresent([FestivalID].self, forKey: .festivalCards) ?? []
-        diary = try c.decode(DiaryAlbumState.self, forKey: .diary)
+        var decodedDiary = try c.decode(DiaryAlbumState.self, forKey: .diary)
+        if rawVersion < 7 {
+            let backfillAt = updatedAt
+            let hasRenovationProgress = !decodedHome.renovation.owned.isEmpty || !decodedHome.renovation.equipped.isEmpty
+            let allSlotsDone = RenoSlot.allCases.allSatisfy { decodedHome.renovation.equipped[$0] != nil }
+            func backfillPhoto(_ id: String) {
+                // Omit `photoDates[id]` for backfilled v6 photos so unknown historical capture dates are never fabricated.
+                if !decodedDiary.photos.contains(id) {
+                    decodedDiary.photos.append(id)
+                }
+            }
+            if hasRenovationProgress {
+                backfillPhoto(DiaryRenovation.entryPhotoID)
+            }
+            for slot in RenoSlot.allCases where decodedHome.renovation.equipped[slot] != nil {
+                if let slotPhoto = DiaryRenovation.photoID(for: slot) {
+                    backfillPhoto(slotPhoto)
+                }
+            }
+            if allSlotsDone {
+                if decodedHome.renovation.completedAt == nil {
+                    decodedHome.renovation.completedAt = backfillAt
+                }
+                backfillPhoto(DiaryRenovation.completedPhotoID)
+            }
+        }
+        home = decodedHome
+        diary = decodedDiary
         ads = try c.decode(AdsState.self, forKey: .ads)
         settings = try c.decode(GameSettings.self, forKey: .settings)
     }

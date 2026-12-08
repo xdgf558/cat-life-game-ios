@@ -486,6 +486,12 @@ final class CatLifeUITests: XCTestCase {
         attachScreenshot(named: "11a-Loft-Invite")
         goNow.tap()
 
+        // First entry into raw loft captures photo_reno_01
+        if keepPhoto.waitForExistence(timeout: 3) {
+            keepPhoto.tap()
+            _ = keepPhoto.waitForNonExistence(timeout: 3)
+        }
+
         // Inside raw loft: Renovate button is visible alongside Decorate
         let renovateBtn = app.buttons["homeRenovateButton"]
         XCTAssertTrue(renovateBtn.waitForExistence(timeout: 5))
@@ -497,14 +503,21 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(clearBtn.waitForExistence(timeout: 4))
         attachScreenshot(named: "11c-Renovation-Sheet")
 
-        // Step 1: Clear moving boxes -> sheet auto-closes and room updates
+        // Step 1: Clear moving boxes -> sheet auto-closes and photo_reno_02 captures
         let doneBtn = app.buttons["renovationDoneButton"]
         clearBtn.tap()
         XCTAssertTrue(doneBtn.waitForNonExistence(timeout: 4), "Renovation sheet should auto-dismiss after clearing boxes")
+        if keepPhoto.waitForExistence(timeout: 3) {
+            keepPhoto.tap()
+            _ = keepPhoto.waitForNonExistence(timeout: 3)
+        }
 
-        // Steps 2-5: Install floor, wall, window, light (checking full 5-step visual transformation)
+        // Steps 2-5: Install floor, wall, window, light (checking full 5-step visual transformation + photo_reno_03..06)
         for styleID in ["floor_oak", "wall_mint", "win_arch", "light_rattan"] {
             renovateBtn.tap()
+            if !doneBtn.waitForExistence(timeout: 3) {
+                renovateBtn.tap()
+            }
             XCTAssertTrue(doneBtn.waitForExistence(timeout: 4))
             let buyBtn = app.buttons["renoBuy_\(styleID)"]
             for _ in 0..<6 where !buyBtn.exists || !buyBtn.isHittable {
@@ -513,8 +526,25 @@ final class CatLifeUITests: XCTestCase {
             XCTAssertTrue(buyBtn.waitForExistence(timeout: 3), "Expected buy button for \(styleID)")
             buyBtn.tap()
             XCTAssertTrue(doneBtn.waitForNonExistence(timeout: 4), "Renovation sheet should auto-dismiss after buying \(styleID)")
+            for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 2.5) {
+                keepPhoto.tap()
+                _ = keepPhoto.waitForNonExistence(timeout: 3)
+            }
         }
+
+        // PR C: 3-neighbor joint housewarming card -> live Before/After Poster
+        let viewPosterBtn = app.buttons["loftHousewarmingViewPosterButton"]
+        XCTAssertTrue(viewPosterBtn.waitForExistence(timeout: 4), "Housewarming card should appear after all 5 steps complete")
+        attachScreenshot(named: "11f-Loft-Housewarming")
+        viewPosterBtn.tap()
+
+        let posterDone = app.buttons["loftBeforeAfterDoneButton"]
+        XCTAssertTrue(posterDone.waitForExistence(timeout: 4), "Live Before/After comparison poster sheet should open")
         sleep(1)
+        attachScreenshot(named: "11g-Loft-BeforeAfter-Poster")
+        posterDone.tap()
+        XCTAssertTrue(posterDone.waitForNonExistence(timeout: 4))
+
         attachScreenshot(named: "11d-Loft-Renovated")
 
         // Verify PR B Loft Comfort pill & info sheet after 5-step renovation (60 Warmth)
@@ -525,6 +555,16 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(comfortDone.waitForExistence(timeout: 4), "Loft comfort breakdown sheet should open")
         attachScreenshot(named: "11e-Loft-Comfort-Sheet")
         comfortDone.tap()
+        XCTAssertTrue(comfortDone.waitForNonExistence(timeout: 4))
+
+        // Verify PR C New Loft Diary section (6/6) & loftDone keepsake badge in Diary
+        let diaryBtn = app.buttons["homeDiaryButton"]
+        XCTAssertTrue(diaryBtn.waitForExistence(timeout: 4))
+        diaryBtn.tap()
+        let diaryDone = app.buttons["diaryDoneButton"]
+        XCTAssertTrue(diaryDone.waitForExistence(timeout: 4))
+        attachScreenshot(named: "11h-Loft-Diary-Top")
+        diaryDone.tap()
     }
 
     @MainActor

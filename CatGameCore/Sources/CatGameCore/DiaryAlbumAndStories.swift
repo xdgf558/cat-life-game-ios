@@ -243,6 +243,7 @@ public enum MilestoneID: String, Codable, CaseIterable, Identifiable, Sendable {
     case day30
     case day60
     case day100
+    case loftDone
 
     public var id: String { rawValue }
 
@@ -327,6 +328,9 @@ public enum DiaryMilestones {
         let days = DayClock.daysTogether(createdAt: state.createdAt, now: now ?? state.updatedAt, calendar: calendar)
         for entry in MilestoneID.dayMilestones where days >= entry.days {
             result.append(entry.id)
+        }
+        if DiaryRenovation.isAllCompleted(state) {
+            result.append(.loftDone)
         }
         return result
     }

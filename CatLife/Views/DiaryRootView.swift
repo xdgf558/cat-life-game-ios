@@ -170,6 +170,8 @@ struct DiaryRootView: View {
                 RenovationSheetView(store: store)
             case .loftComfort:
                 LoftComfortSheetView(store: store)
+            case .loftBeforeAfter:
+                LoftBeforeAfterSheetView(store: store)
             }
         }
         .task {
@@ -246,6 +248,13 @@ struct DiaryRootView: View {
             LevelUpOverlayView(item: levelUp) {
                 store.dismissCurrentLevelUpModal()
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(20)
+        } else if store.showingLoftHousewarming {
+            LoftHousewarmingOverlayView(
+                onViewPoster: { store.dismissLoftHousewarming(openPoster: true) },
+                onKeep: { store.dismissLoftHousewarming(openPoster: false) }
+            )
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
             .zIndex(20)
         } else if store.shouldShowLoftInviteOverlay {

@@ -52,6 +52,26 @@ struct DiarySheetView: View {
                             items: filteredCorePhotos.map { ($0.id, $0.isRare, nil as AlbumTier?, GameStrings.text("diary.lockedHint")) }
                         )
                         if selectedCategory == nil,
+                           store.isLoftUnlocked || DiaryCatalog.renovationPhotos.contains(where: { store.state.diary.photos.contains($0.id) }) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(GameStrings.text("diary.loftPhotosSection"))
+                                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline))
+                                        .foregroundStyle(RoomTheme.ink)
+                                    Spacer()
+                                    let got = DiaryCatalog.renovationPhotos.filter { store.state.diary.photos.contains($0.id) }.count
+                                    Text("\(got)/\(DiaryCatalog.renovationPhotos.count)")
+                                        .font(RoomTheme.font(12, weight: .bold, relativeTo: .caption1))
+                                        .monospacedDigit()
+                                        .foregroundStyle(RoomTheme.coralDeep)
+                                }
+                                photoGrid(
+                                    items: DiaryCatalog.renovationPhotos.map { ($0.id, false, nil as AlbumTier?, GameStrings.text("diary.loftPhotoLockedHint")) }
+                                )
+                            }
+                            .padding(.top, 6)
+                        }
+                        if selectedCategory == nil,
                            store.isFestivalActive || DiaryCatalog.festivalPhotos.contains(where: { store.state.diary.photos.contains($0.id) }) {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {

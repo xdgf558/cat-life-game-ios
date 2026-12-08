@@ -195,6 +195,9 @@ enum GameStrings {
         if DiaryCatalog.isFestivalPhoto(id) {
             return text("diary.festivalRevealSubtitle")
         }
+        if DiaryCatalog.renovationPhotos.contains(where: { $0.id == id }) {
+            return text("diary.loftRevealSubtitle")
+        }
         return text("diary.newPageSubtitle")
     }
 

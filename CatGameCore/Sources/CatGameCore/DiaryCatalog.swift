@@ -238,6 +238,16 @@ public enum CatBubbleMood: String, CaseIterable, Sendable {
     case hungry
 }
 
+public struct RenovationPhotoDef: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let slot: RenoSlot?
+
+    public init(id: String, slot: RenoSlot?) {
+        self.id = id
+        self.slot = slot
+    }
+}
+
 public enum DiaryCatalog {
     public static let customers: [CustomerDef] = [
         .init(id: .ajian, gift: .giftAjian),
@@ -503,8 +513,18 @@ public enum DiaryCatalog {
         .init(id: "photo_xmas_02", festival: .christmas),
     ]
 
+    /// Lv.9 Loft transformation photos (isolated from core 36 progress & Treasure Album unlock threshold).
+    public static let renovationPhotos: [RenovationPhotoDef] = [
+        .init(id: "photo_reno_01", slot: nil),
+        .init(id: "photo_reno_02", slot: .debris),
+        .init(id: "photo_reno_03", slot: .floor),
+        .init(id: "photo_reno_04", slot: .wall),
+        .init(id: "photo_reno_05", slot: .window),
+        .init(id: "photo_reno_06", slot: .light),
+    ]
+
     public static var allPhotoIDs: [String] {
-        photos.map(\.id) + extraPhotos.map(\.id) + albumPhotos.map(\.id) + festivalPhotos.map(\.id)
+        photos.map(\.id) + extraPhotos.map(\.id) + albumPhotos.map(\.id) + festivalPhotos.map(\.id) + renovationPhotos.map(\.id)
     }
 
     private static let photoMap: [String: PhotoDef] = Dictionary(

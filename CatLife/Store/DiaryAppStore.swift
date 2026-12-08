@@ -232,6 +232,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case roomCard
     case renovation
     case loftComfort
+    case loftBeforeAfter
 
     var id: String {
         switch self {
@@ -245,6 +246,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .roomCard: "roomCard"
         case .renovation: "renovation"
         case .loftComfort: "loftComfort"
+        case .loftBeforeAfter: "loftBeforeAfter"
         }
     }
 }
@@ -436,6 +438,8 @@ final class DiaryAppStore {
     private(set) var pendingRenovationPurchases: [PendingRenovationPurchase] = []
     private(set) var activeRenovationFlashSlot: RenoSlot? = nil
     private var loftInviteDismissedThisSession = false
+    private(set) var showingLoftHousewarming = false
+    private var pendingLoftHousewarming = false
 
     #if DEBUG
     static let isDebugBuild = true
@@ -2109,6 +2113,18 @@ final class DiaryAppStore {
         activeSheet = .loftComfort
     }
 
+    func openLoftBeforeAfterPoster() {
+        guard isLoftUnlocked else { return }
+        activeSheet = .loftBeforeAfter
+    }
+
+    func dismissLoftHousewarming(openPoster: Bool) {
+        showingLoftHousewarming = false
+        if openPoster {
+            openLoftBeforeAfterPoster()
+        }
+    }
+
     func openRenovationSheet() {
         guard isLoftUnlocked else { return }
         if isDecorating {
@@ -2210,6 +2226,9 @@ final class DiaryAppStore {
         if photoQueue.isEmpty, let cardFestival = pendingFestivalCard {
             pendingFestivalCard = nil
             festivalCardModal = cardFestival
+        } else if photoQueue.isEmpty, pendingLoftHousewarming {
+            pendingLoftHousewarming = false
+            showingLoftHousewarming = true
         } else {
             presentNextQueuedMilestoneIfPossible()
         }
@@ -2300,6 +2319,10 @@ final class DiaryAppStore {
     }
 
     func showMilestone(_ id: MilestoneID) {
+        if id == .loftDone {
+            openLoftBeforeAfterPoster()
+            return
+        }
         if hasEntered { overlaysReady = true }
         pendingSeenDayMilestones = nil
         pendingMilestoneQueue.removeAll { $0 == id }
@@ -3339,7 +3362,7 @@ final class DiaryAppStore {
                             now: saveNowMs
                         )
                         switch buyOut.value {
-                        case .bought(let slot, let styleID, _, _, let allCompleted):
+                        case .bought(let slot, let styleID, _, _, let allCompleted, _):
                             try await self.persist(candidateEngine.state, now: now, generation: generation)
                             guard self.stateGeneration == generation else { continue }
                             self.pendingRenovationPurchases.removeAll { $0.styleID == renoPurchase.styleID }
@@ -3644,7 +3667,7 @@ final class DiaryAppStore {
             }
         } else {
             let liveBuy = self.engine.buyRenovation(id: styleID, equip: shouldEquipNow, now: commitNowMs)
-            guard case .bought(_, _, _, _, let liveAllCompleted) = liveBuy.value else { return }
+            guard case .bought(_, _, _, _, let liveAllCompleted, _) = liveBuy.value else { return }
             resolvedAllCompleted = liveAllCompleted
             self.syncStateAndApply(events: liveBuy.events, save: false)
             self.saveNeedsWrite = true
@@ -3663,6 +3686,11 @@ final class DiaryAppStore {
         self.audio.play(resolvedAllCompleted ? .levelUp : .purchase, userInitiated: true)
         if resolvedAllCompleted {
             self.notices.show(GameStrings.text("reno.allCompletedNotice"))
+            if self.photoQueue.isEmpty {
+                self.showingLoftHousewarming = true
+            } else {
+                self.pendingLoftHousewarming = true
+            }
         } else {
             let noticeKey = shouldEquipNow ? "reno.boughtNotice" : "reno.purchasedOnlyNotice"
             self.notices.show(GameStrings.format(noticeKey, GameStrings.renoStyleName(styleID)))
@@ -4147,15 +4175,20 @@ final class DiaryAppStore {
             if strayOut.value != nil {
                 syncStateAndApply(events: strayOut.events, save: true)
             }
-        } else if room == .loft,
-                  !isDecorating,
-                  !state.tutorialActive,
-                  sceneLight != .night,
-                  isXiaojuInActiveRoom,
-                  !DiaryHome.isHungry(state.primaryCat, balance: engine.balance),
-                  let loftKey = pickLoftComfortBubbleKey(excluding: lastBubbleKey) {
-            lastBubbleKey = loftKey
-            showBubble(key: loftKey, for: .primary)
+        } else if room == .loft {
+            let loftOut = engine.enterLoft(now: nowMs)
+            if loftOut.didMutate {
+                syncStateAndApply(events: loftOut.events, save: true)
+            }
+            if !isDecorating,
+               !state.tutorialActive,
+               sceneLight != .night,
+               isXiaojuInActiveRoom,
+               !DiaryHome.isHungry(state.primaryCat, balance: engine.balance),
+               let loftKey = pickLoftComfortBubbleKey(excluding: lastBubbleKey) {
+                lastBubbleKey = loftKey
+                showBubble(key: loftKey, for: .primary)
+            }
         }
     }
 

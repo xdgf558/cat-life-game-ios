@@ -76,22 +76,36 @@ public struct RenovationState: Codable, Equatable, Sendable {
     public var owned: [RenoStyleID]
     public var equipped: [RenoSlot: RenoStyleID]
     public var inviteSeen: Bool
+    /// Timestamp when player first entered the Lv.9 Loft (used for Before poster date & `photo_reno_01`).
+    public var movedInAt: Int64?
+    /// Timestamp when all 5 hard-renovation slots were first completed (used for duration days & `photo_reno_06`).
+    public var completedAt: Int64?
 
-    public static let empty = RenovationState(owned: [], equipped: [:], inviteSeen: false)
+    public static let empty = RenovationState(
+        owned: [],
+        equipped: [:],
+        inviteSeen: false,
+        movedInAt: nil,
+        completedAt: nil
+    )
 
     public init(
         owned: [RenoStyleID] = [],
         equipped: [RenoSlot: RenoStyleID] = [:],
-        inviteSeen: Bool = false
+        inviteSeen: Bool = false,
+        movedInAt: Int64? = nil,
+        completedAt: Int64? = nil
     ) {
         let sanitized = Self.sanitize(owned: owned, equipped: equipped)
         self.owned = sanitized.owned
         self.equipped = sanitized.equipped
         self.inviteSeen = inviteSeen
+        self.movedInAt = movedInAt
+        self.completedAt = completedAt
     }
 
     enum CodingKeys: String, CodingKey {
-        case owned, equipped, inviteSeen
+        case owned, equipped, inviteSeen, movedInAt, completedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -116,6 +130,8 @@ public struct RenovationState: Codable, Equatable, Sendable {
         self.owned = sanitized.owned
         self.equipped = sanitized.equipped
         self.inviteSeen = try c.decode(Bool.self, forKey: .inviteSeen)
+        self.movedInAt = try c.decodeIfPresent(Int64.self, forKey: .movedInAt)
+        self.completedAt = try c.decodeIfPresent(Int64.self, forKey: .completedAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -127,6 +143,8 @@ public struct RenovationState: Codable, Equatable, Sendable {
         }
         try c.encode(rawEquipped, forKey: .equipped)
         try c.encode(inviteSeen, forKey: .inviteSeen)
+        try c.encodeIfPresent(movedInAt, forKey: .movedInAt)
+        try c.encodeIfPresent(completedAt, forKey: .completedAt)
     }
 
     /// Strips duplicates, unknown styles, mismatched slot assignments, and equipped entries not in `owned`.
@@ -164,6 +182,12 @@ public struct RenovationState: Codable, Equatable, Sendable {
         if ownedSet.contains(.debrisClear), equipped[.debris] != .debrisClear {
             return false
         }
+        if let movedInAt, !DayClock.isValidTimestamp(movedInAt) {
+            return false
+        }
+        if let completedAt, !DayClock.isValidTimestamp(completedAt) {
+            return false
+        }
         return true
     }
 }
@@ -177,7 +201,7 @@ public enum RenovationFailure: String, Equatable, Sendable {
 }
 
 public enum BuyRenovationResult: Equatable, Sendable {
-    case bought(slot: RenoSlot, id: RenoStyleID, price: Int, firstForSlot: Bool, allCompleted: Bool)
+    case bought(slot: RenoSlot, id: RenoStyleID, price: Int, firstForSlot: Bool, allCompleted: Bool, newPhotos: [String])
     case failed(RenovationFailure)
 }
 
@@ -226,6 +250,18 @@ public struct ComfortInfo: Equatable, Sendable {
 
 public enum DiaryRenovation {
     public static let rawDebrisAssetName = "reno_debris_raw"
+    public static let entryPhotoID = "photo_reno_01"
+    public static let completedPhotoID = "photo_reno_06"
+
+    public static func photoID(for slot: RenoSlot) -> String? {
+        switch slot {
+        case .debris: "photo_reno_02"
+        case .floor: "photo_reno_03"
+        case .wall: "photo_reno_04"
+        case .window: "photo_reno_05"
+        case .light: nil
+        }
+    }
 
     public static let styles: [RenoStyleDef] = [
         // Step 1: Clear moving boxes (260)
@@ -296,32 +332,87 @@ public enum DiaryRenovation {
         return nil
     }
 
+    /// Records first entry into the Lv.9 Loft (`movedInAt`) and captures `photo_reno_01` once.
+    @discardableResult
+    public static func enterLoft(
+        _ state: inout DiaryGameState,
+        now: Int64,
+        balance: DiaryBalance = .default
+    ) -> String? {
+        guard isLoftUnlocked(state, balance: balance) else { return nil }
+        let hasPriorProgress = !state.home.renovation.owned.isEmpty
+            || !state.home.renovation.equipped.isEmpty
+            || state.home.renovation.completedAt != nil
+        if state.home.renovation.movedInAt == nil && !hasPriorProgress {
+            state.home.renovation.movedInAt = now
+        }
+        state.home.renovation.inviteSeen = true
+        guard !state.diary.photos.contains(entryPhotoID) else { return nil }
+        state.addPhoto(entryPhotoID, now: now)
+        return entryPhotoID
+    }
+
     public static func buy(
         _ state: inout DiaryGameState,
         id: RenoStyleID,
         equip: Bool = true,
+        now: Int64? = nil,
         balance: DiaryBalance = .default
     ) -> BuyRenovationResult {
         if let failure = canBuy(state, id: id, balance: balance) {
             return .failed(failure)
         }
+        let ts = now ?? state.updatedAt
         let def = styleDef(id)
         let firstForSlot = state.home.renovation.equipped[def.slot] == nil
         let wasCompleted = isAllCompleted(state)
+        let hadNoPriorProgress = state.home.renovation.owned.isEmpty
+            && state.home.renovation.equipped.isEmpty
+            && state.home.renovation.completedAt == nil
         state.coins -= def.price
         state.home.renovation.owned.append(id)
         if equip || firstForSlot {
             state.home.renovation.equipped[def.slot] = id
         }
         state.home.renovation.inviteSeen = true
+        if state.home.renovation.movedInAt == nil && hadNoPriorProgress {
+            state.home.renovation.movedInAt = ts
+        }
+        var newPhotos: [String] = []
+        if firstForSlot, let slotPhoto = photoID(for: def.slot), !state.diary.photos.contains(slotPhoto) {
+            state.addPhoto(slotPhoto, now: ts)
+            newPhotos.append(slotPhoto)
+        }
         let allCompleted = !wasCompleted && isAllCompleted(state)
+        if allCompleted {
+            if state.home.renovation.completedAt == nil {
+                state.home.renovation.completedAt = ts
+            }
+            if !state.diary.photos.contains(completedPhotoID) {
+                state.addPhoto(completedPhotoID, now: ts)
+                newPhotos.append(completedPhotoID)
+            }
+        }
         return .bought(
             slot: def.slot,
             id: id,
             price: def.price,
             firstForSlot: firstForSlot,
-            allCompleted: allCompleted
+            allCompleted: allCompleted,
+            newPhotos: newPhotos
         )
+    }
+
+    /// Number of calendar days between moving into the loft and finishing (or `now` if still renovating).
+    /// Returns `nil` when `movedInAt` is unknown (e.g. a v6 save that renovated before move-in timestamps existed).
+    public static func renovationDays(
+        _ state: DiaryGameState,
+        now: Int64,
+        calendar: Calendar = .current
+    ) -> Int? {
+        guard let start = state.home.renovation.movedInAt else { return nil }
+        let end = state.home.renovation.completedAt ?? now
+        return max(1, DayClock.daysTogether(createdAt: start, now: max(start, end), calendar: calendar))
     }
 
     public static func equip(

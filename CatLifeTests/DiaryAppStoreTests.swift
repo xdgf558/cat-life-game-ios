@@ -54,7 +54,7 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(zhKeys, zhtKeys, "Traditional Chinese keys must match Simplified Chinese")
         XCTAssertEqual(zhKeys, enKeys, "English keys must match Simplified Chinese")
 
-        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 92)
+        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 98)
         for photoID in DiaryCatalog.allPhotoIDs {
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).title"], photoID)
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).caption"], photoID)
@@ -2123,6 +2123,51 @@ final class DiaryAppStoreTests: XCTestCase {
         let disk = try await diskRepo.loadOrCreate(now: noon, calendar: utcCal)
         XCTAssertTrue(disk.home.renovation.owned.contains(.floorHerringbone))
         XCTAssertEqual(disk.home.renovation.equipped[.floor], .floorTerrazzo)
+    }
+
+    func testBeforeAfterPosterModelOmitsBogusDaysWhenMovedInAtIsNilAndRendersCleanly() throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let nowDate = Date(timeIntervalSince1970: 1_765_000_000)
+        let nowMs = DayClock.epochMs(nowDate)
+
+        var migratedState = DiaryGameState.fresh(now: nowMs, calendar: utcCal)
+        migratedState.tutorialActive = false
+        migratedState.primaryCat.level = 9
+        migratedState.createdAt = nowMs - 200 * DayClock.dayMs
+        migratedState.home.renovation = RenovationState(
+            owned: [.debrisClear, .floorOak, .wallCream, .winSunlight, .lightRattan],
+            equipped: [
+                .debris: .debrisClear,
+                .floor: .floorOak,
+                .wall: .wallCream,
+                .window: .winSunlight,
+                .light: .lightRattan,
+            ],
+            inviteSeen: true,
+            movedInAt: nil,
+            completedAt: nowMs
+        )
+
+        let comfortScore = DiaryRenovation.comfort(migratedState).score
+        let legacyModel = LoftBeforeAfterPosterModel.build(state: migratedState, calendar: utcCal, now: nowMs)
+        XCTAssertEqual(legacyModel.beforeDateText, GameStrings.text("beforeAfter.beforeDateFallback"))
+        XCTAssertEqual(legacyModel.subtitle, GameStrings.format("beforeAfter.subtitleNoDaysFormat", comfortScore))
+        XCTAssertFalse(legacyModel.subtitle.contains("200"))
+        XCTAssertFalse(legacyModel.subtitle.contains("201"))
+
+        var trackedState = migratedState
+        trackedState.home.renovation.movedInAt = nowMs - 4 * DayClock.dayMs
+        let trackedModel = LoftBeforeAfterPosterModel.build(state: trackedState, calendar: utcCal, now: nowMs)
+        XCTAssertEqual(trackedModel.subtitle, GameStrings.format("beforeAfter.subtitleFormat", 5, comfortScore))
+        XCTAssertNotEqual(trackedModel.beforeDateText, GameStrings.text("beforeAfter.beforeDateFallback"))
+
+        let posterImage = try XCTUnwrap(LoftBeforeAfterPosterCanvas.renderUIImage(model: trackedModel))
+        let cardImage = try XCTUnwrap(LoftBeforeAfterShareCardCanvas.renderUIImage(model: trackedModel))
+        XCTAssertEqual(Int(posterImage.size.width * posterImage.scale), 1200)
+        XCTAssertEqual(Int(posterImage.size.height * posterImage.scale), 1640)
+        XCTAssertEqual(Int(cardImage.size.width * cardImage.scale), 1000)
+        XCTAssertEqual(Int(cardImage.size.height * cardImage.scale), 800)
     }
 
     func testWeekendOrderRetriedOnNextWeekendSucceedsAndKeepsNewWeekendOrder() async throws {
