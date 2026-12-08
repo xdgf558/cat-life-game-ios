@@ -5822,6 +5822,67 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(hostStore.selfVisitID, hostVisitID, "resetProgress() must preserve selfVisitID")
     }
 
+    func testLiquidGlassControlsMathReduceMotionAndLightDarkRendering() {
+        // 1. Slider step snapping & clamping
+        XCTAssertEqual(LiquidGlassMath.snappedValue(locationX: -40, trackWidth: 200, in: 0...1, step: 0.05), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(LiquidGlassMath.snappedValue(locationX: 250, trackWidth: 200, in: 0...1, step: 0.05), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(LiquidGlassMath.snappedValue(locationX: 103, trackWidth: 200, in: 0...1, step: 0.05), 0.50, accuracy: 0.0001)
+        XCTAssertEqual(LiquidGlassMath.snappedValue(locationX: 50, trackWidth: 0, in: 0.2...0.8, step: 0.1), 0.2, accuracy: 0.0001)
+        XCTAssertEqual(LiquidGlassMath.normalizedProgress(0.5, in: 0...1), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(LiquidGlassMath.normalizedProgress(2.0, in: 0...1), 1.0, accuracy: 0.0001)
+
+        // 2. Optical swell & velocity stretch honor Reduce Motion
+        let activeStretch = LiquidGlassMath.sliderLensStretch(isInteracting: true, horizontalSpeed: 900, reduceMotion: false)
+        XCTAssertGreaterThan(activeStretch.width, 1.05)
+        XCTAssertLessThan(activeStretch.height, 0.98)
+        XCTAssertEqual(LiquidGlassMath.sliderLensStretch(isInteracting: true, horizontalSpeed: 900, reduceMotion: true), CGSize(width: 1, height: 1))
+        XCTAssertEqual(LiquidGlassMath.sliderLensStretch(isInteracting: false, horizontalSpeed: 900, reduceMotion: false), CGSize(width: 1, height: 1))
+
+        let activeKnob = LiquidGlassMath.switchKnobScale(isInteracting: true, reduceMotion: false)
+        XCTAssertGreaterThan(activeKnob.width, 1.15)
+        XCTAssertGreaterThan(activeKnob.height, 1.05)
+        XCTAssertEqual(LiquidGlassMath.switchKnobScale(isInteracting: true, reduceMotion: true), CGSize(width: 1, height: 1))
+
+        // Axis lock rejects vertical scrolling over sliders/switches and stays locked once threshold is crossed.
+        XCTAssertNil(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 2, height: 3), current: nil))
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 4, height: -24), current: nil), .vertical)
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 18, height: 6), current: nil), .horizontal)
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 50, height: 0), current: .vertical), .vertical)
+
+        // 3. Layout bounds & Metal shader view hosting in Light + Dark appearances
+        for scheme in [ColorScheme.light, .dark] {
+            let preview = VStack(spacing: 12) {
+                LiquidGlassSegmentedTabs(
+                    selection: .constant(0),
+                    options: [
+                        .init(value: 0, title: "Basic"),
+                        .init(value: 1, title: "Themes"),
+                        .init(value: 2, title: "Skins")
+                    ]
+                )
+                LiquidGlassSwitch(isOn: .constant(true)) {
+                    Text("Music")
+                }
+                LiquidGlassSlider(value: .constant(0.65), bounds: 0...1, step: 0.05)
+                HStack(spacing: 10) {
+                    Button("Secondary") {}
+                        .buttonStyle(SoftPaperButtonStyle())
+                    Button("Primary") {}
+                        .buttonStyle(WarmButtonStyle())
+                }
+            }
+            .padding(16)
+            .frame(width: 340)
+            .background(WarmGlassBackground(cornerRadius: 22))
+            .environment(\.colorScheme, scheme)
+
+            let host = UIHostingController(rootView: preview)
+            let fitting = host.sizeThatFits(in: CGSize(width: 340, height: 800))
+            XCTAssertGreaterThan(fitting.width, 280, "LiquidGlass preview width collapsed in \(scheme)")
+            XCTAssertGreaterThan(fitting.height, 200, "LiquidGlass preview height collapsed in \(scheme)")
+        }
+    }
+
 
     private func bootstrapReady(_ store: DiaryAppStore) async throws {
         await store.bootstrap()

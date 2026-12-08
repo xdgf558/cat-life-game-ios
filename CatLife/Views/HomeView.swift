@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var dragPreviewPos: (x: Double, bottom: Double)?
     @State private var resetArmedRoom: RoomID?
     @State private var decorateGroup: FurnitureGroup?
+    @Namespace private var roomTabLens
 
     private var activeCatState: DiaryCatState {
         store.state.cats[store.effectiveSelectedCatID] ?? store.state.primaryCat
@@ -1508,7 +1509,9 @@ struct HomeView: View {
                 let selected = store.activeRoom == room
                 let hasStrayDot = room == .entrance && store.isStrayPresentAtEntrance
                 Button {
-                    store.selectRoom(room)
+                    withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.lensSpring) {
+                        store.selectRoom(room)
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Text(GameStrings.roomName(room))
@@ -1526,8 +1529,12 @@ struct HomeView: View {
                     .frame(minHeight: 38)
                     .background {
                         if selected {
-                            Capsule().fill(RoomTheme.coral)
-                                .shadow(color: RoomTheme.coralShadow.opacity(0.32), radius: 4, y: 2)
+                            LiquidGlassLensIndicator(cornerRadius: 19)
+                                .liquidGlassMatchedLens(
+                                    id: "roomTabLens",
+                                    in: roomTabLens,
+                                    reduceMotion: reduceMotion
+                                )
                         }
                     }
                     .frame(minHeight: 44)
@@ -1543,7 +1550,7 @@ struct HomeView: View {
                 WarmGlassBackground(cornerRadius: 24)
             }
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: store.activeRoom)
+        .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.lensSpring, value: store.activeRoom)
     }
 
     // MARK: - Unified Sunlit Cedar Bottom Dock
@@ -1659,13 +1666,11 @@ struct HomeView: View {
                 .frame(minWidth: 68, minHeight: 64)
                 .fixedSize(horizontal: true, vertical: false)
                 .background {
-                    RoundedRectangle(cornerRadius: 17, style: .continuous)
-                        .fill(RoomTheme.coral)
-                        .shadow(color: RoomTheme.coralShadow.opacity(canEnterWorkshopFromHome ? 0.38 : 0.12), radius: 8, y: 3.5)
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 17, style: .continuous)
-                        .strokeBorder(.white.opacity(0.30), lineWidth: 1.2)
+                    LiquidGlassLensIndicator(
+                        cornerRadius: 17,
+                        fill: RoomTheme.coral,
+                        shadowColor: RoomTheme.coralShadow
+                    )
                 }
                 .overlay {
                     if shouldPulseWorkshopForTutorial && !reduceMotion {

@@ -109,7 +109,7 @@ struct SettingsSheetView: View {
                 #if DEBUG
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(isOn: $store.adsEnabled) {
+                        LiquidGlassSwitch(isOn: $store.adsEnabled, tint: RoomTheme.coral) {
                             HStack(spacing: 12) {
                                 GameIconTile(symbol: "play.rectangle.fill", tint: RoomTheme.secondary,
                                              background: RoomTheme.secondary.opacity(0.14), size: 32)
@@ -118,7 +118,6 @@ struct SettingsSheetView: View {
                                     .foregroundStyle(RoomTheme.ink)
                             }
                         }
-                        .tint(RoomTheme.coral)
                         Text(GameStrings.text("settings.adDebugDesc"))
                             .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))
                             .foregroundStyle(RoomTheme.secondary)
@@ -128,7 +127,7 @@ struct SettingsSheetView: View {
                     .padding(.vertical, 4)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(isOn: $store.debugFestivalPreview) {
+                        LiquidGlassSwitch(isOn: $store.debugFestivalPreview, tint: RoomTheme.coral) {
                             HStack(spacing: 12) {
                                 GameIconTile(symbol: "snowflake", tint: RoomTheme.festiveBerryText,
                                              background: RoomTheme.festiveBerry.opacity(0.16), size: 32)
@@ -137,7 +136,6 @@ struct SettingsSheetView: View {
                                     .foregroundStyle(RoomTheme.ink)
                             }
                         }
-                        .tint(RoomTheme.coral)
                         .accessibilityIdentifier("settingsFestivalPreviewToggle")
                         Text(GameStrings.text("settings.festivalPreviewDesc"))
                             .font(RoomTheme.font(11.5, weight: .semibold, relativeTo: .caption1))

@@ -200,19 +200,18 @@ enum SceneCanvasLayout {
 
 // MARK: - Reusable Handcrafted Surfaces & Controls
 
-/// Tactile cotton-washi & cedar container (replaces `.ultraThinMaterial` so Dark Mode stays warm and legible).
+/// Warm blown-glass container (never uses gray `.ultraThinMaterial`; combines translucent sunlit paper/cedar body,
+/// directional Fresnel specular bevel, and `LiquidGlass.metal` optical rim refraction).
 struct WarmGlassBackground: View {
     var cornerRadius: CGFloat = RoomTheme.Radius.dock
-    var tintOpacity: Double = 0.96
+    var tintOpacity: Double = 0.88
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(RoomTheme.warmIvory.opacity(max(0.94, tintOpacity)))
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(RoomTheme.wood.opacity(0.85), lineWidth: 1.2)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        LiquidGlassSurface(
+            cornerRadius: cornerRadius,
+            tint: RoomTheme.warmIvory,
+            tintOpacity: tintOpacity
+        )
     }
 }
 
@@ -320,8 +319,11 @@ struct WarmButtonStyle: ButtonStyle {
     var foreground: Color = .white
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: RoomTheme.Radius.card, style: .continuous)
+        let pressed = configuration.isPressed
         configuration.label
             .font(RoomTheme.titleFont)
             .foregroundStyle(foreground)
@@ -329,30 +331,54 @@ struct WarmButtonStyle: ButtonStyle {
             .padding(.vertical, 11)
             .frame(minHeight: 44)
             .background {
-                RoundedRectangle(cornerRadius: RoomTheme.Radius.card, style: .continuous)
-                    .fill(fill)
-                    .shadow(
-                        color: shadowColor.opacity(isEnabled ? 0.36 : 0.10),
-                        radius: configuration.isPressed ? 2 : 8,
-                        y: configuration.isPressed ? 1 : 3.5
+                ZStack {
+                    shape.fill(fill)
+                    // Sunlit liquid-glass top bevel reflection that brightens cleanly on press
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(pressed ? 0.34 : 0.24),
+                                Color.white.opacity(0.03),
+                                Color.black.opacity(0.08)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                     )
+                }
+                .shadow(
+                    color: shadowColor.opacity(isEnabled ? (pressed ? 0.26 : 0.38) : 0.10),
+                    radius: pressed ? 3 : 9,
+                    y: pressed ? 1 : 4
+                )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: RoomTheme.Radius.card, style: .continuous)
-                    .strokeBorder(.white.opacity(0.28), lineWidth: 1.1)
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(pressed ? 0.62 : 0.44),
+                            Color.white.opacity(0.10)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.2
+                )
             }
             .contentShape(Rectangle())
-            .offset(y: configuration.isPressed ? 1.5 : 0)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .offset(y: (pressed && !reduceMotion) ? 1.0 : 0)
+            .scaleEffect((pressed && !reduceMotion) ? 0.975 : 1.0)
             .opacity(isEnabled ? 1 : 0.48)
-            .animation(.spring(response: 0.2, dampingFraction: 0.75), value: configuration.isPressed)
+            .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: pressed)
     }
 }
 
 struct SoftPaperButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
         configuration.label
             .font(RoomTheme.titleFont)
             .foregroundStyle(RoomTheme.ink)
@@ -360,30 +386,28 @@ struct SoftPaperButtonStyle: ButtonStyle {
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .background {
-                RoundedRectangle(cornerRadius: RoomTheme.Radius.card, style: .continuous)
-                    .fill(RoomTheme.paper)
-                    .shadow(
-                        color: .black.opacity(isEnabled ? 0.10 : 0.04),
-                        radius: configuration.isPressed ? 2 : 6,
-                        y: configuration.isPressed ? 1 : 2.5
-                    )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: RoomTheme.Radius.card, style: .continuous)
-                    .strokeBorder(RoomTheme.wood.opacity(0.85), lineWidth: 1.2)
+                LiquidGlassSurface(
+                    cornerRadius: RoomTheme.Radius.card,
+                    tint: RoomTheme.paper,
+                    tintOpacity: 0.92,
+                    interactive: true,
+                    isPressed: pressed
+                )
             }
             .opacity(isEnabled ? 1.0 : 0.48)
             .contentShape(Rectangle())
-            .offset(y: configuration.isPressed ? 1.5 : 0)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.75), value: configuration.isPressed)
+            .offset(y: (pressed && !reduceMotion) ? 1.0 : 0)
+            .scaleEffect((pressed && !reduceMotion) ? 0.978 : 1.0)
+            .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: pressed)
     }
 }
 
 struct CraftIconBadgeButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.94 : 1.0)
+            .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: configuration.isPressed)
     }
 }

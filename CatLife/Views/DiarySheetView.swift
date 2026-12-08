@@ -25,6 +25,8 @@ struct DiarySheetView: View {
     @State private var inspectingPhoto: InspectingPhotoItem?
     @State private var inspectingTreasure: TreasureDef?
     @State private var showingRenameSheet = false
+    @Namespace private var diaryTabLens
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var filteredCorePhotos: [PhotoDef] {
         guard let category = selectedCategory else { return DiaryCatalog.photos }
@@ -235,14 +237,22 @@ struct DiarySheetView: View {
             tabPill(.treasures, title: GameStrings.text("diary.tab.treasures"), badge: "\(store.allTreasureCount)/\(DiaryCatalog.carriedTreasures.count)")
         }
         .padding(4)
-        .background(RoomTheme.chipBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background {
+            LiquidGlassSurface(
+                cornerRadius: 16,
+                tint: RoomTheme.chipBg,
+                tintOpacity: 0.90
+            )
+        }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func tabPill(_ tab: DiaryTab, title: String, badge: String) -> some View {
         let active = selectedTab == tab
         return Button {
-            selectedTab = tab
+            withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.lensSpring) {
+                selectedTab = tab
+            }
         } label: {
             VStack(spacing: 1) {
                 Text(title)
@@ -259,9 +269,12 @@ struct DiarySheetView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(RoomTheme.coral)
-                        .shadow(color: RoomTheme.coralShadow.opacity(0.32), radius: 4, y: 2)
+                    LiquidGlassLensIndicator(cornerRadius: 12)
+                        .liquidGlassMatchedLens(
+                            id: "diaryTabLens",
+                            in: diaryTabLens,
+                            reduceMotion: reduceMotion
+                        )
                 }
             }
             .contentShape(Rectangle())
@@ -301,19 +314,7 @@ struct DiarySheetView: View {
     }
 
     private func filterPill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(RoomTheme.controlFont)
-                .foregroundStyle(active ? RoomTheme.rareBadgeInk : RoomTheme.ink)
-                .padding(.horizontal, 13)
-                .frame(minHeight: 34)
-                .background(active ? RoomTheme.rareBadgeFill : RoomTheme.paper, in: Capsule())
-                .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.75), lineWidth: 1))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        EditorialFilterPill(title: title, active: active, action: action)
     }
 
     private func lockedCard(icon: String, text: String) -> some View {

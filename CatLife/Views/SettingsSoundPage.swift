@@ -96,12 +96,12 @@ struct SettingsSoundPage: View {
 
     private func option(_ key: String, symbol: String, tint: Color,
                         keyPath: WritableKeyPath<AudioSettings, Bool>, id: String) -> some View {
-        Toggle(isOn: Binding(get: { settings[keyPath: keyPath] }, set: { value in
+        LiquidGlassSwitch(isOn: Binding(get: { settings[keyPath: keyPath] }, set: { value in
             guard settings[keyPath: keyPath] != value else { return }
             settings[keyPath: keyPath] = value
             onChange()
             onCommit()
-        })) {
+        }), tint: RoomTheme.coral) {
             HStack(spacing: 10) {
                 Image(systemName: symbol).foregroundStyle(tint).frame(width: 22).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -114,7 +114,7 @@ struct SettingsSoundPage: View {
                 }
             }
         }
-        .tint(RoomTheme.coral).padding(.vertical, 12)
+        .padding(.vertical, 8)
         .accessibilityIdentifier(id)
     }
 }
