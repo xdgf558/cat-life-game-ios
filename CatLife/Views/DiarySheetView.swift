@@ -270,7 +270,11 @@ struct DiarySheetView: View {
             .background {
                 if active {
                     LiquidGlassLensIndicator(cornerRadius: 12)
-                        .matchedGeometryEffect(id: "diaryTabLens", in: diaryTabLens)
+                        .liquidGlassMatchedLens(
+                            id: "diaryTabLens",
+                            in: diaryTabLens,
+                            reduceMotion: reduceMotion
+                        )
                 }
             }
             .contentShape(Rectangle())

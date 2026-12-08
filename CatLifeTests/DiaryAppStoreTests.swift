@@ -5843,6 +5843,12 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertGreaterThan(activeKnob.height, 1.05)
         XCTAssertEqual(LiquidGlassMath.switchKnobScale(isInteracting: true, reduceMotion: true), CGSize(width: 1, height: 1))
 
+        // Axis lock rejects vertical scrolling over sliders/switches and stays locked once threshold is crossed.
+        XCTAssertNil(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 2, height: 3), current: nil))
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 4, height: -24), current: nil), .vertical)
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 18, height: 6), current: nil), .horizontal)
+        XCTAssertEqual(LiquidGlassMath.resolveDragAxis(translation: CGSize(width: 50, height: 0), current: .vertical), .vertical)
+
         // 3. Layout bounds & Metal shader view hosting in Light + Dark appearances
         for scheme in [ColorScheme.light, .dark] {
             let preview = VStack(spacing: 12) {

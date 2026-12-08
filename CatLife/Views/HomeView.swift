@@ -1530,7 +1530,11 @@ struct HomeView: View {
                     .background {
                         if selected {
                             LiquidGlassLensIndicator(cornerRadius: 19)
-                                .matchedGeometryEffect(id: "roomTabLens", in: roomTabLens)
+                                .liquidGlassMatchedLens(
+                                    id: "roomTabLens",
+                                    in: roomTabLens,
+                                    reduceMotion: reduceMotion
+                                )
                         }
                     }
                     .frame(minHeight: 44)

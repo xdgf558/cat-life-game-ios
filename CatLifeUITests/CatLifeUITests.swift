@@ -293,11 +293,13 @@ final class CatLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsCatNamesRow"].exists)
         attachScreenshot(named: "03-Settings-List")
 
-        // Sound detail page: verify LiquidGlassSwitch + LiquidGlassSlider render and toggle cleanly without double-firing.
+        // Sound detail page: verify native switch semantics on LiquidGlassSwitch + vertical-scroll safety on LiquidGlassSlider.
         soundRow.tap()
-        let musicToggle = app.buttons["audioMusicToggle"]
-        XCTAssertTrue(musicToggle.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any)["audioMusicVolume"].exists)
+        let musicToggle = app.switches["audioMusicToggle"]
+        XCTAssertTrue(musicToggle.waitForExistence(timeout: 3), "LiquidGlassSwitch must expose native switch semantics")
+        let musicSlider = app.descendants(matching: .any)["audioMusicVolume"]
+        XCTAssertTrue(musicSlider.exists)
+
         let beforeToggleVal = musicToggle.value as? String
         musicToggle.tap()
         let afterToggleVal = musicToggle.value as? String
@@ -305,6 +307,11 @@ final class CatLifeUITests: XCTestCase {
         musicToggle.tap()
         XCTAssertEqual(musicToggle.value as? String, beforeToggleVal, "LiquidGlassSwitch second tap must restore original state")
         attachScreenshot(named: "03b-Settings-Sound")
+
+        // Vertical swipe starting directly on the volume slider must scroll the page without mutating volume
+        let beforeSliderVal = musicSlider.value as? String
+        musicSlider.swipeUp()
+        XCTAssertEqual(musicSlider.value as? String, beforeSliderVal, "Vertical scrolling over LiquidGlassSlider must never alter volume")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(soundRow.waitForExistence(timeout: 3))

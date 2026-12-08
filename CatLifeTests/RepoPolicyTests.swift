@@ -66,6 +66,24 @@ final class RepoPolicyTests: XCTestCase {
                     "\(name) in \(label) mode contrast \(String(format: "%.2f", ratio)):1 fell below \(minimum):1"
                 )
             }
+
+            // Verify LiquidGlassLensIndicator's composited top/bottom shade over RoomTheme.coral keeps WCAG AA >= 4.5:1
+            let isDark = style == .dark
+            for alpha in [
+                LiquidGlassLensIndicator.depthTopShadeOpacity(isDark: isDark),
+                LiquidGlassLensIndicator.depthBottomShadeOpacity(isDark: isDark)
+            ] {
+                let uiBase = UIColor(RoomTheme.coral).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                uiBase.getRed(&r, green: &g, blue: &b, alpha: &a)
+                let shaded = Color(red: Double(r) * (1 - alpha), green: Double(g) * (1 - alpha), blue: Double(b) * (1 - alpha))
+                let ratio = contrastRatio(fg: .white, bg: shaded, style: style)
+                XCTAssertGreaterThanOrEqual(
+                    ratio,
+                    4.5,
+                    "LiquidGlassLensIndicator white/shaded-coral in \(label) mode fell below 4.5:1 (\(String(format: "%.2f", ratio)):1)"
+                )
+            }
         }
     }
 

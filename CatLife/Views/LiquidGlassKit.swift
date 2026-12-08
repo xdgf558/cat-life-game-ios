@@ -55,6 +55,25 @@ enum LiquidGlassMath {
         guard isInteracting, !reduceMotion else { return CGSize(width: 1, height: 1) }
         return CGSize(width: 1.24, height: 1.10)
     }
+
+    enum DragAxis: Equatable {
+        case horizontal
+        case vertical
+    }
+
+    /// Locks a pan gesture to horizontal scrubbing or vertical scrolling once movement crosses the dead-zone,
+    /// ensuring vertical page scrolling over a slider or switch never mutates or commits its value.
+    static func resolveDragAxis(
+        translation: CGSize,
+        current: DragAxis?,
+        threshold: CGFloat = 8
+    ) -> DragAxis? {
+        if let current { return current }
+        let dx = abs(translation.width)
+        let dy = abs(translation.height)
+        guard hypot(dx, dy) >= threshold else { return nil }
+        return dx >= dy * 1.15 ? .horizontal : .vertical
+    }
 }
 
 // MARK: - Optical Blown-Glass Surface (iOS 26 Native Liquid Glass + Warm iOS 17–18 Fallback)
@@ -175,26 +194,30 @@ struct LiquidGlassSurface: View {
 
 // MARK: - Sliding Optical Glass Lens Indicator (for Segmented Tabs & Room Switchers)
 
-/// Persimmon (or sage) tinted blown-glass selection lens with specular top bevel & diffuse warm shadow.
-/// Pair with `.matchedGeometryEffect(id:in:)` so the lens travels smoothly like liquid between options.
+/// Persimmon (or sage) tinted blown-glass selection lens with crisp Fresnel rim bevel & diffuse warm shadow.
+/// Keeps the text band deeply saturated (WCAG AA >= 4.5:1 against white labels) by confining specular gleam
+/// to the outer bevel rim rather than washing white highlight over the label region.
 struct LiquidGlassLensIndicator: View {
     var cornerRadius: CGFloat = 14
     var fill: Color = RoomTheme.coral
     var shadowColor: Color = RoomTheme.coralShadow
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    static func depthTopShadeOpacity(isDark: Bool) -> Double { isDark ? 0.08 : 0.06 }
+    static func depthBottomShadeOpacity(isDark: Bool) -> Double { isDark ? 0.20 : 0.16 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let isDark = colorScheme == .dark
         ZStack {
             shape.fill(fill)
             shape.fill(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(colorScheme == .dark ? 0.26 : 0.32),
-                        Color.white.opacity(0.04),
-                        Color.black.opacity(0.08)
+                        Color.black.opacity(Self.depthTopShadeOpacity(isDark: isDark)),
+                        Color.black.opacity(isDark ? 0.12 : 0.10),
+                        Color.black.opacity(Self.depthBottomShadeOpacity(isDark: isDark))
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -202,20 +225,11 @@ struct LiquidGlassLensIndicator: View {
             )
         }
         .overlay {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *), !reduceTransparency {
-                Color.clear
-                    .glassEffect(.clear.tint(fill.opacity(0.22)), in: shape)
-                    .allowsHitTesting(false)
-            }
-            #endif
-        }
-        .overlay {
             shape.strokeBorder(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(colorScheme == .dark ? 0.46 : 0.60),
-                        Color.white.opacity(0.12)
+                        Color.white.opacity(isDark ? 0.40 : 0.50),
+                        Color.white.opacity(0.10)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -224,6 +238,23 @@ struct LiquidGlassLensIndicator: View {
             )
         }
         .shadow(color: shadowColor.opacity(0.32), radius: 5, y: 2)
+    }
+}
+
+extension View {
+    /// Applies `.matchedGeometryEffect` only when Reduce Motion is disabled so selection backgrounds
+    /// cross-fade in place instead of sliding across tab bars for Reduce Motion users.
+    @ViewBuilder
+    func liquidGlassMatchedLens(
+        id: String,
+        in namespace: Namespace.ID,
+        reduceMotion: Bool
+    ) -> some View {
+        if reduceMotion {
+            self
+        } else {
+            self.matchedGeometryEffect(id: id, in: namespace)
+        }
     }
 }
 
@@ -280,7 +311,11 @@ struct LiquidGlassSegmentedTabs<Selection: Hashable>: View {
                                 fill: tint,
                                 shadowColor: shadowColor
                             )
-                            .matchedGeometryEffect(id: "liquidGlassTabLens", in: lensNamespace)
+                            .liquidGlassMatchedLens(
+                                id: "liquidGlassTabLens",
+                                in: lensNamespace,
+                                reduceMotion: reduceMotion
+                            )
                         }
                     }
                     .contentShape(Rectangle())
@@ -393,14 +428,24 @@ private struct LiquidGlassDropletThumb: View {
     }
 }
 
-// MARK: - Liquid Glass Switch (Switch Equivalent)
+// MARK: - Liquid Glass Switch (Native SwiftUI Toggle + Custom Blown-Glass ToggleStyle)
 
-/// On/off toggle whose knob swells into a clear refractive glass lens while held or dragged across the track.
-/// Supports tap-to-flip, press-and-drag across the track, Reduce Motion, Reduce Transparency, and VoiceOver.
+/// On/off toggle backed by a genuine SwiftUI `Toggle` so VoiceOver, Switch Control, and UI automation
+/// preserve native iOS switch semantics (`.isToggle`, localized On/Off state) while rendering the
+/// blown-glass droplet track and horizontal-only drag interaction.
 struct LiquidGlassSwitch<Label: View>: View {
     @Binding var isOn: Bool
     var tint: Color = RoomTheme.coral
     @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        Toggle(isOn: $isOn, label: label)
+            .toggleStyle(LiquidGlassToggleStyle(tint: tint))
+    }
+}
+
+private struct LiquidGlassToggleStyle: ToggleStyle {
+    var tint: Color = RoomTheme.coral
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
@@ -408,134 +453,121 @@ struct LiquidGlassSwitch<Label: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var isDragging = false
-    @State private var isPressing = false
+    @State private var dragAxis: LiquidGlassMath.DragAxis? = nil
     @State private var dragProgress: CGFloat? = nil
 
     private let trackWidth: CGFloat = 54
     private let trackHeight: CGFloat = 32
     private let knobDiameter: CGFloat = 26
 
-    private var isInteracting: Bool { isDragging || isPressing }
+    func makeBody(configuration: Configuration) -> some View {
+        let effectiveProgress = dragProgress ?? (configuration.isOn ? 1.0 : 0.0)
+        let visualOn = effectiveProgress >= 0.5
+        let travel = trackWidth - trackHeight
+        let knobCenterX = trackHeight / 2 + travel * effectiveProgress
+        let knobScale = LiquidGlassMath.switchKnobScale(isInteracting: isDragging, reduceMotion: reduceMotion)
+        let lensActive = isDragging && !reduceMotion && !reduceTransparency
 
-    private var effectiveProgress: CGFloat {
-        dragProgress ?? (isOn ? 1.0 : 0.0)
-    }
-
-    private var visualOn: Bool {
-        effectiveProgress >= 0.5
-    }
-
-    var body: some View {
         Button {
             guard isEnabled else { return }
-            commitToggle(!isOn)
+            withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
+                configuration.isOn.toggle()
+            }
         } label: {
             HStack(spacing: 12) {
-                label()
+                configuration.label
                     .frame(maxWidth: .infinity, alignment: .leading)
-                switchControl
+
+                ZStack {
+                    ZStack {
+                        Capsule()
+                            .fill(visualOn ? tint : RoomTheme.recessedLinen)
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.black.opacity(visualOn ? 0.10 : 0.06),
+                                        Color.clear,
+                                        Color.white.opacity(colorScheme == .dark ? 0.08 : 0.22)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        Capsule()
+                            .strokeBorder(
+                                visualOn ? Color.white.opacity(0.28) : RoomTheme.wood.opacity(0.75),
+                                lineWidth: 1.1
+                            )
+                    }
+                    .frame(width: trackWidth, height: trackHeight)
+
+                    LiquidGlassDropletThumb(
+                        size: CGSize(width: knobDiameter, height: knobDiameter),
+                        lensActive: lensActive,
+                        colorScheme: colorScheme,
+                        reduceTransparency: reduceTransparency
+                    )
+                    .scaleEffect(x: knobScale.width, y: knobScale.height)
+                    .position(x: knobCenterX, y: 22)
+                }
+                .frame(width: trackWidth, height: 44)
+                .contentShape(Rectangle())
+                .opacity(isEnabled ? 1 : 0.45)
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            guard isEnabled else { return }
+                            let resolved = LiquidGlassMath.resolveDragAxis(
+                                translation: value.translation,
+                                current: dragAxis
+                            )
+                            dragAxis = resolved
+                            guard resolved == .horizontal else { return }
+                            if !isDragging {
+                                withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
+                                    isDragging = true
+                                }
+                            }
+                            let start: CGFloat = configuration.isOn ? 1.0 : 0.0
+                            let delta = value.translation.width / max(1, travel)
+                            dragProgress = min(1.0, max(0.0, start + delta))
+                        }
+                        .onEnded { _ in
+                            let wasHorizontal = dragAxis == .horizontal
+                            dragAxis = nil
+                            guard isEnabled, wasHorizontal else {
+                                dragProgress = nil
+                                isDragging = false
+                                return
+                            }
+                            let target = (dragProgress ?? (configuration.isOn ? 1 : 0)) >= 0.5
+                            dragProgress = nil
+                            if configuration.isOn != target {
+                                withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
+                                    configuration.isOn = target
+                                }
+                            }
+                            withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
+                                isDragging = false
+                            }
+                        }
+                )
+                .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: configuration.isOn)
+                .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: isDragging)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(LiquidGlassPressObserverStyle(isPressed: $isPressing))
-        .accessibilityValue(isOn ? "1" : "0")
-    }
-
-    private var switchControl: some View {
-        let travel = trackWidth - trackHeight
-        let knobCenterX = trackHeight / 2 + travel * effectiveProgress
-        let knobScale = LiquidGlassMath.switchKnobScale(isInteracting: isInteracting, reduceMotion: reduceMotion)
-        let lensActive = isInteracting && !reduceMotion && !reduceTransparency
-
-        return ZStack {
-            // Track capsule
-            ZStack {
-                Capsule()
-                    .fill(visualOn ? tint : RoomTheme.recessedLinen)
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(visualOn ? 0.10 : 0.06),
-                                Color.clear,
-                                Color.white.opacity(colorScheme == .dark ? 0.08 : 0.22)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                Capsule()
-                    .strokeBorder(
-                        visualOn ? Color.white.opacity(0.28) : RoomTheme.wood.opacity(0.75),
-                        lineWidth: 1.1
-                    )
-            }
-            .frame(width: trackWidth, height: trackHeight)
-
-            // Knob: warm-white pill at rest -> blooms into clear refractive glass lens while crossing
-            LiquidGlassDropletThumb(
-                size: CGSize(width: knobDiameter, height: knobDiameter),
-                lensActive: lensActive,
-                colorScheme: colorScheme,
-                reduceTransparency: reduceTransparency
-            )
-            .scaleEffect(x: knobScale.width, y: knobScale.height)
-            .position(x: knobCenterX, y: 22)
-        }
-        .frame(width: trackWidth, height: 44)
-        .contentShape(Rectangle())
-        .opacity(isEnabled ? 1 : 0.45)
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { value in
-                    guard isEnabled else { return }
-                    if !isDragging {
-                        withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
-                            isDragging = true
-                        }
-                    }
-                    let start: CGFloat = isOn ? 1.0 : 0.0
-                    let delta = value.translation.width / max(1, travel)
-                    dragProgress = min(1.0, max(0.0, start + delta))
-                }
-                .onEnded { _ in
-                    guard isEnabled else { return }
-                    let target = (dragProgress ?? (isOn ? 1 : 0)) >= 0.5
-                    dragProgress = nil
-                    commitToggle(target)
-                    withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
-                        isDragging = false
-                    }
-                }
-        )
-        .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: isOn)
-        .animation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring, value: isInteracting)
-    }
-
-    private func commitToggle(_ newValue: Bool) {
-        guard isOn != newValue else { return }
-        withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
-            isOn = newValue
-        }
-    }
-}
-
-private struct LiquidGlassPressObserverStyle: ButtonStyle {
-    @Binding var isPressed: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { _, pressed in
-                isPressed = pressed
-            }
+        .buttonStyle(.plain)
     }
 }
 
 // MARK: - Liquid Glass Range Slider (RangeSlider Equivalent)
 
 /// Range slider whose thumb is a compact warm glass pill at rest and blooms into a wide magnifying glass lens
-/// while held or dragged, stretching smoothly with velocity and bending the track beneath it on iOS 26+.
+/// while scrubbed horizontally. Locks drag axis so vertical page scrolling over the slider never changes or
+/// commits volume, while deliberate taps on the track jump cleanly.
 struct LiquidGlassSlider: View {
     @Binding var value: Double
     let bounds: ClosedRange<Double>
@@ -550,8 +582,6 @@ struct LiquidGlassSlider: View {
 
     @State private var isDragging = false
     @State private var horizontalSpeed: CGFloat = 0
-    @State private var lastDragX: CGFloat? = nil
-    @State private var lastDragTime: Date? = nil
 
     private let trackHeight: CGFloat = 7
     private let restThumbSize = CGSize(width: 26, height: 18)
@@ -594,7 +624,7 @@ struct LiquidGlassSlider: View {
                 }
                 .frame(width: width, height: 44)
 
-                // Glass thumb pill -> expands into clear optical lens while held
+                // Glass thumb pill -> expands into clear optical lens while scrubbed horizontally
                 LiquidGlassDropletThumb(
                     size: thumbSize,
                     lensActive: lensActive,
@@ -606,26 +636,32 @@ struct LiquidGlassSlider: View {
             }
             .frame(width: width, height: 44)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        guard isEnabled else { return }
+            .overlay {
+                LiquidGlassSliderGestureOverlay(
+                    isEnabled: isEnabled,
+                    onTap: { x in
+                        let localX = x - halfThumbW
+                        let next = LiquidGlassMath.snappedValue(
+                            locationX: localX,
+                            trackWidth: usableWidth,
+                            in: bounds,
+                            step: step
+                        )
+                        if next != value {
+                            onEditingChanged(true)
+                            value = next
+                            onEditingChanged(false)
+                        }
+                    },
+                    onDragChanged: { x, velocityX in
                         if !isDragging {
                             withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
                                 isDragging = true
                             }
                             onEditingChanged(true)
                         }
-                        let now = Date()
-                        if let prevX = lastDragX, let prevT = lastDragTime {
-                            let dt = max(0.008, now.timeIntervalSince(prevT))
-                            let instant = (drag.location.x - prevX) / CGFloat(dt)
-                            horizontalSpeed = horizontalSpeed * 0.55 + instant * 0.45
-                        }
-                        lastDragX = drag.location.x
-                        lastDragTime = now
-
-                        let localX = drag.location.x - halfThumbW
+                        horizontalSpeed = horizontalSpeed * 0.55 + velocityX * 0.45
+                        let localX = x - halfThumbW
                         let next = LiquidGlassMath.snappedValue(
                             locationX: localX,
                             trackWidth: usableWidth,
@@ -635,18 +671,17 @@ struct LiquidGlassSlider: View {
                         if next != value {
                             value = next
                         }
-                    }
-                    .onEnded { _ in
-                        guard isEnabled else { return }
-                        lastDragX = nil
-                        lastDragTime = nil
+                    },
+                    onDragEnded: {
+                        guard isDragging else { return }
                         withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.pressSpring) {
                             isDragging = false
                             horizontalSpeed = 0
                         }
                         onEditingChanged(false)
                     }
-            )
+                )
+            }
         }
         .frame(height: 44)
         .opacity(isEnabled ? 1 : 0.45)
@@ -668,6 +703,130 @@ struct LiquidGlassSlider: View {
                 value = next
                 onEditingChanged(false)
             }
+        }
+    }
+}
+
+/// UIKit gesture overlay for `LiquidGlassSlider` so vertical pans in an enclosing `ScrollView`
+/// fail `gestureRecognizerShouldBegin` immediately (never stealing scroll or firing accidental taps),
+/// while horizontal drags scrub smoothly and deliberate taps jump to the tapped position.
+private struct LiquidGlassSliderGestureOverlay: UIViewRepresentable {
+    let isEnabled: Bool
+    let onTap: (CGFloat) -> Void
+    let onDragChanged: (CGFloat, CGFloat) -> Void
+    let onDragEnded: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onTap: onTap, onDragChanged: onDragChanged, onDragEnded: onDragEnded)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.delegate = context.coordinator
+        tap.cancelsTouchesInView = false
+        tap.require(toFail: pan)
+
+        context.coordinator.panRecognizer = pan
+        context.coordinator.tapRecognizer = tap
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onTap = onTap
+        context.coordinator.onDragChanged = onDragChanged
+        context.coordinator.onDragEnded = onDragEnded
+        uiView.isUserInteractionEnabled = isEnabled
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool
+        var onTap: (CGFloat) -> Void
+        var onDragChanged: (CGFloat, CGFloat) -> Void
+        var onDragEnded: () -> Void
+        weak var panRecognizer: UIPanGestureRecognizer?
+        weak var tapRecognizer: UITapGestureRecognizer?
+
+        init(
+            isEnabled: Bool,
+            onTap: @escaping (CGFloat) -> Void,
+            onDragChanged: @escaping (CGFloat, CGFloat) -> Void,
+            onDragEnded: @escaping () -> Void
+        ) {
+            self.isEnabled = isEnabled
+            self.onTap = onTap
+            self.onDragChanged = onDragChanged
+            self.onDragEnded = onDragEnded
+        }
+
+        private func enclosingScrollView(for view: UIView?) -> UIScrollView? {
+            var cursor = view?.superview
+            while let current = cursor {
+                if let scroll = current as? UIScrollView { return scroll }
+                cursor = current.superview
+            }
+            return nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard isEnabled else { return false }
+            if gestureRecognizer === panRecognizer, let pan = gestureRecognizer as? UIPanGestureRecognizer {
+                let vel = pan.velocity(in: pan.view)
+                return LiquidGlassMath.resolveDragAxis(
+                    translation: CGSize(width: vel.x, height: vel.y),
+                    current: nil,
+                    threshold: 1
+                ) == .horizontal
+            }
+            if gestureRecognizer === tapRecognizer {
+                if let scroll = enclosingScrollView(for: gestureRecognizer.view),
+                   scroll.isDragging || scroll.isDecelerating {
+                    return false
+                }
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === tapRecognizer,
+               let scroll = enclosingScrollView(for: gestureRecognizer.view),
+               otherGestureRecognizer === scroll.panGestureRecognizer {
+                return true
+            }
+            return false
+        }
+
+        @objc func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard isEnabled, let view = pan.view else { return }
+            let x = pan.location(in: view).x
+            let vx = pan.velocity(in: view).x
+            switch pan.state {
+            case .began, .changed:
+                onDragChanged(x, vx)
+            case .ended, .cancelled, .failed:
+                onDragEnded()
+            default:
+                break
+            }
+        }
+
+        @objc func handleTap(_ tap: UITapGestureRecognizer) {
+            guard isEnabled, tap.state == .ended, let view = tap.view else { return }
+            onTap(tap.location(in: view).x)
         }
     }
 }
