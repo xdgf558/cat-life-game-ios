@@ -198,15 +198,22 @@ public struct NewFurnitureReaction: Equatable, Sendable {
 }
 
 public enum DiaryHome {
-    public static func settleCat(_ cat: inout DiaryCatState, now: Int64, balance: DiaryBalance = .default) {
+    public static func settleCat(
+        _ cat: inout DiaryCatState,
+        now: Int64,
+        balance: DiaryBalance = .default,
+        comfort: ComfortInfo? = nil
+    ) {
         let dt = Double(DayClock.elapsedMs(from: cat.updatedAt, to: now))
         let cfg = balance.cat
-        cat.satiety = max(0, cat.satiety - dt * cfg.satietyDecayPerMs)
+        let decayPerMs = cfg.satietyDecayPerMs * (comfort?.satietyDecayScale ?? 1.0)
+        let moodBaseline = comfort?.moodBaseline ?? cfg.moodBaseline
+        cat.satiety = max(0, cat.satiety - dt * decayPerMs)
         let drift = dt * cfg.moodDriftPerMs
-        if cat.mood > cfg.moodBaseline {
-            cat.mood = max(cfg.moodBaseline, cat.mood - drift)
+        if cat.mood > moodBaseline {
+            cat.mood = max(moodBaseline, cat.mood - drift)
         } else {
-            cat.mood = min(cfg.moodBaseline, cat.mood + drift)
+            cat.mood = min(moodBaseline, cat.mood + drift)
         }
         cat.updatedAt = max(cat.updatedAt, now)
     }
@@ -216,11 +223,12 @@ public enum DiaryHome {
         _ cat: inout DiaryCatState,
         trip: OutingState,
         now: Int64,
-        balance: DiaryBalance = .default
+        balance: DiaryBalance = .default,
+        comfort: ComfortInfo? = nil
     ) {
-        settleCat(&cat, now: min(now, max(cat.updatedAt, trip.departAt)), balance: balance)
+        settleCat(&cat, now: min(now, max(cat.updatedAt, trip.departAt)), balance: balance, comfort: comfort)
         cat.updatedAt = max(cat.updatedAt, min(now, trip.returnAt))
-        settleCat(&cat, now: now, balance: balance)
+        settleCat(&cat, now: now, balance: balance, comfort: comfort)
     }
 
     public static func settleTrip(
@@ -230,6 +238,7 @@ public enum DiaryHome {
         depart: Bool,
         balance: DiaryBalance = .default
     ) {
+        let comfort = DiaryRenovation.comfort(state, balance: balance)
         var cat = state.primaryCat
         if depart && cat.updatedAt > trip.departAt {
             if let last = state.home.lastVisitAt,
@@ -240,17 +249,19 @@ public enum DiaryHome {
                 cat.updatedAt = last
             } else {
                 let cfg = balance.cat
+                let decayPerMs = cfg.satietyDecayPerMs * comfort.satietyDecayScale
+                let moodBaseline = comfort.moodBaseline
                 let ms = Double(DayClock.elapsedMs(from: trip.departAt, to: min(cat.updatedAt, trip.returnAt)))
-                cat.satiety = min(100, cat.satiety + ms * cfg.satietyDecayPerMs)
-                if cat.mood != cfg.moodBaseline {
+                cat.satiety = min(100, cat.satiety + ms * decayPerMs)
+                if cat.mood != moodBaseline {
                     let drift = ms * cfg.moodDriftPerMs
-                    cat.mood = cat.mood > cfg.moodBaseline
+                    cat.mood = cat.mood > moodBaseline
                         ? min(100, cat.mood + drift)
                         : max(0, cat.mood - drift)
                 }
             }
         }
-        settleAroundTrip(&cat, trip: trip, now: until, balance: balance)
+        settleAroundTrip(&cat, trip: trip, now: until, balance: balance, comfort: comfort)
         state.primaryCat = cat
     }
 
@@ -260,14 +271,17 @@ public enum DiaryHome {
         guard cat.updatedAt <= last else { return }
         let dt = Double(DayClock.elapsedMs(from: cat.updatedAt, to: last))
         let cfg = balance.cat
+        let comfort = DiaryRenovation.comfort(state, balance: balance)
+        let decayPerMs = cfg.satietyDecayPerMs * comfort.satietyDecayScale
+        let moodBaseline = comfort.moodBaseline
         if state.home.awaySatiety == nil {
-            state.home.awaySatiety = max(0, min(100, cat.satiety - dt * cfg.satietyDecayPerMs))
+            state.home.awaySatiety = max(0, min(100, cat.satiety - dt * decayPerMs))
         }
         if state.home.awayMood == nil {
             let drift = dt * cfg.moodDriftPerMs
-            state.home.awayMood = cat.mood > cfg.moodBaseline
-                ? max(cfg.moodBaseline, cat.mood - drift)
-                : min(cfg.moodBaseline, cat.mood + drift)
+            state.home.awayMood = cat.mood > moodBaseline
+                ? max(moodBaseline, cat.mood - drift)
+                : min(moodBaseline, cat.mood + drift)
         }
     }
 
@@ -277,7 +291,8 @@ public enum DiaryHome {
         at time: Int64,
         balance: DiaryBalance = .default
     ) -> Double {
-        let decay = balance.cat.satietyDecayPerMs
+        let comfort = DiaryRenovation.comfort(state, balance: balance)
+        let decay = balance.cat.satietyDecayPerMs * comfort.satietyDecayScale
         if let base = state.home.awaySatiety, let last = state.home.lastVisitAt {
             let dt = Double(DayClock.elapsedMs(from: last, to: time))
             return max(0, min(100, base - dt * decay))
@@ -288,13 +303,14 @@ public enum DiaryHome {
     }
 
     public static func settleCats(_ state: inout DiaryGameState, now: Int64, balance: DiaryBalance = .default) {
+        let comfort = DiaryRenovation.comfort(state, balance: balance)
         let trip = state.home.outing
         for id in state.residentCatIDs {
             if var cat = state.cats[id] {
                 if let trip, id == .primary {
-                    settleAroundTrip(&cat, trip: trip, now: now, balance: balance)
+                    settleAroundTrip(&cat, trip: trip, now: now, balance: balance, comfort: comfort)
                 } else {
-                    settleCat(&cat, now: now, balance: balance)
+                    settleCat(&cat, now: now, balance: balance, comfort: comfort)
                 }
                 state.cats[id] = cat
             }

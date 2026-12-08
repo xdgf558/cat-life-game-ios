@@ -183,6 +183,44 @@ public struct DiaryBalance: Equatable, Sendable {
         }
     }
 
+    public struct Renovation: Equatable, Sendable {
+        public struct ComfortTier: Equatable, Sendable {
+            public let minScore: Int
+            public let moodBaseline: Double
+            public let satietyDecayScale: Double
+            public let rareTreasureBoost: Double
+
+            public init(
+                minScore: Int,
+                moodBaseline: Double,
+                satietyDecayScale: Double,
+                rareTreasureBoost: Double
+            ) {
+                self.minScore = minScore
+                self.moodBaseline = moodBaseline
+                self.satietyDecayScale = satietyDecayScale
+                self.rareTreasureBoost = rareTreasureBoost
+            }
+        }
+
+        public let comfortPerSlot: Int
+        public let comfortPerFurniture: Int
+        public let maxFurnitureCount: Int
+        public let tiers: [ComfortTier]
+
+        public init(
+            comfortPerSlot: Int,
+            comfortPerFurniture: Int,
+            maxFurnitureCount: Int,
+            tiers: [ComfortTier]
+        ) {
+            self.comfortPerSlot = comfortPerSlot
+            self.comfortPerFurniture = comfortPerFurniture
+            self.maxFurnitureCount = maxFurnitureCount
+            self.tiers = tiers
+        }
+    }
+
     public let board: Board
     public let energy: Energy
     public let generator: Generator
@@ -198,6 +236,7 @@ public struct DiaryBalance: Equatable, Sendable {
     public let weekend: Weekend
     public let festival: Festival
     public let outing: Outing
+    public let renovation: Renovation
 
     public static let `default` = DiaryBalance(
         board: .init(cols: 6, rows: 7),
@@ -305,6 +344,17 @@ public struct DiaryBalance: Equatable, Sendable {
             repeatMoodBonus: 5,
             coinTreasureBonus: 5,
             neighborNoteChance: 0.35
+        ),
+        renovation: .init(
+            comfortPerSlot: 12,
+            comfortPerFurniture: 5,
+            maxFurnitureCount: 8,
+            tiers: [
+                .init(minScore: 0, moodBaseline: 50, satietyDecayScale: 1.0, rareTreasureBoost: 0),
+                .init(minScore: 25, moodBaseline: 60, satietyDecayScale: 0.9, rareTreasureBoost: 0),
+                .init(minScore: 55, moodBaseline: 70, satietyDecayScale: 0.8, rareTreasureBoost: 0),
+                .init(minScore: 85, moodBaseline: 80, satietyDecayScale: 0.75, rareTreasureBoost: 0.15),
+            ]
         )
     )
 }

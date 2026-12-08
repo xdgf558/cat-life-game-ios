@@ -186,6 +186,44 @@ public enum EquipRenovationResult: Equatable, Sendable {
     case failed(RenovationFailure)
 }
 
+/// Pure derived positive comfort summary for the Lv.9 Loft (0..100, zero penalties).
+public struct ComfortInfo: Equatable, Sendable {
+    public let score: Int
+    public let hardScore: Int
+    public let softScore: Int
+    public let hardSlotsDone: Int
+    public let loftFurnitureCount: Int
+    public let countedFurnitureCount: Int
+    public let tierIndex: Int
+    public let moodBaseline: Double
+    public let satietyDecayScale: Double
+    public let rareTreasureBoost: Double
+
+    public init(
+        score: Int,
+        hardScore: Int,
+        softScore: Int,
+        hardSlotsDone: Int,
+        loftFurnitureCount: Int,
+        countedFurnitureCount: Int,
+        tierIndex: Int,
+        moodBaseline: Double,
+        satietyDecayScale: Double,
+        rareTreasureBoost: Double
+    ) {
+        self.score = score
+        self.hardScore = hardScore
+        self.softScore = softScore
+        self.hardSlotsDone = hardSlotsDone
+        self.loftFurnitureCount = loftFurnitureCount
+        self.countedFurnitureCount = countedFurnitureCount
+        self.tierIndex = tierIndex
+        self.moodBaseline = moodBaseline
+        self.satietyDecayScale = satietyDecayScale
+        self.rareTreasureBoost = rareTreasureBoost
+    }
+}
+
 public enum DiaryRenovation {
     public static let rawDebrisAssetName = "reno_debris_raw"
 
@@ -296,5 +334,73 @@ public enum DiaryRenovation {
         let slot = id.slot
         state.home.renovation.equipped[slot] = id
         return .equipped(slot: slot, id: id)
+    }
+
+    // MARK: - Positive Loft Comfort System (v1.3 PR B — pure derived, zero penalty)
+
+    /// Returns 0-score default baseline whenever the Lv.9 Loft is still locked so Lv.1..8 gameplay is 100% untouched.
+    public static func comfort(
+        _ state: DiaryGameState,
+        balance: DiaryBalance = .default
+    ) -> ComfortInfo {
+        let baseMood = balance.cat.moodBaseline
+        guard isLoftUnlocked(state, balance: balance) else {
+            return ComfortInfo(
+                score: 0,
+                hardScore: 0,
+                softScore: 0,
+                hardSlotsDone: 0,
+                loftFurnitureCount: 0,
+                countedFurnitureCount: 0,
+                tierIndex: 0,
+                moodBaseline: baseMood,
+                satietyDecayScale: 1.0,
+                rareTreasureBoost: 0
+            )
+        }
+
+        let cfg = balance.renovation
+        let hardSlotsDone = progress(state).done
+        let maxHard = RenoSlot.allCases.count * max(0, cfg.comfortPerSlot)
+        let hardScore = min(maxHard, hardSlotsDone * max(0, cfg.comfortPerSlot))
+
+        let loftFurnitureCount = state.home.layout.filter { $0.room == .loft }.count
+        let countedFurniture = min(max(0, cfg.maxFurnitureCount), loftFurnitureCount)
+        let softScore = countedFurniture * max(0, cfg.comfortPerFurniture)
+        let score = min(100, max(0, hardScore + softScore))
+
+        var tierIndex = 0
+        var resolvedTier = cfg.tiers.first ?? .init(minScore: 0, moodBaseline: baseMood, satietyDecayScale: 1.0, rareTreasureBoost: 0)
+        for (index, tier) in cfg.tiers.enumerated() where score >= tier.minScore {
+            tierIndex = index
+            resolvedTier = tier
+        }
+
+        // Zero-penalty red line: comfort can only improve moodBaseline / satietyDecayScale / rareTreasureBoost.
+        let safeMoodBaseline = max(baseMood, resolvedTier.moodBaseline)
+        let safeDecayScale = min(1.0, max(0.25, resolvedTier.satietyDecayScale))
+        let safeRareBoost = max(0.0, resolvedTier.rareTreasureBoost)
+
+        return ComfortInfo(
+            score: score,
+            hardScore: hardScore,
+            softScore: softScore,
+            hardSlotsDone: hardSlotsDone,
+            loftFurnitureCount: loftFurnitureCount,
+            countedFurnitureCount: countedFurniture,
+            tierIndex: tierIndex,
+            moodBaseline: safeMoodBaseline,
+            satietyDecayScale: safeDecayScale,
+            rareTreasureBoost: safeRareBoost
+        )
+    }
+
+    public static func nextComfortTier(
+        after info: ComfortInfo,
+        balance: DiaryBalance = .default
+    ) -> (tierIndex: Int, minScore: Int)? {
+        let nextIndex = info.tierIndex + 1
+        guard balance.renovation.tiers.indices.contains(nextIndex) else { return nil }
+        return (nextIndex, balance.renovation.tiers[nextIndex].minScore)
     }
 }

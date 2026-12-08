@@ -434,4 +434,9 @@ enum GameStrings {
         case .customer(let customer): format("unlock.customer", customerName(customer))
         }
     }
+
+    static func comfortTierName(_ tierIndex: Int) -> String {
+        let clamped = max(0, min(3, tierIndex))
+        return text("comfort.tier.\(clamped)")
+    }
 }
