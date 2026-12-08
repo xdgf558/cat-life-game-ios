@@ -186,6 +186,7 @@ struct RenovationSheetView: View {
 
     private var progressHeaderCard: some View {
         let prog = store.renovationProgress
+        let comfort = store.loftComfort
         let ownedCount = store.state.home.renovation.owned.count
         let totalStyles = DiaryRenovation.styles.count
         let debrisCleared = DiaryRenovation.isDebrisCleared(store.state)
@@ -200,6 +201,26 @@ struct RenovationSheetView: View {
                     .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
                     .monospacedDigit()
                     .foregroundStyle(RoomTheme.ink)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(RoomTheme.coralDeep)
+                    Text(GameStrings.format("comfort.headerBadgeFormat", comfort.score))
+                        .font(RoomTheme.badgeFont)
+                        .monospacedDigit()
+                        .foregroundStyle(RoomTheme.coralDeep)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(RoomTheme.rewardPaper, in: Capsule())
+                .lineLimit(1)
+            }
+
+            HStack(spacing: 8) {
+                Text(GameStrings.comfortTierName(comfort.tierIndex))
+                    .font(RoomTheme.badgeFont)
+                    .foregroundStyle(RoomTheme.secondary)
                 Spacer(minLength: 4)
                 Text(GameStrings.format("reno.stylesCollectedFormat", ownedCount, totalStyles))
                     .font(RoomTheme.badgeFont)
@@ -614,5 +635,289 @@ struct LoftInviteOverlayView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("loftInviteOverlay")
+    }
+}
+
+// MARK: - Loft Positive Comfort Explanation Sheet (v1.3 PR B)
+
+struct LoftComfortSheetView: View {
+    @Bindable var store: DiaryAppStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let info = store.loftComfort
+        let tierName = GameStrings.comfortTierName(info.tierIndex)
+        let cfg = DiaryBalance.default.renovation
+        let maxHard = RenoSlot.allCases.count * cfg.comfortPerSlot
+        let maxSoft = cfg.maxFurnitureCount * cfg.comfortPerFurniture
+        let slowPct = Int(((1.0 - info.satietyDecayScale) * 100.0).rounded())
+        let rarePct = Int((info.rareTreasureBoost * 100.0).rounded())
+
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    // Hero score + tier card
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sun.max.fill")
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(RoomTheme.coral)
+                                .frame(width: 48, height: 48)
+                                .background(RoomTheme.rewardPaper, in: Circle())
+                                .overlay(Circle().strokeBorder(RoomTheme.rewardBorder, lineWidth: 1))
+                                .accessibilityHidden(true)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(GameStrings.format("comfort.sheet.scoreUnit", info.score))
+                                    .font(RoomTheme.font(20, weight: .heavy, relativeTo: .title3, maxScale: 1.25))
+                                    .monospacedDigit()
+                                    .foregroundStyle(RoomTheme.ink)
+                                Text(tierName)
+                                    .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.2))
+                                    .foregroundStyle(RoomTheme.coralDeep)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 2.5)
+                                    .background(RoomTheme.rewardPaper, in: Capsule())
+                            }
+                            Spacer(minLength: 4)
+                        }
+
+                        GeometryReader { bar in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(RoomTheme.track)
+                                Capsule()
+                                    .fill(LinearGradient(colors: [RoomTheme.coral, RoomTheme.gold], startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: bar.size.width * min(1, CGFloat(info.score) / 100.0))
+                            }
+                        }
+                        .frame(height: 7)
+
+                        if let next = DiaryRenovation.nextComfortTier(after: info) {
+                            let need = max(1, next.minScore - info.score)
+                            Text(GameStrings.format("comfort.sheet.nextTierFormat", need, GameStrings.comfortTierName(next.tierIndex)))
+                                .font(RoomTheme.badgeFont)
+                                .foregroundStyle(RoomTheme.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(GameStrings.text("comfort.sheet.maxTierReached"))
+                                .font(RoomTheme.badgeFont)
+                                .foregroundStyle(RoomTheme.darkMint)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(14)
+                    .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(RoomTheme.wood.opacity(colorScheme == .dark ? 0.50 : 0.65), lineWidth: 1)
+                    )
+
+                    // Formula breakdown (Hard 60 + Soft 40)
+                    VStack(spacing: 12) {
+                        breakdownRow(
+                            icon: "hammer.fill",
+                            title: GameStrings.text("comfort.sheet.hardLabel"),
+                            detail: GameStrings.format("comfort.sheet.hardDetail", info.hardSlotsDone, RenoSlot.allCases.count),
+                            current: info.hardScore,
+                            maximum: maxHard,
+                            tint: RoomTheme.coral
+                        )
+                        Divider().overlay(RoomTheme.wood.opacity(0.35))
+                        breakdownRow(
+                            icon: "sofa.fill",
+                            title: GameStrings.text("comfort.sheet.softLabel"),
+                            detail: GameStrings.format("comfort.sheet.softDetail", info.countedFurnitureCount, cfg.maxFurnitureCount),
+                            current: info.softScore,
+                            maximum: maxSoft,
+                            tint: RoomTheme.darkMint
+                        )
+                    }
+                    .padding(14)
+                    .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(RoomTheme.wood.opacity(colorScheme == .dark ? 0.50 : 0.65), lineWidth: 1)
+                    )
+
+                    // Active positive bonuses
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(GameStrings.text("comfort.sheet.activeBonusTitle"))
+                            .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
+                            .foregroundStyle(RoomTheme.ink)
+
+                        bonusRow(
+                            icon: "face.smiling.fill",
+                            label: GameStrings.text("comfort.sheet.moodBaselineLabel"),
+                            value: info.moodBaseline > DiaryBalance.default.cat.moodBaseline
+                                ? GameStrings.format("comfort.sheet.moodBaselineFormat", Int(info.moodBaseline.rounded()))
+                                : GameStrings.text("comfort.sheet.moodBaselineBase"),
+                            active: info.moodBaseline > DiaryBalance.default.cat.moodBaseline
+                        )
+                        bonusRow(
+                            icon: "fork.knife",
+                            label: GameStrings.text("comfort.sheet.satietyLabel"),
+                            value: slowPct > 0
+                                ? GameStrings.format("comfort.sheet.satietySlowFormat", slowPct)
+                                : GameStrings.text("comfort.sheet.satietyBase"),
+                            active: slowPct > 0
+                        )
+                        bonusRow(
+                            icon: "sparkles",
+                            label: GameStrings.text("comfort.sheet.rareLabel"),
+                            value: rarePct > 0
+                                ? GameStrings.format("comfort.sheet.rareBoostFormat", rarePct)
+                                : GameStrings.text("comfort.sheet.rareLocked"),
+                            active: rarePct > 0
+                        )
+                    }
+                    .padding(14)
+                    .background(RoomTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(RoomTheme.wood.opacity(colorScheme == .dark ? 0.50 : 0.65), lineWidth: 1)
+                    )
+
+                    // Zero-penalty reassurance note
+                    Text(GameStrings.text("comfort.sheet.zeroPenaltyNote"))
+                        .font(RoomTheme.font(12, weight: .semibold, relativeTo: .caption1, maxScale: 1.15))
+                        .foregroundStyle(RoomTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+            }
+            .background(RoomTheme.cream.ignoresSafeArea())
+            .navigationTitle(GameStrings.text("comfort.sheet.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(GameStrings.text("common.done")) { dismiss() }
+                        .fontWeight(.bold)
+                        .foregroundStyle(RoomTheme.coralDeep)
+                        .accessibilityIdentifier("loftComfortDoneButton")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func breakdownRow(
+        icon: String,
+        title: String,
+        detail: String,
+        current: Int,
+        maximum: Int,
+        tint: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(tint)
+                    .frame(width: 22)
+                Text(title)
+                    .font(RoomTheme.font(14, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
+                    .foregroundStyle(RoomTheme.ink)
+                Spacer(minLength: 4)
+                Text(GameStrings.format("comfort.sheet.pointsFormat", current, maximum))
+                    .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.15))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+            }
+            Text(detail)
+                .font(RoomTheme.badgeFont)
+                .foregroundStyle(RoomTheme.secondary)
+            GeometryReader { bar in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(RoomTheme.track)
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: bar.size.width * min(1, CGFloat(current) / CGFloat(max(1, maximum))))
+                }
+            }
+            .frame(height: 5)
+        }
+    }
+
+    private func bonusRow(icon: String, label: String, value: String, active: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(active ? RoomTheme.coralDeep : RoomTheme.secondary)
+                .frame(width: 22)
+            Text(label)
+                .font(RoomTheme.font(13, weight: .bold, relativeTo: .footnote, maxScale: 1.15))
+                .foregroundStyle(RoomTheme.ink)
+            Spacer(minLength: 6)
+            Text(value)
+                .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1, maxScale: 1.15))
+                .monospacedDigit()
+                .foregroundStyle(active ? RoomTheme.darkMint : RoomTheme.secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(active ? RoomTheme.paleMint : RoomTheme.track, in: Capsule())
+        }
+    }
+}
+
+// MARK: - Subtle Warm Sunlit Dust Motes for Cozy Loft (comfort >= 55)
+
+struct LoftWarmMotesOverlay: View {
+    let frame: CGRect
+    let isNight: Bool
+
+    private struct MoteSpec {
+        let seedX: Double
+        let seedY: Double
+        let radius: CGFloat
+        let speedY: Double
+        let driftAmp: Double
+        let phase: Double
+        let alpha: Double
+    }
+
+    private static let specs: [MoteSpec] = [
+        .init(seedX: 0.24, seedY: 0.34, radius: 2.6, speedY: 0.012, driftAmp: 0.018, phase: 0.2, alpha: 0.45),
+        .init(seedX: 0.36, seedY: 0.42, radius: 3.2, speedY: 0.009, driftAmp: 0.022, phase: 1.4, alpha: 0.38),
+        .init(seedX: 0.48, seedY: 0.30, radius: 2.2, speedY: 0.014, driftAmp: 0.016, phase: 2.7, alpha: 0.42),
+        .init(seedX: 0.56, seedY: 0.48, radius: 3.5, speedY: 0.008, driftAmp: 0.020, phase: 3.9, alpha: 0.36),
+        .init(seedX: 0.66, seedY: 0.38, radius: 2.4, speedY: 0.011, driftAmp: 0.017, phase: 5.1, alpha: 0.40),
+        .init(seedX: 0.42, seedY: 0.56, radius: 2.8, speedY: 0.010, driftAmp: 0.019, phase: 0.9, alpha: 0.34),
+        .init(seedX: 0.62, seedY: 0.54, radius: 2.1, speedY: 0.013, driftAmp: 0.015, phase: 4.3, alpha: 0.38),
+        .init(seedX: 0.31, seedY: 0.51, radius: 2.5, speedY: 0.011, driftAmp: 0.018, phase: 2.1, alpha: 0.32),
+    ]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, _ in
+                let tint = isNight
+                    ? Color(red: 1.0, green: 0.87, blue: 0.58)
+                    : Color(red: 1.0, green: 0.92, blue: 0.68)
+                for spec in Self.specs {
+                    let yProgress = (spec.seedY - t * spec.speedY).truncatingRemainder(dividingBy: 0.36)
+                    let normY = 0.28 + (yProgress < 0 ? yProgress + 0.36 : yProgress)
+                    let normX = spec.seedX + sin(t * 0.55 + spec.phase) * spec.driftAmp
+                    let pulse = 0.65 + 0.35 * sin(t * 1.1 + spec.phase)
+                    let pt = CGPoint(
+                        x: frame.minX + frame.width * normX,
+                        y: frame.minY + frame.height * normY
+                    )
+                    let r = spec.radius
+                    let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+                    ctx.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(tint.opacity(spec.alpha * pulse * (isNight ? 0.72 : 1.0)))
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

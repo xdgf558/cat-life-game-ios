@@ -119,19 +119,24 @@ public enum DiaryOuting {
     public static func pickTreasure<R: RandomSource>(
         spot: OutingSpot,
         packed: MergeItem?,
+        rareBoost: Double = 0,
         rng: inout R
     ) -> TreasureID {
         let high = (packed?.level ?? 0) >= 4
-        let pool: [(id: TreasureID, weight: Int)] = DiaryCatalog.treasures
+        let clampedBoost = max(0, rareBoost)
+        let pool: [(id: TreasureID, weight: Double)] = DiaryCatalog.treasures
             .filter { $0.rarity != .legend || high }
             .map { def in
-                let base = rarityWeight[def.rarity] ?? 1
-                return (def.id, base * (def.spot == spot ? 3 : 1))
+                let base = Double(rarityWeight[def.rarity] ?? 1)
+                let boosted = (def.rarity == .rare || def.rarity == .legend)
+                    ? base * (1.0 + clampedBoost)
+                    : base
+                return (def.id, boosted * (def.spot == spot ? 3.0 : 1.0))
             }
-        let total = pool.reduce(0) { $0 + $1.weight }
-        var u = rng.nextUnit() * Double(total)
+        let total = pool.reduce(0.0) { $0 + $1.weight }
+        var u = rng.nextUnit() * total
         for entry in pool {
-            u -= Double(entry.weight)
+            u -= entry.weight
             if u < 0 { return entry.id }
         }
         return pool.last?.id ?? .ginkgo
@@ -170,7 +175,8 @@ public enum DiaryOuting {
         let cfg = balance.outing
         var rng = outingRNG(for: state, salt: 7 + (outing.returnAt / 1_000))
         // Roll permanent treasure first so bonusPhoto RNG sequence stays unchanged, then override on seasonal hit.
-        let regular = pickTreasure(spot: outing.spot, packed: outing.packedItem, rng: &rng)
+        let rareBoost = DiaryRenovation.comfort(state, balance: balance).rareTreasureBoost
+        let regular = pickTreasure(spot: outing.spot, packed: outing.packedItem, rareBoost: rareBoost, rng: &rng)
         let treasure = pickSeasonTreasure(state, outing: outing, calendar: calendar, balance: balance) ?? regular
         let existing = state.home.treasures[treasure]
         let isNew = existing == nil

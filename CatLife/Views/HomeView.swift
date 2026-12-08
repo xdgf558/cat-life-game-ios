@@ -104,6 +104,10 @@ struct HomeView: View {
                             .allowsHitTesting(false)
                     }
 
+                    if !reduceMotion, store.activeRoom == .loft, store.loftComfort.score >= 55 {
+                        LoftWarmMotesOverlay(frame: frame, isNight: store.sceneLight == .night)
+                    }
+
                     // Decorate mode live bounds box while dragging
                     if store.isDecorating, let dragID = draggingFurnitureID {
                         let layer = DiaryCatalog.furnitureDef(dragID)?.layer ?? .floor
@@ -881,6 +885,32 @@ struct HomeView: View {
         .accessibilityIdentifier("homeSettingsButton")
     }
 
+    private var loftComfortHudPill: some View {
+        let info = store.loftComfort
+        let tierName = GameStrings.comfortTierName(info.tierIndex)
+        return Button {
+            store.openLoftComfortSheet()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "sun.max.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(RoomTheme.coral)
+                Text(GameStrings.format("comfort.pillFullFormat", info.score, tierName))
+                    .font(RoomTheme.font(12, weight: .heavy, relativeTo: .caption1, maxScale: 1.15))
+                    .monospacedDigit()
+                    .foregroundStyle(RoomTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .padding(.horizontal, 11)
+            .frame(minHeight: 44)
+            .background(WarmGlassBackground(cornerRadius: 22))
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityLabel(GameStrings.format("comfort.a11y", info.score, tierName))
+        .accessibilityIdentifier("homeLoftComfortPill")
+    }
+
     private var topChrome: some View {
         let cat = activeCatState
         let isXueqiuSelected = store.effectiveSelectedCatID == .xueqiu
@@ -889,18 +919,23 @@ struct HomeView: View {
             : CatHomePose.idle.assetName(stage: primaryStage, cat: .primary)
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 6) {
-                    catStatusCard(
-                        cat: cat,
-                        isXueqiuSelected: isXueqiuSelected,
-                        portraitAsset: portraitAsset,
-                        requireNaturalWidth: true
-                    )
-                    Spacer(minLength: 4)
-                    coinsHudCapsule
-                    if !isTutorial {
-                        homeShareRoomHudButton
-                        homeSettingsHudButton
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        catStatusCard(
+                            cat: cat,
+                            isXueqiuSelected: isXueqiuSelected,
+                            portraitAsset: portraitAsset,
+                            requireNaturalWidth: true
+                        )
+                        Spacer(minLength: 4)
+                        coinsHudCapsule
+                        if !isTutorial {
+                            homeShareRoomHudButton
+                            homeSettingsHudButton
+                        }
+                    }
+                    if !isTutorial && store.activeRoom == .loft && store.isLoftUnlocked && !store.isDecorating {
+                        loftComfortHudPill
                     }
                 }
 
@@ -922,11 +957,15 @@ struct HomeView: View {
                         if !isTutorial {
                             homeShareRoomHudButton
                         }
+                        if !isTutorial && store.activeRoom == .loft && store.isLoftUnlocked && !store.isDecorating {
+                            Spacer(minLength: 4)
+                            loftComfortHudPill
+                        }
                     }
                 }
             }
 
-            // Tilted Sticky Note for Today's Wish + Top-Right Christmas Stocking Entry
+            // Tilted Sticky Note for Today's Wish + Wide-screen Loft Comfort Pill + Festival Entry
             HStack(alignment: .top, spacing: 8) {
                 if let wish = store.state.home.wish, !isTutorial {
                     Button {

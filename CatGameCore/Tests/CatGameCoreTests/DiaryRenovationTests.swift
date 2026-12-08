@@ -202,4 +202,133 @@ final class DiaryRenovationTests: XCTestCase {
         XCTAssertEqual(recovered.home.renovation.owned, [.debrisClear, .floorOak])
         XCTAssertEqual(recovered.home.renovation.equipped[.floor], .floorOak)
     }
+
+    // MARK: - PR B: Positive Loft Comfort Tests
+
+    func testComfortLockedBelowLv9HasZeroImpact() {
+        var state = stateAtLevel(8, coins: 1_000)
+        // Even if furniture sits in other rooms, Lv.8 gets pure baseline (0 comfort, 50 mood, 1.0 decay)
+        state.home.furnitureOwned = [.catBed, .sofaCover, .windowCushion]
+        state.home.layout = [
+            PlacedFurniture(id: .catBed, room: .livingroom, x: 0.3, bottom: 0.7, flip: false),
+            PlacedFurniture(id: .sofaCover, room: .bedroom, x: 0.5, bottom: 0.7, flip: false),
+        ]
+        let info = DiaryRenovation.comfort(state)
+        XCTAssertEqual(info.score, 0)
+        XCTAssertEqual(info.hardScore, 0)
+        XCTAssertEqual(info.softScore, 0)
+        XCTAssertEqual(info.tierIndex, 0)
+        XCTAssertEqual(info.moodBaseline, DiaryBalance.default.cat.moodBaseline)
+        XCTAssertEqual(info.satietyDecayScale, 1.0)
+        XCTAssertEqual(info.rareTreasureBoost, 0)
+    }
+
+    func testComfortFormulaHardSoftCapsAndFourTiers() {
+        var state = stateAtLevel(9, coins: 20_000)
+
+        // 0 slots + 0 loft furniture = 0 (Tier 0)
+        var info = DiaryRenovation.comfort(state)
+        XCTAssertEqual(info.score, 0)
+        XCTAssertEqual(info.tierIndex, 0)
+        XCTAssertEqual(info.moodBaseline, 50)
+        XCTAssertEqual(info.satietyDecayScale, 1.0)
+
+        // Furniture in non-loft rooms does NOT count toward loft comfort
+        state.home.layout = [
+            PlacedFurniture(id: .catBed, room: .livingroom, x: 0.4, bottom: 0.7, flip: false),
+            PlacedFurniture(id: .sofaCover, room: .bedroom, x: 0.5, bottom: 0.7, flip: false),
+        ]
+        XCTAssertEqual(DiaryRenovation.comfort(state).softScore, 0)
+
+        // 2 hard slots (24) + 1 loft furniture (5) = 29 (Tier 1: 25..54)
+        _ = DiaryRenovation.buy(&state, id: .debrisClear)
+        _ = DiaryRenovation.buy(&state, id: .floorOak)
+        state.home.layout.append(PlacedFurniture(id: .windowCushion, room: .loft, x: 0.4, bottom: 0.7, flip: false))
+        info = DiaryRenovation.comfort(state)
+        XCTAssertEqual(info.hardScore, 24)
+        XCTAssertEqual(info.softScore, 5)
+        XCTAssertEqual(info.score, 29)
+        XCTAssertEqual(info.tierIndex, 1)
+        XCTAssertEqual(info.moodBaseline, 60)
+        XCTAssertEqual(info.satietyDecayScale, 0.9, accuracy: 0.0001)
+        XCTAssertEqual(info.rareTreasureBoost, 0)
+
+        // Complete all 5 hard slots = 60 hard + 5 soft = 65 (Tier 2: 55..84)
+        _ = DiaryRenovation.buy(&state, id: .wallCream)
+        _ = DiaryRenovation.buy(&state, id: .winSunlight)
+        _ = DiaryRenovation.buy(&state, id: .lightRattan)
+        info = DiaryRenovation.comfort(state)
+        XCTAssertEqual(info.hardScore, 60)
+        XCTAssertEqual(info.score, 65)
+        XCTAssertEqual(info.tierIndex, 2)
+        XCTAssertEqual(info.moodBaseline, 70)
+        XCTAssertEqual(info.satietyDecayScale, 0.8, accuracy: 0.0001)
+
+        // Place 10 pieces in loft -> soft score capped at 8 * 5 = 40 -> total capped at 100 (Tier 3: 85..100)
+        let extraFurniture = Array(DiaryCatalog.furniture.prefix(10))
+        state.home.layout = extraFurniture.map {
+            PlacedFurniture(id: $0.id, room: .loft, x: 0.5, bottom: 0.7, flip: false)
+        }
+        info = DiaryRenovation.comfort(state)
+        XCTAssertEqual(info.loftFurnitureCount, 10)
+        XCTAssertEqual(info.countedFurnitureCount, 8)
+        XCTAssertEqual(info.softScore, 40)
+        XCTAssertEqual(info.score, 100)
+        XCTAssertEqual(info.tierIndex, 3)
+        XCTAssertEqual(info.moodBaseline, 80)
+        XCTAssertEqual(info.satietyDecayScale, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(info.rareTreasureBoost, 0.15, accuracy: 0.0001)
+        XCTAssertNil(DiaryRenovation.nextComfortTier(after: info))
+    }
+
+    func testComfortPositiveMoodDriftAndSlowerSatietyDecay() {
+        let sixHoursMs = 6 * DayClock.hourMs
+
+        // Baseline Lv.9 unrenovated (0 comfort): zero negative penalty
+        var rawState = stateAtLevel(9, coins: 10_000)
+        rawState.primaryCat.satiety = 80
+        rawState.primaryCat.mood = 60
+        rawState.primaryCat.updatedAt = baseNow
+        DiaryHome.settleCats(&rawState, now: baseNow + sixHoursMs)
+        XCTAssertEqual(rawState.primaryCat.satiety, 30, accuracy: 0.01) // 6h of 12h full decay = -50
+        XCTAssertEqual(rawState.primaryCat.mood, 50, accuracy: 0.01)    // drifts down to baseline 50
+
+        // Max comfort Lv.9 (85+): mood drifts UP to 80, satiety decays 25% slower (-37.5 instead of -50)
+        var cozyState = stateAtLevel(9, coins: 20_000)
+        _ = DiaryRenovation.buy(&cozyState, id: .debrisClear)
+        _ = DiaryRenovation.buy(&cozyState, id: .floorOak)
+        _ = DiaryRenovation.buy(&cozyState, id: .wallMint)
+        _ = DiaryRenovation.buy(&cozyState, id: .winArch)
+        _ = DiaryRenovation.buy(&cozyState, id: .lightRattan)
+        cozyState.home.layout = Array(DiaryCatalog.furniture.prefix(6)).map {
+            PlacedFurniture(id: $0.id, room: .loft, x: 0.5, bottom: 0.7, flip: false)
+        }
+        XCTAssertEqual(DiaryRenovation.comfort(cozyState).score, 90)
+        cozyState.primaryCat.satiety = 80
+        cozyState.primaryCat.mood = 60
+        cozyState.primaryCat.updatedAt = baseNow
+        DiaryHome.settleCats(&cozyState, now: baseNow + sixHoursMs)
+        XCTAssertEqual(cozyState.primaryCat.satiety, 42.5, accuracy: 0.01) // 80 - 50 * 0.75 = 42.5
+        XCTAssertEqual(cozyState.primaryCat.mood, 80, accuracy: 0.01)      // drifts UP to 80!
+    }
+
+    func testComfortMaxTierBoostsRareOutingTreasureRate() {
+        let packed = MergeItem(chain: .food, level: 4)
+        var baseRare = 0
+        var boostedRare = 0
+        let rareOrLegend: Set<TreasureID> = Set(
+            DiaryCatalog.treasures.filter { $0.rarity == .rare || $0.rarity == .legend }.map(\.id)
+        )
+        for seed in 1...4_000 {
+            var r1 = SeededRNG(seed: seed)
+            if rareOrLegend.contains(DiaryOuting.pickTreasure(spot: .garden, packed: packed, rareBoost: 0, rng: &r1)) {
+                baseRare += 1
+            }
+            var r2 = SeededRNG(seed: seed)
+            if rareOrLegend.contains(DiaryOuting.pickTreasure(spot: .garden, packed: packed, rareBoost: 0.15, rng: &r2)) {
+                boostedRare += 1
+            }
+        }
+        XCTAssertGreaterThan(boostedRare, baseRare + 40, "15% rare boost should measurably raise rare/legend treasure drops")
+    }
 }

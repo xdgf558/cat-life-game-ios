@@ -516,6 +516,15 @@ final class CatLifeUITests: XCTestCase {
         }
         sleep(1)
         attachScreenshot(named: "11d-Loft-Renovated")
+
+        // Verify PR B Loft Comfort pill & info sheet after 5-step renovation (60 Warmth)
+        let comfortPill = app.buttons["homeLoftComfortPill"]
+        XCTAssertTrue(comfortPill.waitForExistence(timeout: 4), "Loft comfort pill should appear in loft HUD")
+        comfortPill.tap()
+        let comfortDone = app.buttons["loftComfortDoneButton"]
+        XCTAssertTrue(comfortDone.waitForExistence(timeout: 4), "Loft comfort breakdown sheet should open")
+        attachScreenshot(named: "11e-Loft-Comfort-Sheet")
+        comfortDone.tap()
     }
 
     @MainActor

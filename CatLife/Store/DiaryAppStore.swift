@@ -231,6 +231,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case renameCat(CatID)
     case roomCard
     case renovation
+    case loftComfort
 
     var id: String {
         switch self {
@@ -243,6 +244,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .renameCat(let catID): "rename-\(catID.rawValue)"
         case .roomCard: "roomCard"
         case .renovation: "renovation"
+        case .loftComfort: "loftComfort"
         }
     }
 }
@@ -1729,7 +1731,16 @@ final class DiaryAppStore {
                 .normal
             }
             let lastKey = target == .xueqiu ? lastXueqiuBubbleKey : lastBubbleKey
-            let key = DiaryCatalog.pickBubbleKey(mood: mood, cat: target, excluding: lastKey, randomUnit: Double.random(in: 0..<1))
+            let key: String
+            if activeRoom == .loft,
+               mood == .normal,
+               !state.tutorialActive,
+               Double.random(in: 0..<1) < 0.5,
+               let loftKey = pickLoftComfortBubbleKey(excluding: lastKey) {
+                key = loftKey
+            } else {
+                key = DiaryCatalog.pickBubbleKey(mood: mood, cat: target, excluding: lastKey, randomUnit: Double.random(in: 0..<1))
+            }
             if target == .xueqiu {
                 lastXueqiuBubbleKey = key
             } else {
@@ -2073,6 +2084,29 @@ final class DiaryAppStore {
             && pendingReplyNote == nil
             && !loftInviteDismissedThisSession
             && DiaryRenovation.shouldShowLoftInvite(state, balance: engine.balance)
+    }
+
+    var loftComfort: ComfortInfo {
+        DiaryRenovation.comfort(state, balance: engine.balance)
+    }
+
+    func pickLoftComfortBubbleKey(excluding lastKey: String? = nil) -> String? {
+        let info = loftComfort
+        let pool: [String]
+        if info.score < 25 {
+            pool = (0..<5).map { "reno.bubble.rough.\($0)" }
+        } else if info.score >= 85 {
+            pool = (0..<4).map { "reno.bubble.cozy.\($0)" }
+        } else {
+            return nil
+        }
+        let filtered = pool.filter { $0 != lastKey }
+        return (filtered.isEmpty ? pool : filtered).randomElement()
+    }
+
+    func openLoftComfortSheet() {
+        guard isLoftUnlocked else { return }
+        activeSheet = .loftComfort
     }
 
     func openRenovationSheet() {
@@ -4113,6 +4147,15 @@ final class DiaryAppStore {
             if strayOut.value != nil {
                 syncStateAndApply(events: strayOut.events, save: true)
             }
+        } else if room == .loft,
+                  !isDecorating,
+                  !state.tutorialActive,
+                  sceneLight != .night,
+                  isXiaojuInActiveRoom,
+                  !DiaryHome.isHungry(state.primaryCat, balance: engine.balance),
+                  let loftKey = pickLoftComfortBubbleKey(excluding: lastBubbleKey) {
+            lastBubbleKey = loftKey
+            showBubble(key: loftKey, for: .primary)
         }
     }
 

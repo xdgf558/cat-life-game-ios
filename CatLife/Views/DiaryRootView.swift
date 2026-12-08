@@ -168,6 +168,8 @@ struct DiaryRootView: View {
                 RoomCardShareSheetView(store: store)
             case .renovation:
                 RenovationSheetView(store: store)
+            case .loftComfort:
+                LoftComfortSheetView(store: store)
             }
         }
         .task {
