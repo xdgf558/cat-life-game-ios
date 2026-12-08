@@ -373,13 +373,18 @@ final class DiaryRenovationTests: XCTestCase {
         XCTAssertFalse(DiaryAlbum.isOpen(engine.state))
     }
 
-    func testSchemaV6CompletedRenovationMigratesToV7WithBackfilledTimestamps() throws {
+    func testSchemaV6CompletedRenovationMigratesToV7BackfillsAllSixPhotosAndOmitsFakeMoveInDate() throws {
         var state = stateAtLevel(9, coins: 15_000)
+        // Simulate a 200-day veteran player who finished all 5 loft slots on schema v6 (before loft photos/timestamps existed).
+        state.createdAt = baseNow - 200 * DayClock.dayMs
+        state.updatedAt = baseNow
         _ = DiaryRenovation.buy(&state, id: .debrisClear, now: baseNow)
         _ = DiaryRenovation.buy(&state, id: .floorOak, now: baseNow)
         _ = DiaryRenovation.buy(&state, id: .wallCream, now: baseNow)
         _ = DiaryRenovation.buy(&state, id: .winSunlight, now: baseNow)
         _ = DiaryRenovation.buy(&state, id: .lightRattan, now: baseNow)
+        state.diary.photos = []
+        state.diary.photoDates = [:]
 
         let encoded = try JSONEncoder().encode(state)
         var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -392,10 +397,58 @@ final class DiaryRenovationTests: XCTestCase {
         obj["home"] = homeObj
 
         let v6Data = try JSONSerialization.data(withJSONObject: obj)
-        let migrated = try JSONDecoder().decode(DiaryGameState.self, from: v6Data)
+        var migrated = try JSONDecoder().decode(DiaryGameState.self, from: v6Data)
         XCTAssertEqual(migrated.schemaVersion, DiaryGameState.currentSchemaVersion)
         XCTAssertEqual(migrated.home.renovation.completedAt, migrated.updatedAt)
-        XCTAssertEqual(migrated.home.renovation.movedInAt, migrated.createdAt)
+        XCTAssertNil(migrated.home.renovation.movedInAt, "Must not fabricate movedInAt from account createdAt")
+        XCTAssertNil(DiaryRenovation.renovationDays(migrated, now: baseNow))
+        for def in DiaryCatalog.renovationPhotos {
+            XCTAssertTrue(migrated.diary.photos.contains(def.id), "Expected v6->v7 migration to backfill \(def.id)")
+        }
         XCTAssertTrue(migrated.isValid)
+
+        // Visiting the loft after migration must not fabricate a post-completion movedInAt or duplicate photos.
+        XCTAssertNil(DiaryRenovation.enterLoft(&migrated, now: baseNow + 3 * DayClock.dayMs))
+        XCTAssertNil(migrated.home.renovation.movedInAt)
+    }
+
+    func testSchemaV6PartialRenovationMigratesToV7BackfillsEarnedPhotosAndUnlocksRemaining() throws {
+        var state = stateAtLevel(9, coins: 15_000)
+        state.createdAt = baseNow - 90 * DayClock.dayMs
+        state.updatedAt = baseNow
+        _ = DiaryRenovation.buy(&state, id: .debrisClear, now: baseNow)
+        _ = DiaryRenovation.buy(&state, id: .floorOak, now: baseNow)
+        state.diary.photos = []
+        state.diary.photoDates = [:]
+
+        let encoded = try JSONEncoder().encode(state)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        obj["schemaVersion"] = 6
+        var homeObj = try XCTUnwrap(obj["home"] as? [String: Any])
+        var renoObj = try XCTUnwrap(homeObj["renovation"] as? [String: Any])
+        renoObj.removeValue(forKey: "movedInAt")
+        renoObj.removeValue(forKey: "completedAt")
+        homeObj["renovation"] = renoObj
+        obj["home"] = homeObj
+
+        let v6Data = try JSONSerialization.data(withJSONObject: obj)
+        var migrated = try JSONDecoder().decode(DiaryGameState.self, from: v6Data)
+        XCTAssertEqual(Set(migrated.diary.photos), ["photo_reno_01", "photo_reno_02", "photo_reno_03"])
+        XCTAssertNil(migrated.home.renovation.movedInAt)
+        XCTAssertNil(migrated.home.renovation.completedAt)
+
+        // Entering loft and finishing the remaining 3 slots collects photo_reno_04..06 without inventing movedInAt.
+        let later = baseNow + 2 * DayClock.dayMs
+        XCTAssertNil(DiaryRenovation.enterLoft(&migrated, now: later))
+        _ = DiaryRenovation.buy(&migrated, id: .wallCream, now: later + 1_000)
+        _ = DiaryRenovation.buy(&migrated, id: .winSunlight, now: later + 2_000)
+        _ = DiaryRenovation.buy(&migrated, id: .lightRattan, now: later + 3_000)
+
+        XCTAssertNil(migrated.home.renovation.movedInAt)
+        XCTAssertEqual(migrated.home.renovation.completedAt, later + 3_000)
+        XCTAssertNil(DiaryRenovation.renovationDays(migrated, now: later + 3_000))
+        for def in DiaryCatalog.renovationPhotos {
+            XCTAssertTrue(migrated.diary.photos.contains(def.id), "Expected \(def.id) after finishing remaining slots")
+        }
     }
 }

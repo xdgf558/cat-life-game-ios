@@ -340,7 +340,10 @@ public enum DiaryRenovation {
         balance: DiaryBalance = .default
     ) -> String? {
         guard isLoftUnlocked(state, balance: balance) else { return nil }
-        if state.home.renovation.movedInAt == nil {
+        let hasPriorProgress = !state.home.renovation.owned.isEmpty
+            || !state.home.renovation.equipped.isEmpty
+            || state.home.renovation.completedAt != nil
+        if state.home.renovation.movedInAt == nil && !hasPriorProgress {
             state.home.renovation.movedInAt = now
         }
         state.home.renovation.inviteSeen = true
@@ -363,13 +366,16 @@ public enum DiaryRenovation {
         let def = styleDef(id)
         let firstForSlot = state.home.renovation.equipped[def.slot] == nil
         let wasCompleted = isAllCompleted(state)
+        let hadNoPriorProgress = state.home.renovation.owned.isEmpty
+            && state.home.renovation.equipped.isEmpty
+            && state.home.renovation.completedAt == nil
         state.coins -= def.price
         state.home.renovation.owned.append(id)
         if equip || firstForSlot {
             state.home.renovation.equipped[def.slot] = id
         }
         state.home.renovation.inviteSeen = true
-        if state.home.renovation.movedInAt == nil {
+        if state.home.renovation.movedInAt == nil && hadNoPriorProgress {
             state.home.renovation.movedInAt = ts
         }
         var newPhotos: [String] = []
@@ -398,12 +404,13 @@ public enum DiaryRenovation {
     }
 
     /// Number of calendar days between moving into the loft and finishing (or `now` if still renovating).
+    /// Returns `nil` when `movedInAt` is unknown (e.g. a v6 save that renovated before move-in timestamps existed).
     public static func renovationDays(
         _ state: DiaryGameState,
         now: Int64,
         calendar: Calendar = .current
-    ) -> Int {
-        let start = state.home.renovation.movedInAt ?? state.createdAt
+    ) -> Int? {
+        guard let start = state.home.renovation.movedInAt else { return nil }
         let end = state.home.renovation.completedAt ?? now
         return max(1, DayClock.daysTogether(createdAt: start, now: max(start, end), calendar: calendar))
     }

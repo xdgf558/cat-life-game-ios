@@ -61,12 +61,20 @@ struct LoftBeforeAfterPosterModel: Equatable {
         }
 
         let comfort = DiaryRenovation.comfort(state, balance: balance)
-        let days = DiaryRenovation.renovationDays(state, now: now, calendar: calendar)
-        let subtitle = GameStrings.format("beforeAfter.subtitleFormat", days, comfort.score)
+        let subtitle: String
+        if let days = DiaryRenovation.renovationDays(state, now: now, calendar: calendar) {
+            subtitle = GameStrings.format("beforeAfter.subtitleFormat", days, comfort.score)
+        } else {
+            subtitle = GameStrings.format("beforeAfter.subtitleNoDaysFormat", comfort.score)
+        }
 
-        let beforeTs = state.home.renovation.movedInAt ?? state.createdAt
+        let beforeDateText: String
+        if let movedInAt = state.home.renovation.movedInAt {
+            beforeDateText = formatDateStamp(movedInAt, calendar: calendar)
+        } else {
+            beforeDateText = GameStrings.text("beforeAfter.beforeDateFallback")
+        }
         let afterTs = state.home.renovation.completedAt ?? now
-        let beforeDateText = formatDateStamp(beforeTs, calendar: calendar)
         let afterDateText = formatDateStamp(afterTs, calendar: calendar)
 
         let equipSig = RenoSlot.allCases
@@ -357,12 +365,18 @@ struct LoftBeforeAfterShareCardCanvas: View {
 // MARK: - Interactive Before / After Sheet
 
 struct LoftBeforeAfterSheetView: View {
+    private enum RenderState {
+        case rendering
+        case ready(poster: Image, card: Image)
+        case failed
+    }
+
     @Bindable var store: DiaryAppStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var renderedPoster: Image?
-    @State private var renderedCard: Image?
+    @State private var renderState: RenderState = .rendering
     @State private var renderedSignature: String = ""
+    @State private var renderAttempt: Int = 0
 
     private var posterModel: LoftBeforeAfterPosterModel {
         LoftBeforeAfterPosterModel.build(
@@ -373,18 +387,11 @@ struct LoftBeforeAfterSheetView: View {
         )
     }
 
-    private var fallbackImage: Image {
-        if let img = UIImage(named: "photo_reno_06") ?? UIImage(named: "bg_home_loft") {
-            return Image(uiImage: img)
-        }
-        return Image("bg_home_loft")
-    }
-
     var body: some View {
         let model = posterModel
-        let activePoster = (renderedSignature == model.signature ? renderedPoster : nil) ?? fallbackImage
-        let activeCard = (renderedSignature == model.signature ? renderedCard : nil) ?? fallbackImage
+        let activeRenderState: RenderState = (renderedSignature == model.signature) ? renderState : .rendering
         let shareMessage = "\(model.title)\n\(GameStrings.text("beforeAfter.shareMessage"))"
+        let renderTaskID = "\(model.signature)#\(renderAttempt)"
 
         NavigationStack {
             ScrollView {
@@ -412,55 +419,94 @@ struct LoftBeforeAfterSheetView: View {
                     .accessibilityIdentifier("loftBeforeAfterPosterPreview")
 
                     VStack(spacing: 10) {
-                        ShareLink(
-                            item: activePoster,
-                            subject: Text(model.title),
-                            message: Text(shareMessage),
-                            preview: SharePreview(model.title, image: activePoster)
-                        ) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 14, weight: .bold))
-                                Text(GameStrings.text("beforeAfter.sharePoster"))
-                                    .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                        switch activeRenderState {
+                        case .ready(let activePoster, let activeCard):
+                            ShareLink(
+                                item: activePoster,
+                                subject: Text(model.title),
+                                message: Text(shareMessage),
+                                preview: SharePreview(model.title, image: activePoster)
+                            ) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(GameStrings.text("beforeAfter.sharePoster"))
+                                        .font(RoomTheme.font(15, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .background {
+                                    LiquidGlassLensIndicator(cornerRadius: 23)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background {
-                                LiquidGlassLensIndicator(cornerRadius: 23)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(CraftIconBadgeButtonStyle())
-                        .accessibilityIdentifier("loftBeforeAfterSharePosterButton")
+                            .buttonStyle(CraftIconBadgeButtonStyle())
+                            .accessibilityIdentifier("loftBeforeAfterSharePosterButton")
 
-                        ShareLink(
-                            item: activeCard,
-                            subject: Text(model.title),
-                            message: Text(shareMessage),
-                            preview: SharePreview(model.title, image: activeCard)
-                        ) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "rectangle.split.2x1.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(GameStrings.text("beforeAfter.shareCard"))
-                                    .font(RoomTheme.font(14, weight: .heavy, relativeTo: .footnote, maxScale: 1.2))
+                            ShareLink(
+                                item: activeCard,
+                                subject: Text(model.title),
+                                message: Text(shareMessage),
+                                preview: SharePreview(model.title, image: activeCard)
+                            ) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "rectangle.split.2x1.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                    Text(GameStrings.text("beforeAfter.shareCard"))
+                                        .font(RoomTheme.font(14, weight: .heavy, relativeTo: .footnote, maxScale: 1.2))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .foregroundStyle(RoomTheme.ink)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background {
+                                    Capsule()
+                                        .fill(RoomTheme.paper)
+                                        .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.75), lineWidth: 1.1))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(CraftIconBadgeButtonStyle())
+                            .accessibilityIdentifier("loftBeforeAfterShareCardButton")
+
+                        case .rendering:
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(RoomTheme.ink)
+                                Text(GameStrings.text("beforeAfter.rendering"))
+                                    .font(RoomTheme.font(14, weight: .bold, relativeTo: .subheadline, maxScale: 1.2))
+                                    .foregroundStyle(RoomTheme.secondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                             }
-                            .foregroundStyle(RoomTheme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: 46)
                             .background {
                                 Capsule()
                                     .fill(RoomTheme.paper)
-                                    .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.75), lineWidth: 1.1))
+                                    .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.55), lineWidth: 1))
                             }
-                            .contentShape(Rectangle())
+                            .accessibilityIdentifier("loftBeforeAfterRenderingStatus")
+
+                        case .failed:
+                            Button {
+                                renderAttempt &+= 1
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(GameStrings.text("beforeAfter.renderFailedRetry"))
+                                        .font(RoomTheme.font(14.5, weight: .heavy, relativeTo: .subheadline, maxScale: 1.2))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                            }
+                            .buttonStyle(WarmButtonStyle())
+                            .accessibilityIdentifier("loftBeforeAfterRetryButton")
                         }
-                        .buttonStyle(CraftIconBadgeButtonStyle())
-                        .accessibilityIdentifier("loftBeforeAfterShareCardButton")
                     }
                     .frame(maxWidth: 390)
                 }
@@ -479,13 +525,18 @@ struct LoftBeforeAfterSheetView: View {
                         .accessibilityIdentifier("loftBeforeAfterDoneButton")
                 }
             }
-            .task(id: model.signature) {
-                guard renderedSignature != model.signature else { return }
-                if let posterUI = LoftBeforeAfterPosterCanvas.renderUIImage(model: model) {
-                    renderedPoster = Image(uiImage: posterUI)
+            .task(id: renderTaskID) {
+                if renderedSignature == model.signature, case .ready = renderState {
+                    return
                 }
-                if let cardUI = LoftBeforeAfterShareCardCanvas.renderUIImage(model: model) {
-                    renderedCard = Image(uiImage: cardUI)
+                renderState = .rendering
+                let posterUI = LoftBeforeAfterPosterCanvas.renderUIImage(model: model)
+                let cardUI = LoftBeforeAfterShareCardCanvas.renderUIImage(model: model)
+                guard !Task.isCancelled else { return }
+                if let posterUI, let cardUI {
+                    renderState = .ready(poster: Image(uiImage: posterUI), card: Image(uiImage: cardUI))
+                } else {
+                    renderState = .failed
                 }
                 renderedSignature = model.signature
             }

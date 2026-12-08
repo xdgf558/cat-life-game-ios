@@ -721,21 +721,38 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
            let lowerBound = decodedHome.inferredOutingsLowerBound() {
             decodedHome.outingsTotal = max(decodedHome.outingsTotal, lowerBound)
         }
+        festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)
+        festivalCards = try c.decodeIfPresent([FestivalID].self, forKey: .festivalCards) ?? []
+        var decodedDiary = try c.decode(DiaryAlbumState.self, forKey: .diary)
         if rawVersion < 7 {
+            let backfillAt = updatedAt
+            let hasRenovationProgress = !decodedHome.renovation.owned.isEmpty || !decodedHome.renovation.equipped.isEmpty
             let allSlotsDone = RenoSlot.allCases.allSatisfy { decodedHome.renovation.equipped[$0] != nil }
+            func backfillPhoto(_ id: String) {
+                if !decodedDiary.photos.contains(id) {
+                    decodedDiary.photos.append(id)
+                }
+                if decodedDiary.photoDates[id] == nil {
+                    decodedDiary.photoDates[id] = backfillAt
+                }
+            }
+            if hasRenovationProgress {
+                backfillPhoto(DiaryRenovation.entryPhotoID)
+            }
+            for slot in RenoSlot.allCases where decodedHome.renovation.equipped[slot] != nil {
+                if let slotPhoto = DiaryRenovation.photoID(for: slot) {
+                    backfillPhoto(slotPhoto)
+                }
+            }
             if allSlotsDone {
                 if decodedHome.renovation.completedAt == nil {
-                    decodedHome.renovation.completedAt = updatedAt
+                    decodedHome.renovation.completedAt = backfillAt
                 }
-                if decodedHome.renovation.movedInAt == nil {
-                    decodedHome.renovation.movedInAt = createdAt
-                }
+                backfillPhoto(DiaryRenovation.completedPhotoID)
             }
         }
         home = decodedHome
-        festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)
-        festivalCards = try c.decodeIfPresent([FestivalID].self, forKey: .festivalCards) ?? []
-        diary = try c.decode(DiaryAlbumState.self, forKey: .diary)
+        diary = decodedDiary
         ads = try c.decode(AdsState.self, forKey: .ads)
         settings = try c.decode(GameSettings.self, forKey: .settings)
     }
