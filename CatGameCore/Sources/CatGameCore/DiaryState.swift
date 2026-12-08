@@ -568,8 +568,8 @@ public enum TutorialStep: String, Equatable, Sendable {
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
     /// v6 adds `home.renovation` (`RenovationState`) for the Lv.9 corner attic loft & 5-step hard renovation.
-    /// Bumping from 5 → 6 ensures 1.2.0 (schema v5) rejects downgrade cleanly instead of dropping renovation progress.
-    public static let currentSchemaVersion = 6
+    /// v7 adds `movedInAt` & `completedAt` timestamps on `RenovationState` for Before/After poster dates & duration.
+    public static let currentSchemaVersion = 7
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -720,6 +720,17 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
            decodedHome.outingsTotal >= 0,
            let lowerBound = decodedHome.inferredOutingsLowerBound() {
             decodedHome.outingsTotal = max(decodedHome.outingsTotal, lowerBound)
+        }
+        if rawVersion < 7 {
+            let allSlotsDone = RenoSlot.allCases.allSatisfy { decodedHome.renovation.equipped[$0] != nil }
+            if allSlotsDone {
+                if decodedHome.renovation.completedAt == nil {
+                    decodedHome.renovation.completedAt = updatedAt
+                }
+                if decodedHome.renovation.movedInAt == nil {
+                    decodedHome.renovation.movedInAt = createdAt
+                }
+            }
         }
         home = decodedHome
         festival = try c.decodeIfPresent(FestivalProgress.self, forKey: .festival)

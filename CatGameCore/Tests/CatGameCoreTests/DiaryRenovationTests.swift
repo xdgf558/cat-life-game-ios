@@ -82,27 +82,27 @@ final class DiaryRenovationTests: XCTestCase {
         let fundedEngine = DiaryGameEngine(state: funded)
 
         let s1 = fundedEngine.buyRenovation(id: .debrisClear, now: baseNow + 3000)
-        XCTAssertEqual(s1.value, .bought(slot: .debris, id: .debrisClear, price: 260, firstForSlot: true, allCompleted: false))
+        XCTAssertEqual(s1.value, .bought(slot: .debris, id: .debrisClear, price: 260, firstForSlot: true, allCompleted: false, newPhotos: ["photo_reno_02"]))
         XCTAssertEqual(fundedEngine.state.home.renovation.equipped[.debris], .debrisClear)
         XCTAssertEqual(fundedEngine.buyRenovation(id: .debrisClear, now: baseNow + 3500).value, .failed(.alreadyOwned))
 
         let s2 = fundedEngine.buyRenovation(id: .lightRattan, now: baseNow + 4000)
-        XCTAssertEqual(s2.value, .bought(slot: .light, id: .lightRattan, price: 880, firstForSlot: true, allCompleted: false))
+        XCTAssertEqual(s2.value, .bought(slot: .light, id: .lightRattan, price: 880, firstForSlot: true, allCompleted: false, newPhotos: []))
 
         let s3 = fundedEngine.buyRenovation(id: .wallCream, now: baseNow + 5000)
-        XCTAssertEqual(s3.value, .bought(slot: .wall, id: .wallCream, price: 720, firstForSlot: true, allCompleted: false))
+        XCTAssertEqual(s3.value, .bought(slot: .wall, id: .wallCream, price: 720, firstForSlot: true, allCompleted: false, newPhotos: ["photo_reno_04"]))
 
         let s4 = fundedEngine.buyRenovation(id: .floorOak, now: baseNow + 6000)
-        XCTAssertEqual(s4.value, .bought(slot: .floor, id: .floorOak, price: 680, firstForSlot: true, allCompleted: false))
+        XCTAssertEqual(s4.value, .bought(slot: .floor, id: .floorOak, price: 680, firstForSlot: true, allCompleted: false, newPhotos: ["photo_reno_03"]))
 
         let s5 = fundedEngine.buyRenovation(id: .winSunlight, now: baseNow + 7000)
-        XCTAssertEqual(s5.value, .bought(slot: .window, id: .winSunlight, price: 1_100, firstForSlot: true, allCompleted: true))
+        XCTAssertEqual(s5.value, .bought(slot: .window, id: .winSunlight, price: 1_100, firstForSlot: true, allCompleted: true, newPhotos: ["photo_reno_05", "photo_reno_06"]))
         XCTAssertEqual(DiaryRenovation.progress(fundedEngine.state).done, 5)
         XCTAssertEqual(fundedEngine.state.coins, 12_170 - 3_640)
 
         // Buying a second style in an already-completed slot marks firstForSlot = false and allCompleted = false, and auto-equips it
         let s6 = fundedEngine.buyRenovation(id: .floorHerringbone, now: baseNow + 8000)
-        XCTAssertEqual(s6.value, .bought(slot: .floor, id: .floorHerringbone, price: 920, firstForSlot: false, allCompleted: false))
+        XCTAssertEqual(s6.value, .bought(slot: .floor, id: .floorHerringbone, price: 920, firstForSlot: false, allCompleted: false, newPhotos: []))
         XCTAssertEqual(fundedEngine.state.home.renovation.equipped[.floor], .floorHerringbone)
 
         // Equipping an owned style is free; equipping an unowned style fails
@@ -330,5 +330,72 @@ final class DiaryRenovationTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(boostedRare, baseRare + 40, "15% rare boost should measurably raise rare/legend treasure drops")
+    }
+
+    // MARK: - PR C: Loft Photos, Milestone & v6 -> v7 Migration Tests
+
+    func testLoftPhotosTriggerInOrderAndStayIsolatedFromCore36AndAlbum() {
+        let engine = DiaryGameEngine(state: stateAtLevel(9, coins: 15_000))
+        let day1 = baseNow + 1_000
+        let day5 = day1 + 4 * DayClock.dayMs
+
+        // Entering loft captures photo_reno_01 and sets movedInAt once
+        let entry1 = engine.enterLoft(now: day1)
+        XCTAssertEqual(entry1.value, "photo_reno_01")
+        XCTAssertEqual(engine.state.home.renovation.movedInAt, day1)
+        XCTAssertNil(engine.enterLoft(now: day1 + 5_000).value)
+
+        // Completing 5 slots in canonical order triggers photo_reno_02..06
+        _ = engine.buyRenovation(id: .debrisClear, now: day1 + 10_000)
+        _ = engine.buyRenovation(id: .floorOak, now: day1 + 20_000)
+        _ = engine.buyRenovation(id: .wallMint, now: day1 + 30_000)
+        _ = engine.buyRenovation(id: .winArch, now: day1 + 40_000)
+        XCTAssertFalse(DiaryMilestones.reached(engine.state, now: day5).contains(.loftDone))
+
+        let final = engine.buyRenovation(id: .lightRattan, now: day5)
+        if case .bought(_, _, _, _, let allDone, let newPhotos) = final.value {
+            XCTAssertTrue(allDone)
+            XCTAssertEqual(newPhotos, ["photo_reno_06"])
+        } else {
+            XCTFail("Expected final renovation purchase to succeed")
+        }
+
+        XCTAssertEqual(engine.state.home.renovation.completedAt, day5)
+        XCTAssertEqual(DiaryRenovation.renovationDays(engine.state, now: day5), 5)
+        XCTAssertTrue(DiaryMilestones.reached(engine.state, now: day5).contains(.loftDone))
+
+        for def in DiaryCatalog.renovationPhotos {
+            XCTAssertTrue(engine.state.diary.photos.contains(def.id), "Expected \(def.id) to be collected")
+        }
+        // Core 36 diary progress and Treasure Album lock MUST be 100% isolated from the 6 loft photos
+        XCTAssertEqual(DiaryHome.photoProgress(engine.state).got, 0)
+        XCTAssertEqual(DiaryHome.photoProgress(engine.state).total, 36)
+        XCTAssertFalse(DiaryAlbum.isOpen(engine.state))
+    }
+
+    func testSchemaV6CompletedRenovationMigratesToV7WithBackfilledTimestamps() throws {
+        var state = stateAtLevel(9, coins: 15_000)
+        _ = DiaryRenovation.buy(&state, id: .debrisClear, now: baseNow)
+        _ = DiaryRenovation.buy(&state, id: .floorOak, now: baseNow)
+        _ = DiaryRenovation.buy(&state, id: .wallCream, now: baseNow)
+        _ = DiaryRenovation.buy(&state, id: .winSunlight, now: baseNow)
+        _ = DiaryRenovation.buy(&state, id: .lightRattan, now: baseNow)
+
+        let encoded = try JSONEncoder().encode(state)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        obj["schemaVersion"] = 6
+        var homeObj = try XCTUnwrap(obj["home"] as? [String: Any])
+        var renoObj = try XCTUnwrap(homeObj["renovation"] as? [String: Any])
+        renoObj.removeValue(forKey: "movedInAt")
+        renoObj.removeValue(forKey: "completedAt")
+        homeObj["renovation"] = renoObj
+        obj["home"] = homeObj
+
+        let v6Data = try JSONSerialization.data(withJSONObject: obj)
+        let migrated = try JSONDecoder().decode(DiaryGameState.self, from: v6Data)
+        XCTAssertEqual(migrated.schemaVersion, DiaryGameState.currentSchemaVersion)
+        XCTAssertEqual(migrated.home.renovation.completedAt, migrated.updatedAt)
+        XCTAssertEqual(migrated.home.renovation.movedInAt, migrated.createdAt)
+        XCTAssertTrue(migrated.isValid)
     }
 }

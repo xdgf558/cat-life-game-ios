@@ -344,10 +344,20 @@ public final class DiaryGameEngine {
         }
     }
 
+    public func enterLoft(now: Int64) -> EngineCommandOutput<String?> {
+        run(now: now) { events in
+            let captured = DiaryRenovation.enterLoft(&state, now: now, balance: balance)
+            if let captured {
+                events.append(.photoTaken(cat: .primary, photoID: captured))
+            }
+            return captured
+        }
+    }
+
     public func buyRenovation(id: RenoStyleID, equip: Bool = true, now: Int64) -> EngineCommandOutput<BuyRenovationResult> {
         run(now: now) { events in
-            let result = DiaryRenovation.buy(&state, id: id, equip: equip, balance: balance)
-            if case .bought(let slot, let styleID, let price, let firstForSlot, let allCompleted) = result {
+            let result = DiaryRenovation.buy(&state, id: id, equip: equip, now: now, balance: balance)
+            if case .bought(let slot, let styleID, let price, let firstForSlot, let allCompleted, let newPhotos) = result {
                 events.append(.renovationBought(
                     slot: slot,
                     id: styleID,
@@ -355,6 +365,9 @@ public final class DiaryGameEngine {
                     firstForSlot: firstForSlot,
                     allCompleted: allCompleted
                 ))
+                for photoID in newPhotos {
+                    events.append(.photoTaken(cat: .primary, photoID: photoID))
+                }
             }
             return result
         }

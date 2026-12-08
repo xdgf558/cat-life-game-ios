@@ -54,7 +54,7 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertEqual(zhKeys, zhtKeys, "Traditional Chinese keys must match Simplified Chinese")
         XCTAssertEqual(zhKeys, enKeys, "English keys must match Simplified Chinese")
 
-        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 92)
+        XCTAssertEqual(DiaryCatalog.allPhotoIDs.count, 98)
         for photoID in DiaryCatalog.allPhotoIDs {
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).title"], photoID)
             XCTAssertNotNil(GameStrings.chinese["photo.\(photoID).caption"], photoID)
