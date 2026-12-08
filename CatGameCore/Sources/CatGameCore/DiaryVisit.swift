@@ -324,6 +324,7 @@ public enum DiaryVisit {
         case .bedroom: "b"
         case .entrance: "e"
         case .balcony: "y"
+        case .loft: "t"
         }
     }
 
@@ -333,6 +334,7 @@ public enum DiaryVisit {
         case "b": .bedroom
         case "e": .entrance
         case "y": .balcony
+        case "t": .loft
         default: nil
         }
     }

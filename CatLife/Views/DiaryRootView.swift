@@ -166,6 +166,8 @@ struct DiaryRootView: View {
                 CatRenameSheetView(store: store, initialCat: catID)
             case .roomCard:
                 RoomCardShareSheetView(store: store)
+            case .renovation:
+                RenovationSheetView(store: store)
             }
         }
         .task {
@@ -242,6 +244,13 @@ struct DiaryRootView: View {
             LevelUpOverlayView(item: levelUp) {
                 store.dismissCurrentLevelUpModal()
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .zIndex(20)
+        } else if store.shouldShowLoftInviteOverlay {
+            LoftInviteOverlayView(
+                onGoNow: { store.dismissLoftInvite(enterLoft: true) },
+                onLater: { store.dismissLoftInvite(enterLoft: false) }
+            )
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
             .zIndex(20)
         } else if let offer = store.activeAdOffer {

@@ -69,7 +69,7 @@ final class DiaryVisitTests: XCTestCase {
             ["v": "1", "t": "h", "k": "a1b2c3d4", "rm": "l", "lv": "abc", "p": "10"], // non-int lv
             ["v": "1", "t": "h", "k": "a1b2c3d4", "rm": "l", "lv": "5", "p": "1.5"], // float p
             ["v": "1", "t": "h", "k": "a1b2c3d4", "rm": "l", "r": "BAD!", "lv": "5", "p": "10"], // invalid base36
-            ["v": "1", "t": "h", "k": "a1b2c3d4", "rm": "l", "r": "1-2-3-4-5", "lv": "5", "p": "10"], // too many rooms
+            ["v": "1", "t": "h", "k": "a1b2c3d4", "rm": "l", "r": "1-2-3-4-5-6", "lv": "5", "p": "10"], // too many rooms
         ]
         for q in invalidQueries {
             XCTAssertNil(DiaryVisit.decode(query: q), "Expected nil for invalid query: \(q)")
@@ -108,6 +108,7 @@ final class DiaryVisitTests: XCTestCase {
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 1, photos: 0).availableRooms, [.livingroom])
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 3, photos: 0).availableRooms, [.livingroom, .bedroom])
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 6, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance])
-        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 10, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 8, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
+        XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 10, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony, .loft])
     }
 }

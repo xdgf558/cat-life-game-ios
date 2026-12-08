@@ -186,6 +186,7 @@ extension RoomID {
         case .bedroom: CatSpot(x: 0.46, y: 0.69)
         case .entrance: CatSpot(x: 0.48, y: 0.69)
         case .balcony: CatSpot(x: 0.48, y: 0.69)
+        case .loft: CatSpot(x: 0.48, y: 0.69)
         }
     }
 
@@ -200,6 +201,8 @@ extension RoomID {
             [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.42, y: 0.66), CatSpot(x: 0.54, y: 0.68), CatSpot(x: 0.45, y: 0.71), CatSpot(x: 0.52, y: 0.65)]
         case .balcony:
             [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.35, y: 0.66), CatSpot(x: 0.59, y: 0.68), CatSpot(x: 0.40, y: 0.71), CatSpot(x: 0.54, y: 0.65)]
+        case .loft:
+            [CatSpot(x: 0.48, y: 0.69), CatSpot(x: 0.35, y: 0.66), CatSpot(x: 0.60, y: 0.68), CatSpot(x: 0.39, y: 0.71), CatSpot(x: 0.55, y: 0.65)]
         }
     }
 
@@ -227,6 +230,7 @@ enum ActiveSheet: Identifiable, Equatable {
     case festival
     case renameCat(CatID)
     case roomCard
+    case renovation
 
     var id: String {
         switch self {
@@ -238,6 +242,7 @@ enum ActiveSheet: Identifiable, Equatable {
         case .festival: "festival"
         case .renameCat(let catID): "rename-\(catID.rawValue)"
         case .roomCard: "roomCard"
+        case .renovation: "renovation"
         }
     }
 }
@@ -419,6 +424,8 @@ final class DiaryAppStore {
     private(set) var pendingOrderDeliveries: [PendingOrderDelivery] = []
     private(set) var pendingSkinPurchases: [PendingSkinPurchase] = []
     private(set) var pendingFurniturePurchases: [PendingFurniturePurchase] = []
+    private(set) var activeRenovationFlashSlot: RenoSlot? = nil
+    private var loftInviteDismissedThisSession = false
 
     #if DEBUG
     static let isDebugBuild = true
@@ -449,6 +456,7 @@ final class DiaryAppStore {
             isUnitTestHost
             || launchArguments.contains("-useMockAds")
             || launchArguments.contains("-uiTestMultiRoom")
+            || launchArguments.contains("-uiTestLoft")
             || launchArguments.contains("-uiTestFreshTutorial")
             || launchArguments.contains("-uiTestSmallScreenStress")
         ) {
@@ -758,7 +766,8 @@ final class DiaryAppStore {
             xiaojuPose: xjPose,
             showsXueqiu: xqHere,
             xueqiuPose: xqPose,
-            featuredFurniture: featuredFurniture
+            featuredFurniture: featuredFurniture,
+            renovation: room == .loft ? state.home.renovation : nil
         )
     }
 
@@ -2020,6 +2029,94 @@ final class DiaryAppStore {
             syncStateAndApply(events: out.events, save: true)
             audio.play(.tap, userInitiated: true)
             notices.show(GameStrings.format("shop.skinAppliedNotice", GameStrings.roomSkinName(skin)))
+        }
+    }
+
+    // MARK: - Loft Hard Renovation (v1.3 PR A)
+
+    var isLoftUnlocked: Bool {
+        DiaryRenovation.isLoftUnlocked(state, balance: engine.balance)
+    }
+
+    var renovationProgress: (done: Int, total: Int) {
+        DiaryRenovation.progress(state)
+    }
+
+    var shouldShowLoftInviteOverlay: Bool {
+        hasEntered
+            && overlaysReady
+            && activeScreen == .home
+            && activeVisitSession == nil
+            && pendingReplyNote == nil
+            && !loftInviteDismissedThisSession
+            && DiaryRenovation.shouldShowLoftInvite(state, balance: engine.balance)
+    }
+
+    func openRenovationSheet() {
+        guard isLoftUnlocked else { return }
+        if isDecorating {
+            exitDecorateMode()
+        }
+        activeSheet = .renovation
+    }
+
+    func dismissLoftInvite(enterLoft: Bool) {
+        loftInviteDismissedThisSession = true
+        let out = engine.markLoftInviteSeen(now: nowMs)
+        syncStateAndApply(events: out.events, save: true)
+        if enterLoft && isLoftUnlocked {
+            selectRoom(.loft)
+        }
+    }
+
+    func buyRenovation(_ id: RenoStyleID) {
+        let out = engine.buyRenovation(id: id, now: nowMs)
+        guard case .bought(let slot, let styleID, _, _, let allCompleted) = out.value else { return }
+        syncStateAndApply(events: out.events, save: true)
+        if activeSheet == .renovation {
+            activeSheet = nil
+        }
+        if activeRoom != .loft && isLoftUnlocked {
+            selectRoom(.loft)
+        }
+        triggerRenovationFlash(slot: slot)
+        audio.play(allCompleted ? .levelUp : .purchase, userInitiated: true)
+        if allCompleted {
+            notices.show(GameStrings.text("reno.allCompletedNotice"))
+        } else {
+            notices.show(GameStrings.format("reno.boughtNotice", GameStrings.renoStyleName(styleID)))
+        }
+        if sceneLight != .night, isXiaojuInRoom(.loft) {
+            showBubble(key: "reno.reaction.\(slot.rawValue)", for: .xiaoju)
+            transientCatPose = .happy
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(1_200))
+                if self?.transientCatPose == .happy {
+                    self?.transientCatPose = nil
+                }
+            }
+        }
+    }
+
+    func equipRenovation(_ id: RenoStyleID) {
+        let out = engine.equipRenovation(id: id, now: nowMs)
+        guard case .equipped(let slot, let styleID) = out.value else { return }
+        syncStateAndApply(events: out.events, save: true)
+        if activeRoom == .loft {
+            triggerRenovationFlash(slot: slot)
+        }
+        audio.play(.tap, userInitiated: true)
+        notices.show(GameStrings.format("reno.equippedNotice", GameStrings.renoStyleName(styleID)))
+    }
+
+    private func triggerRenovationFlash(slot: RenoSlot) {
+        activeRenovationFlashSlot = nil
+        activeRenovationFlashSlot = slot
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(680))
+            if self?.activeRenovationFlashSlot == slot {
+                self?.activeRenovationFlashSlot = nil
+            }
         }
     }
 
@@ -4149,6 +4246,47 @@ extension DiaryAppStore {
         initial.home.toys = [OwnedToy(item: MergeItem(chain: .cloth, level: 3), usesLeft: 3)]
 
         let defaults = UserDefaults(suiteName: "CatLife.UITest.\(UUID().uuidString)") ?? .standard
+        let store = DiaryAppStore(
+            repository: InMemoryUITestRepository(initialState: initial, now: now),
+            adService: MockRewardedAdService(),
+            clock: Date.init,
+            calendar: dayCal,
+            userDefaults: defaults
+        )
+        store.forcedXueqiuHangout = .follow
+        return store
+    }
+
+    static func makeUITestLoftStore(language: GameLanguage? = nil) -> DiaryAppStore {
+        let now = Date()
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let utcHour = utc.component(.hour, from: now)
+        var dayCal = Calendar(identifier: .gregorian)
+        dayCal.timeZone = TimeZone(secondsFromGMT: (12 - utcHour) * 3600) ?? .current
+
+        let nowMs = DayClock.epochMs(now)
+        var initial = DiaryGameState.fresh(now: nowMs, calendar: dayCal)
+        initial.settings.language = language
+        initial.tutorialActive = false
+        initial.primaryCat.level = 9
+        initial.primaryCat.satiety = 92
+        initial.primaryCat.mood = 88
+        var xq = DiaryCatState(id: .xueqiu, now: nowMs)
+        xq.level = 5
+        xq.satiety = 90
+        xq.mood = 88
+        initial.cats[.xueqiu] = xq
+        initial.coins = 5_000
+        initial.home.furnitureOwned = [.windowCushion, .sofaCover, .catBed]
+        initial.home.layout = [
+            PlacedFurniture(id: .sofaCover, room: .livingroom, x: 0.72, bottom: 0.62, flip: false),
+        ]
+        for photo in DiaryCatalog.photos.filter({ $0.category == .daily }) {
+            initial.addPhoto(photo.id, now: nowMs)
+        }
+        initial.addPhoto("photo_furn_sofa_cover", now: nowMs)
+        let defaults = UserDefaults(suiteName: "CatLife.UITestLoft.\(UUID().uuidString)") ?? .standard
         let store = DiaryAppStore(
             repository: InMemoryUITestRepository(initialState: initial, now: now),
             adService: MockRewardedAdService(),

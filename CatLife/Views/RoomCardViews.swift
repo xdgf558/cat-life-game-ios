@@ -20,6 +20,7 @@ enum RoomStageSkinMath {
         case .bedroom: (0.20, 0.25, 0.18)
         case .entrance: (0.46, 0.36, 0.16)
         case .balcony: (0.36, 0.47, 0.18)
+        case .loft: (0.18, 0.38, 0.16)
         }
     }
 
@@ -67,6 +68,7 @@ struct RoomStageSnapshotData: Equatable {
     let showsXueqiu: Bool
     let xueqiuPose: CatHomePose
     var featuredFurniture: FurnitureID? = nil
+    var renovation: RenovationState? = nil
 }
 
 /// Reusable static/interactive room canvas renderer shared by `HomeRoomCardPosterView` (M3) and `VisitorOverlayView` (M4).
@@ -217,6 +219,14 @@ struct RoomStageSnapshotView: View {
                     .resizable()
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
+
+                if data.room == .loft {
+                    LoftRoomLayersView(
+                        renovation: data.renovation ?? .empty,
+                        light: data.light,
+                        frame: frame
+                    )
+                }
 
                 if let tint = RoomStageSkinMath.tintColor(data.activeSkin) {
                     tint
