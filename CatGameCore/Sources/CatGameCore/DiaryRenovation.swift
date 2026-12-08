@@ -261,6 +261,7 @@ public enum DiaryRenovation {
     public static func buy(
         _ state: inout DiaryGameState,
         id: RenoStyleID,
+        equip: Bool = true,
         balance: DiaryBalance = .default
     ) -> BuyRenovationResult {
         if let failure = canBuy(state, id: id, balance: balance) {
@@ -271,7 +272,9 @@ public enum DiaryRenovation {
         let wasCompleted = isAllCompleted(state)
         state.coins -= def.price
         state.home.renovation.owned.append(id)
-        state.home.renovation.equipped[def.slot] = id
+        if equip || firstForSlot {
+            state.home.renovation.equipped[def.slot] = id
+        }
         state.home.renovation.inviteSeen = true
         let allCompleted = !wasCompleted && isAllCompleted(state)
         return .bought(

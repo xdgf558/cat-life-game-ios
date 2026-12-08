@@ -158,6 +158,7 @@ extension GameStrings {
         "reno.state.equipped": "Active",
         "reno.state.cleared": "Cleared",
         "reno.boughtNotice": "Loft refreshed! Installed %@",
+        "reno.purchasedOnlyNotice": "Purchased %@ — equip anytime in Loft Makeover",
         "reno.equippedNotice": "Switched to %@",
         "reno.allCompletedNotice": "All 5 renovation steps complete—the loft is now a cozy new home!",
         "reno.invite.title": "Corner Attic Loft · New Keys",

@@ -312,6 +312,8 @@ struct PendingFurniturePurchase: Equatable {
 struct PendingRenovationPurchase: Equatable {
     let styleID: RenoStyleID
     let quotedPrice: Int
+    let slotSelectionRevision: Int
+    let roomNavigationRevision: Int
 }
 
 enum PurchaseButtonStatus: Equatable {
@@ -541,6 +543,8 @@ final class DiaryAppStore {
     @ObservationIgnored private var expiredWishGuardGoal: WishGoal?
     @ObservationIgnored private var stateGeneration = 0
     @ObservationIgnored private var skinSelectionRevision = 0
+    @ObservationIgnored private var renovationSlotSelectionRevision: [RenoSlot: Int] = [:]
+    @ObservationIgnored private var roomNavigationRevision = 0
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var poseTask: Task<Void, Never>?
@@ -2116,13 +2120,24 @@ final class DiaryAppStore {
             return
         }
         // Persist renovation purchase before mutating coins/ownership/equipped or showing success feedback.
-        pendingRenovationPurchases.append(PendingRenovationPurchase(styleID: id, quotedPrice: price))
+        let slot = id.slot
+        renovationSlotSelectionRevision[slot, default: 0] &+= 1
+        let slotRevision = renovationSlotSelectionRevision[slot, default: 0]
+        pendingRenovationPurchases.append(
+            PendingRenovationPurchase(
+                styleID: id,
+                quotedPrice: price,
+                slotSelectionRevision: slotRevision,
+                roomNavigationRevision: roomNavigationRevision
+            )
+        )
         scheduleSave(force: true, resetBackoff: true)
     }
 
     func equipRenovation(_ id: RenoStyleID) {
         let out = engine.equipRenovation(id: id, now: nowMs)
         guard case .equipped(let slot, let styleID) = out.value else { return }
+        renovationSlotSelectionRevision[slot, default: 0] &+= 1
         syncStateAndApply(events: out.events, save: true)
         if activeRoom == .loft {
             triggerRenovationFlash(slot: slot)
@@ -2621,6 +2636,8 @@ final class DiaryAppStore {
         userDefaults.removeObject(forKey: seenDayMilestonesStorageKey(for: previousCreatedAt))
         stateGeneration &+= 1
         skinSelectionRevision &+= 1
+        renovationSlotSelectionRevision.removeAll()
+        roomNavigationRevision &+= 1
         pendingOrderDeliveries.removeAll()
         pendingSkinPurchases.removeAll()
         pendingFurniturePurchases.removeAll()
@@ -3279,17 +3296,25 @@ final class DiaryAppStore {
                         let hadPendingWrite = self.saveNeedsWrite
                         self.saveNeedsWrite = false
                         let baseState = self.state
+                        let slot = renoPurchase.styleID.slot
+                        let shouldEquipAtSave = renoPurchase.slotSelectionRevision == self.renovationSlotSelectionRevision[slot, default: 0]
                         let candidateEngine = self.engine.cloned()
-                        let buyOut = candidateEngine.buyRenovation(id: renoPurchase.styleID, now: saveNowMs)
+                        let buyOut = candidateEngine.buyRenovation(
+                            id: renoPurchase.styleID,
+                            equip: shouldEquipAtSave,
+                            now: saveNowMs
+                        )
                         switch buyOut.value {
                         case .bought(let slot, let styleID, _, _, let allCompleted):
                             try await self.persist(candidateEngine.state, now: now, generation: generation)
                             guard self.stateGeneration == generation else { continue }
                             self.pendingRenovationPurchases.removeAll { $0.styleID == renoPurchase.styleID }
                             self.commitSavedRenovationPurchase(
+                                purchase: renoPurchase,
                                 slot: slot,
                                 styleID: styleID,
                                 allCompleted: allCompleted,
+                                equippedAtSave: shouldEquipAtSave,
                                 baseState: baseState,
                                 candidateEngine: candidateEngine,
                                 commitEvents: buyOut.events,
@@ -3558,17 +3583,21 @@ final class DiaryAppStore {
     }
 
     private func commitSavedRenovationPurchase(
+        purchase: PendingRenovationPurchase,
         slot: RenoSlot,
         styleID: RenoStyleID,
         allCompleted: Bool,
+        equippedAtSave: Bool,
         baseState: DiaryGameState,
         candidateEngine: DiaryGameEngine,
         commitEvents: [DiaryGameEvent],
         saveNowMs: Int64
     ) {
         let commitNowMs = max(saveNowMs, max(self.state.updatedAt, self.nowMs))
+        let shouldEquipNow = purchase.slotSelectionRevision == self.renovationSlotSelectionRevision[slot, default: 0]
+        let shouldNavigateToLoft = purchase.roomNavigationRevision == self.roomNavigationRevision
         var resolvedAllCompleted = allCompleted
-        if self.state == baseState {
+        if self.state == baseState && shouldEquipNow == equippedAtSave {
             let currentAdConfig = self.engine.adConfig
             self.engine = candidateEngine
             self.engine.adConfig = currentAdConfig
@@ -3580,26 +3609,31 @@ final class DiaryAppStore {
                 self.syncStateAndApply(events: commitEvents, save: false)
             }
         } else {
-            let liveBuy = self.engine.buyRenovation(id: styleID, now: commitNowMs)
+            let liveBuy = self.engine.buyRenovation(id: styleID, equip: shouldEquipNow, now: commitNowMs)
             guard case .bought(_, _, _, _, let liveAllCompleted) = liveBuy.value else { return }
             resolvedAllCompleted = liveAllCompleted
             self.syncStateAndApply(events: liveBuy.events, save: false)
             self.saveNeedsWrite = true
         }
-        if self.activeSheet == .renovation {
-            self.activeSheet = nil
+        if shouldNavigateToLoft {
+            if self.activeSheet == .renovation {
+                self.activeSheet = nil
+            }
+            if self.activeRoom != .loft && self.isLoftUnlocked {
+                self.selectRoom(.loft)
+            }
         }
-        if self.activeRoom != .loft && self.isLoftUnlocked {
-            self.selectRoom(.loft)
+        if shouldEquipNow && self.activeRoom == .loft {
+            self.triggerRenovationFlash(slot: slot)
         }
-        self.triggerRenovationFlash(slot: slot)
         self.audio.play(resolvedAllCompleted ? .levelUp : .purchase, userInitiated: true)
         if resolvedAllCompleted {
             self.notices.show(GameStrings.text("reno.allCompletedNotice"))
         } else {
-            self.notices.show(GameStrings.format("reno.boughtNotice", GameStrings.renoStyleName(styleID)))
+            let noticeKey = shouldEquipNow ? "reno.boughtNotice" : "reno.purchasedOnlyNotice"
+            self.notices.show(GameStrings.format(noticeKey, GameStrings.renoStyleName(styleID)))
         }
-        if self.sceneLight != .night, self.isXiaojuInRoom(.loft) {
+        if shouldEquipNow, self.activeRoom == .loft, self.sceneLight != .night, self.isXiaojuInRoom(.loft) {
             self.showBubble(key: "reno.reaction.\(slot.rawValue)", for: .xiaoju)
             self.transientCatPose = .happy
             Task { @MainActor [weak self] in
@@ -4036,6 +4070,7 @@ final class DiaryAppStore {
         let xueqiuCanFollow = hasXueqiu && xueqiuHangout == .follow && xueqiuStayRoom == nil
 
         activeRoom = room
+        roomNavigationRevision &+= 1
         if playTapAudio {
             audio.play(.tap, userInitiated: true)
         }

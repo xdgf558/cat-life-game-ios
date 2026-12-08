@@ -344,9 +344,9 @@ public final class DiaryGameEngine {
         }
     }
 
-    public func buyRenovation(id: RenoStyleID, now: Int64) -> EngineCommandOutput<BuyRenovationResult> {
+    public func buyRenovation(id: RenoStyleID, equip: Bool = true, now: Int64) -> EngineCommandOutput<BuyRenovationResult> {
         run(now: now) { events in
-            let result = DiaryRenovation.buy(&state, id: id, balance: balance)
+            let result = DiaryRenovation.buy(&state, id: id, equip: equip, balance: balance)
             if case .bought(let slot, let styleID, let price, let firstForSlot, let allCompleted) = result {
                 events.append(.renovationBought(
                     slot: slot,
