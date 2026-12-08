@@ -19,6 +19,8 @@ struct CatLifeApp: App {
             DiaryAppStore.makeUITestFreshTutorialStore(english: uiTestLanguage == .english)
         } else if args.contains("-uiTestSmallScreenStress") {
             DiaryAppStore.makeUITestSmallScreenStressStore()
+        } else if args.contains("-uiTestLoft") {
+            DiaryAppStore.makeUITestLoftStore(language: uiTestLanguage)
         } else if args.contains("-uiTestMultiRoom") {
             DiaryAppStore.makeUITestMultiRoomStore(language: uiTestLanguage)
         } else {

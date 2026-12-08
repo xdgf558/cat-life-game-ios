@@ -5600,8 +5600,8 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTAssertFalse(coldVisitor.hasEntered, "Cold-launched visitor mode must not trigger enterDiary() while visiting")
             XCTAssertNotNil(coldVisitor.activeVisitSession)
             XCTAssertEqual(coldVisitor.activeVisitSession?.selectedRoom, .livingroom)
-            // Host A is Lv.8 -> all 4 rooms (Living Room, Bedroom, empty Entrance, empty Balcony) are unlocked and switchable!
-            XCTAssertEqual(coldVisitor.activeVisitSession?.card.homeSnapshot.availableRooms, RoomID.allCases)
+            // Host A is Lv.8 -> all 4 pre-loft rooms (Living Room, Bedroom, empty Entrance, empty Balcony) are unlocked and switchable!
+            XCTAssertEqual(coldVisitor.activeVisitSession?.card.homeSnapshot.availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
             XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Cold visit must NOT create save file on disk")
 
             for tap in 1...10 {

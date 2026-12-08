@@ -55,6 +55,10 @@ public enum DiaryLayout {
         case (.balcony, .flat): return RoomBounds(minX: 0.14, maxX: 0.86, minY: 0.64, maxY: 0.88)
         case (.balcony, .floor): return RoomBounds(minX: 0.06, maxX: 0.92, minY: 0.58, maxY: 0.88)
         case (.balcony, .wall): return RoomBounds(minX: 0.20, maxX: 0.80, minY: 0.22, maxY: 0.52)
+
+        case (.loft, .flat): return RoomBounds(minX: 0.14, maxX: 0.86, minY: 0.60, maxY: 0.88)
+        case (.loft, .floor): return RoomBounds(minX: 0.06, maxX: 0.92, minY: 0.56, maxY: 0.88)
+        case (.loft, .wall): return RoomBounds(minX: 0.10, maxX: 0.90, minY: 0.22, maxY: 0.52)
         }
     }
 

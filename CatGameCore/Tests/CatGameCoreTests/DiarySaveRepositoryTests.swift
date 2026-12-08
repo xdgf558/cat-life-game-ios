@@ -314,7 +314,7 @@ final class DiarySaveRepositoryTests: XCTestCase {
 
         // 2. Existing 1.1.0 (schemaVersion == 4) save without `customName` migrates losslessly to schemaVersion == 5,
         //    and persists schemaVersion == 5 (> 4) so downgrading to 1.1.0 cannot silently drop `customName`.
-        XCTAssertEqual(DiaryGameState.currentSchemaVersion, 5)
+        XCTAssertGreaterThanOrEqual(DiaryGameState.currentSchemaVersion, 5)
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
         let nowMs = DayClock.epochMs(t0)
         let fresh = DiaryGameState.fresh(now: nowMs)
@@ -352,7 +352,7 @@ final class DiarySaveRepositoryTests: XCTestCase {
         try await repo.save(withBoth, now: t0.addingTimeInterval(600))
 
         let savedDiskJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: repo.saveURL)) as? [String: Any])
-        XCTAssertEqual(savedDiskJSON["schemaVersion"] as? Int, 5)
+        XCTAssertEqual(savedDiskJSON["schemaVersion"] as? Int, DiaryGameState.currentSchemaVersion)
 
         let reloaded = try await DiarySaveRepository(directory: dir).loadOrCreate(now: t0.addingTimeInterval(900))
         XCTAssertEqual(reloaded.primaryCat.customName, "橘座大人")

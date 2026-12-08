@@ -465,6 +465,60 @@ final class CatLifeUITests: XCTestCase {
     }
 
     @MainActor
+    func testLoftInviteAndFiveStepRenovationFlow() {
+        let lang = UITestLanguage.active()
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestLoft", "-uiTestLanguage", lang.rawValue]
+        app.launch()
+
+        let enter = app.buttons["coverEnterButton"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 10))
+        enterFromCover(app, enterButton: enter)
+
+        let keepPhoto = app.buttons["photoKeepButton"]
+        for _ in 0..<2 where keepPhoto.waitForExistence(timeout: 1.2) {
+            keepPhoto.tap()
+        }
+
+        // Lv.9 Loft key invitation card appears on Home entry
+        let goNow = app.buttons["loftInviteGoNowButton"]
+        XCTAssertTrue(goNow.waitForExistence(timeout: 5), "Lv.9 player should receive the Loft Key invite card")
+        attachScreenshot(named: "11a-Loft-Invite")
+        goNow.tap()
+
+        // Inside raw loft: Renovate button is visible alongside Decorate
+        let renovateBtn = app.buttons["homeRenovateButton"]
+        XCTAssertTrue(renovateBtn.waitForExistence(timeout: 5))
+        attachScreenshot(named: "11b-Loft-Raw")
+
+        // Open Renovation sheet & inspect initial locked-until-debris-cleared state
+        renovateBtn.tap()
+        let clearBtn = app.buttons["renoBuy_debris_clear"]
+        XCTAssertTrue(clearBtn.waitForExistence(timeout: 4))
+        attachScreenshot(named: "11c-Renovation-Sheet")
+
+        // Step 1: Clear moving boxes -> sheet auto-closes and room updates
+        let doneBtn = app.buttons["renovationDoneButton"]
+        clearBtn.tap()
+        XCTAssertTrue(doneBtn.waitForNonExistence(timeout: 4), "Renovation sheet should auto-dismiss after clearing boxes")
+
+        // Steps 2-5: Install floor, wall, window, light (checking full 5-step visual transformation)
+        for styleID in ["floor_oak", "wall_mint", "win_arch", "light_rattan"] {
+            renovateBtn.tap()
+            XCTAssertTrue(doneBtn.waitForExistence(timeout: 4))
+            let buyBtn = app.buttons["renoBuy_\(styleID)"]
+            for _ in 0..<6 where !buyBtn.exists || !buyBtn.isHittable {
+                app.swipeUp()
+            }
+            XCTAssertTrue(buyBtn.waitForExistence(timeout: 3), "Expected buy button for \(styleID)")
+            buyBtn.tap()
+            XCTAssertTrue(doneBtn.waitForNonExistence(timeout: 4), "Renovation sheet should auto-dismiss after buying \(styleID)")
+        }
+        sleep(1)
+        attachScreenshot(named: "11d-Loft-Renovated")
+    }
+
+    @MainActor
     private func enterFromCover(_ app: XCUIApplication, enterButton: XCUIElement) {
         enterButton.tap()
         if enterButton.waitForExistence(timeout: 0.8) {
