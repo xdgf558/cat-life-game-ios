@@ -33,7 +33,8 @@ struct VisitorOverlayView: View {
             xiaojuStage: stage,
             xiaojuPose: catPose,
             showsXueqiu: showsXueqiu,
-            xueqiuPose: xqPose
+            xueqiuPose: xqPose,
+            renovation: room == .loft ? friendSnapshot.loftRenovation : nil
         )
     }
 

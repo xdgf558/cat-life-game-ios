@@ -248,7 +248,9 @@ struct RenovationSheetView: View {
     private var debrisSection: some View {
         let def = DiaryRenovation.styleDef(.debrisClear)
         let cleared = DiaryRenovation.isDebrisCleared(store.state)
+        let purchaseStatus = store.renovationPurchaseStatus(for: def.id)
         let canAfford = store.availableCoinsForPurchase >= def.price
+        let canTap = purchaseStatus == .retrySave || (purchaseStatus == .available && canAfford)
 
         return VStack(alignment: .leading, spacing: 10) {
             slotHeader(.debris, completed: cleared)
@@ -279,17 +281,25 @@ struct RenovationSheetView: View {
                         store.buyRenovation(def.id)
                     } label: {
                         HStack(spacing: 5) {
-                            AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 15, tint: canAfford ? .white : RoomTheme.gold)
-                            Text(canAfford ? "\(def.price)" : GameStrings.format("shop.shortCoins", max(0, def.price - store.availableCoinsForPurchase)))
-                                .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.15))
-                                .monospacedDigit()
-                                .lineLimit(1)
+                            if purchaseStatus == .available {
+                                AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 15, tint: canAfford ? .white : RoomTheme.gold)
+                            }
+                            Text(
+                                purchaseStatus == .saving
+                                    ? GameStrings.text("save.saving")
+                                    : (purchaseStatus == .retrySave
+                                        ? GameStrings.text("save.retryButton")
+                                        : (canAfford ? "\(def.price)" : GameStrings.format("shop.shortCoins", max(0, def.price - store.availableCoinsForPurchase))))
+                            )
+                            .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.15))
+                            .monospacedDigit()
+                            .lineLimit(1)
                         }
-                        .foregroundStyle(canAfford ? .white : RoomTheme.secondary)
+                        .foregroundStyle(canTap ? .white : RoomTheme.secondary)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 38)
                         .background {
-                            if canAfford {
+                            if canTap {
                                 LiquidGlassLensIndicator(cornerRadius: 19)
                             } else {
                                 Capsule()
@@ -301,7 +311,7 @@ struct RenovationSheetView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(CraftIconBadgeButtonStyle())
-                    .disabled(!canAfford)
+                    .disabled(!canTap)
                     .accessibilityIdentifier("renoBuy_\(def.id.rawValue)")
                 }
             }
@@ -357,8 +367,10 @@ struct RenovationSheetView: View {
     private func styleCard(_ def: RenoStyleDef, slotCompleted: Bool, debrisCleared: Bool) -> some View {
         let owned = store.state.home.renovation.owned.contains(def.id)
         let equipped = store.state.home.renovation.equipped[def.slot] == def.id
+        let purchaseStatus = store.renovationPurchaseStatus(for: def.id)
         let canAfford = store.availableCoinsForPurchase >= def.price
-        let isFirstHeroBuild = !owned && debrisCleared && !slotCompleted && canAfford
+        let canTap = purchaseStatus == .retrySave || (purchaseStatus == .available && canAfford)
+        let isFirstHeroBuild = !owned && debrisCleared && !slotCompleted && canTap
 
         return VStack(alignment: .leading, spacing: 8) {
             stylePreviewThumbnail(for: def, width: nil, height: 104)
@@ -416,19 +428,27 @@ struct RenovationSheetView: View {
                     store.buyRenovation(def.id)
                 } label: {
                     HStack(spacing: 5) {
-                        AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 15, tint: isFirstHeroBuild ? .white : RoomTheme.gold)
-                        Text(canAfford ? "\(def.price)" : GameStrings.format("shop.shortCoins", max(0, def.price - store.availableCoinsForPurchase)))
-                            .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.15))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        if purchaseStatus == .available {
+                            AssetOrSymbol(asset: "ui_coin", symbol: "dollarsign.circle.fill", size: 15, tint: isFirstHeroBuild ? .white : RoomTheme.gold)
+                        }
+                        Text(
+                            purchaseStatus == .saving
+                                ? GameStrings.text("save.saving")
+                                : (purchaseStatus == .retrySave
+                                    ? GameStrings.text("save.retryButton")
+                                    : (canAfford ? "\(def.price)" : GameStrings.format("shop.shortCoins", max(0, def.price - store.availableCoinsForPurchase))))
+                        )
+                        .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.15))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(isFirstHeroBuild ? .white : (canAfford ? RoomTheme.ink : RoomTheme.secondary))
+                    .foregroundStyle(isFirstHeroBuild ? .white : (canTap ? RoomTheme.ink : RoomTheme.secondary))
                     .frame(maxWidth: .infinity, minHeight: 38)
                     .background {
                         if isFirstHeroBuild {
                             LiquidGlassLensIndicator(cornerRadius: 19)
-                        } else if canAfford {
+                        } else if canTap {
                             Capsule()
                                 .fill(RoomTheme.warmIvory)
                                 .overlay(Capsule().strokeBorder(RoomTheme.wood.opacity(0.80), lineWidth: 1.15))
@@ -442,7 +462,7 @@ struct RenovationSheetView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(CraftIconBadgeButtonStyle())
-                .disabled(!canAfford)
+                .disabled(!canTap)
                 .accessibilityIdentifier("renoBuy_\(def.id.rawValue)")
             }
         }

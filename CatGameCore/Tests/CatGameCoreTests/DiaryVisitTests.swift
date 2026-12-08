@@ -27,10 +27,11 @@ final class DiaryVisitTests: XCTestCase {
         for photo in DiaryCatalog.photos {
             state.addPhoto(photo.id, now: 1_760_000_000_000)
         }
-        // Place EVERY single one of the 34 furniture items across all 4 rooms!
+        // Place EVERY single one of the 34 furniture items across all 4 legacy rooms!
+        let legacyRooms: [RoomID] = [.livingroom, .bedroom, .entrance, .balcony]
         state.home.furnitureOwned = FurnitureID.allCases
         state.home.layout = FurnitureID.allCases.enumerated().map { idx, id in
-            let room = RoomID.allCases[idx % RoomID.allCases.count]
+            let room = legacyRooms[idx % legacyRooms.count]
             return PlacedFurniture(id: id, room: room, x: 0.5, bottom: 0.7, flip: false)
         }
 
@@ -110,5 +111,51 @@ final class DiaryVisitTests: XCTestCase {
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 6, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance])
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 8, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
         XCTAssertEqual(HomeVisitSnapshot(initialRoom: .livingroom, level: 10, photos: 0).availableRooms, [.livingroom, .bedroom, .entrance, .balcony, .loft])
+    }
+
+    func testLoftVisitLinkPreservesV12CompatibilityAndRoundTripsLoftFurnitureAndRenovation() throws {
+        var state = DiaryGameState.fresh(now: 1_764_331_200_000)
+        state.primaryCat.level = 9
+        state.coins = 10_000
+        state.home.activeSkin = .mint
+        state.home.layout = [
+            PlacedFurniture(id: .sofaCover, room: .livingroom, x: 0.7, bottom: 0.65, flip: false),
+            PlacedFurniture(id: .catBed, room: .loft, x: 0.4, bottom: 0.7, flip: false),
+        ]
+        _ = DiaryRenovation.buy(&state, id: .debrisClear)
+        _ = DiaryRenovation.buy(&state, id: .floorOak)
+        _ = DiaryRenovation.buy(&state, id: .wallMint)
+        _ = DiaryRenovation.buy(&state, id: .winArch)
+        _ = DiaryRenovation.buy(&state, id: .lightRattan)
+
+        let snap = DiaryVisit.snapshot(of: state, initialRoom: .loft)
+        let card = VisitCard.home(from: "a1b2c3d4", home: snap)
+        let query = DiaryVisit.encodeQuery(card)
+        let url = try XCTUnwrap(DiaryVisit.universalLinkURL(for: card))
+
+        // v1.2.0 compatibility: `rm` must stay within legacy l/b/e/y and `r` must have at most 4 dash parts
+        let items = Dictionary(
+            uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+                .compactMap { item in item.value.map { (item.name, $0) } }
+        )
+        XCTAssertTrue(["l", "b", "e", "y"].contains(items["rm"] ?? ""), "rm must stay v1.2.0-compatible: \(query)")
+        XCTAssertEqual(items["xrm"], "t")
+        if let rVal = items["r"] {
+            XCTAssertLessThanOrEqual(rVal.split(separator: "-").count, 4, "r must have <= 4 segments for v1.2.0")
+        }
+        XCTAssertNotNil(items["rf"], "loft furniture must be encoded in optional rf parameter")
+        XCTAssertEqual(items["rn"], "11221", "loft renovation styles must encode compactly in rn")
+        XCTAssertLessThan(query.count, 100, "Query should remain compact for QR scanning: \(query)")
+
+        // v1.3 decode restores initialRoom = .loft, loft furniture, AND all 5 equipped renovation styles!
+        let decoded = try XCTUnwrap(DiaryVisit.decode(url: url))
+        XCTAssertEqual(decoded.homeSnapshot.initialRoom, .loft)
+        XCTAssertEqual(decoded.homeSnapshot.furniture(in: .livingroom), [.sofaCover])
+        XCTAssertEqual(decoded.homeSnapshot.furniture(in: .loft), [.catBed])
+        XCTAssertEqual(decoded.homeSnapshot.loftRenovation.equipped[.debris], .debrisClear)
+        XCTAssertEqual(decoded.homeSnapshot.loftRenovation.equipped[.floor], .floorOak)
+        XCTAssertEqual(decoded.homeSnapshot.loftRenovation.equipped[.wall], .wallMint)
+        XCTAssertEqual(decoded.homeSnapshot.loftRenovation.equipped[.window], .winArch)
+        XCTAssertEqual(decoded.homeSnapshot.loftRenovation.equipped[.light], .lightRattan)
     }
 }

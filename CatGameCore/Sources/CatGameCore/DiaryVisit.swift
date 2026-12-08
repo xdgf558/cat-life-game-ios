@@ -14,6 +14,8 @@ public struct HomeVisitSnapshot: Equatable, Sendable {
     public var level: Int
     /// Collected core diary photos clamped to `0...corePhotoTotal`.
     public var photos: Int
+    /// Host's equipped Lv.9 loft hard renovation styles (optional v1.3 extension).
+    public var loftRenovation: RenovationState
 
     public init(
         initialRoom: RoomID,
@@ -21,7 +23,8 @@ public struct HomeVisitSnapshot: Equatable, Sendable {
         hasXueqiu: Bool = false,
         roomFurniture: [RoomID: [FurnitureID]] = [:],
         level: Int,
-        photos: Int
+        photos: Int,
+        loftRenovation: RenovationState = .empty
     ) {
         self.initialRoom = initialRoom
         self.activeSkin = activeSkin
@@ -29,6 +32,7 @@ public struct HomeVisitSnapshot: Equatable, Sendable {
         self.roomFurniture = roomFurniture
         self.level = level
         self.photos = photos
+        self.loftRenovation = loftRenovation
     }
 
     public func furniture(in room: RoomID) -> [FurnitureID] {
@@ -161,11 +165,14 @@ public enum DiaryVisit {
             hasXueqiu: state.cats[.xueqiu] != nil,
             roomFurniture: grouped,
             level: clampedLevel,
-            photos: clampedPhotos
+            photos: clampedPhotos,
+            loftRenovation: state.home.renovation
         )
     }
 
     // MARK: - Encoding
+
+    private static let legacyRooms: [RoomID] = [.livingroom, .bedroom, .entrance, .balcony]
 
     public static func encodeQuery(_ card: VisitCard, balance: DiaryBalance = .default) -> String {
         var pairs: [(String, String)] = [("v", String(version))]
@@ -183,7 +190,14 @@ public enum DiaryVisit {
             home = snap
         }
 
-        pairs.append(("rm", roomCode(for: home.initialRoom)))
+        // Keep `rm` within v1.2.0's 4 legacy room codes (`l/b/e/y`) and put `.loft` in optional `xrm=t`
+        // so v1.2.0 clients still open the link cleanly instead of rejecting it as malformed.
+        if home.initialRoom == .loft {
+            pairs.append(("rm", roomCode(for: .livingroom)))
+            pairs.append(("xrm", "t"))
+        } else {
+            pairs.append(("rm", roomCode(for: home.initialRoom)))
+        }
         if let skinIdx = skinOrder.firstIndex(of: home.activeSkin), skinIdx > 0 {
             pairs.append(("sk", String(skinIdx)))
         }
@@ -191,12 +205,20 @@ public enum DiaryVisit {
             pairs.append(("xq", "1"))
         }
 
-        var roomMasks = RoomID.allCases.map { encodeFurnitureBitmask(home.furniture(in: $0)) }
+        // Keep `r` capped at v1.2.0's 4 legacy rooms; encode loft furniture in optional `rf` bitmask.
+        var roomMasks = legacyRooms.map { encodeFurnitureBitmask(home.furniture(in: $0)) }
         while roomMasks.last == 0 {
             roomMasks.removeLast()
         }
         if !roomMasks.isEmpty {
             pairs.append(("r", roomMasks.map { String($0, radix: 36) }.joined(separator: "-")))
+        }
+        let loftMask = encodeFurnitureBitmask(home.furniture(in: .loft))
+        if loftMask != 0 {
+            pairs.append(("rf", String(loftMask, radix: 36)))
+        }
+        if let renoCode = encodeLoftRenovation(home.loftRenovation) {
+            pairs.append(("rn", renoCode))
         }
 
         let clampedLv = min(balance.cat.maxLevel, max(1, home.level))
@@ -223,7 +245,11 @@ public enum DiaryVisit {
         guard query["v"] == String(version) else { return nil }
         guard let kind = query["t"], kind == "h" || kind == "r" else { return nil }
         guard let from = query["k"], isValidVisitID(from) else { return nil }
-        guard let rmRaw = query["rm"], let initialRoom = roomFromCode(rmRaw) else { return nil }
+        guard let rmRaw = query["rm"], var initialRoom = roomFromCode(rmRaw) else { return nil }
+        if let xrmRaw = query["xrm"] {
+            guard xrmRaw == "t" else { return nil }
+            initialRoom = .loft
+        }
         guard let lvRaw = query["lv"], let rawLv = parseStrictInt(lvRaw) else { return nil }
         guard let pRaw = query["p"], let rawPhotos = parseStrictInt(pRaw) else { return nil }
 
@@ -262,6 +288,24 @@ public enum DiaryVisit {
             }
         }
 
+        // Optional v1.3 loft furniture bitmask (`rf`) kept separate from legacy 4-room `r` for v1.2.0 compatibility.
+        if let loftRaw = query["rf"], !loftRaw.isEmpty {
+            guard let lowBits = parseBase36Low64Bits(loftRaw) else { return nil }
+            let items = decodeFurnitureBitmask(lowBits).filter { seen.insert($0).inserted }
+            if !items.isEmpty {
+                grouped[.loft, default: []].append(contentsOf: items)
+            }
+        }
+
+        // Optional v1.3 loft hard-renovation state (`rn`).
+        let loftRenovation: RenovationState
+        if let renoRaw = query["rn"], !renoRaw.isEmpty {
+            guard let decoded = decodeLoftRenovation(renoRaw) else { return nil }
+            loftRenovation = decoded
+        } else {
+            loftRenovation = .empty
+        }
+
         // Backward-compatible single `f` bitmask support (maps each item to its catalog default room).
         if !hasPerRoomMask, let legacyRaw = query["f"], !legacyRaw.isEmpty {
             guard let lowBits = parseBase36Low64Bits(legacyRaw) else { return nil }
@@ -277,7 +321,8 @@ public enum DiaryVisit {
             hasXueqiu: hasXueqiu,
             roomFurniture: grouped,
             level: min(balance.cat.maxLevel, max(1, rawLv)),
-            photos: min(DiaryMilestones.corePhotoTotal, max(0, rawPhotos))
+            photos: min(DiaryMilestones.corePhotoTotal, max(0, rawPhotos)),
+            loftRenovation: loftRenovation
         )
 
         if kind == "h" {
@@ -303,7 +348,7 @@ public enum DiaryVisit {
         guard isUniversalLink || isCustomScheme else { return nil }
 
         guard let items = components.queryItems, !items.isEmpty else { return nil }
-        let reservedKeys: Set<String> = ["v", "t", "k", "to", "m", "rm", "sk", "xq", "r", "f", "lv", "p"]
+        let reservedKeys: Set<String> = ["v", "t", "k", "to", "m", "rm", "xrm", "sk", "xq", "r", "rf", "rn", "f", "lv", "p"]
         var dict: [String: String] = [:]
         for item in items {
             guard let value = item.value else { continue }
@@ -337,6 +382,48 @@ public enum DiaryVisit {
         case "t": .loft
         default: nil
         }
+    }
+
+    private static let loftSlotStyles: [(slot: RenoSlot, styles: [RenoStyleID])] = [
+        (.debris, [.debrisClear]),
+        (.floor, [.floorOak, .floorHerringbone, .floorTerrazzo]),
+        (.wall, [.wallCream, .wallMint, .wallStripe]),
+        (.window, [.winSunlight, .winArch, .winSheer]),
+        (.light, [.lightRattan, .lightCloud, .lightStar]),
+    ]
+
+    private static func encodeLoftRenovation(_ renovation: RenovationState) -> String? {
+        guard !renovation.equipped.isEmpty else { return nil }
+        var chars = ""
+        chars.reserveCapacity(loftSlotStyles.count)
+        for entry in loftSlotStyles {
+            if let style = renovation.equipped[entry.slot],
+               let idx = entry.styles.firstIndex(of: style) {
+                chars.append(String(idx + 1))
+            } else {
+                chars.append("0")
+            }
+        }
+        return chars == "00000" ? nil : chars
+    }
+
+    private static func decodeLoftRenovation(_ raw: String) -> RenovationState? {
+        let bytes = Array(raw.utf8)
+        guard bytes.count == loftSlotStyles.count else { return nil }
+        var owned: [RenoStyleID] = []
+        var equipped: [RenoSlot: RenoStyleID] = [:]
+        for (i, entry) in loftSlotStyles.enumerated() {
+            let b = bytes[i]
+            guard b >= 0x30 && b <= 0x39 else { return nil }
+            let digit = Int(b - 0x30)
+            guard digit <= entry.styles.count else { return nil }
+            if digit > 0 {
+                let style = entry.styles[digit - 1]
+                owned.append(style)
+                equipped[entry.slot] = style
+            }
+        }
+        return RenovationState(owned: owned, equipped: equipped, inviteSeen: !owned.isEmpty)
     }
 
     private static func encodeFurnitureBitmask(_ ids: [FurnitureID]) -> UInt64 {

@@ -96,25 +96,26 @@ public struct RenovationState: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let rawOwned = try c.decodeIfPresent([String].self, forKey: .owned) ?? []
+        // Require core renovation fields to be present and non-null so a truncated/corrupt primary save
+        // throws and lets `DiarySaveRepository` recover the intact backup instead of silently wiping progress.
+        let rawOwned = try c.decode([String].self, forKey: .owned)
         let parsedOwned = rawOwned.compactMap(RenoStyleID.init(rawValue:))
 
         var parsedEquipped: [RenoSlot: RenoStyleID] = [:]
-        if let rawEquipped = try c.decodeIfPresent([String: String?].self, forKey: .equipped) {
-            for (slotKey, styleKey) in rawEquipped {
-                guard let slot = RenoSlot(rawValue: slotKey),
-                      let styleKey,
-                      let style = RenoStyleID(rawValue: styleKey) else {
-                    continue
-                }
-                parsedEquipped[slot] = style
+        let rawEquipped = try c.decode([String: String?].self, forKey: .equipped)
+        for (slotKey, styleKey) in rawEquipped {
+            guard let slot = RenoSlot(rawValue: slotKey),
+                  let styleKey,
+                  let style = RenoStyleID(rawValue: styleKey) else {
+                continue
             }
+            parsedEquipped[slot] = style
         }
 
         let sanitized = Self.sanitize(owned: parsedOwned, equipped: parsedEquipped)
         self.owned = sanitized.owned
         self.equipped = sanitized.equipped
-        self.inviteSeen = try c.decodeIfPresent(Bool.self, forKey: .inviteSeen) ?? false
+        self.inviteSeen = try c.decode(Bool.self, forKey: .inviteSeen)
     }
 
     public func encode(to encoder: Encoder) throws {
