@@ -671,3 +671,50 @@ struct LiquidGlassSlider: View {
         }
     }
 }
+
+// MARK: - Shared Editorial Filter Pill (Shop Room Filter & Diary Category Filter)
+
+/// Quiet Japanese-stationery filter pill shared across Shop and Diary.
+/// Active state uses crisp inverted ink-on-cream contrast so it harmonizes with the persimmon Liquid Glass tab lens above it.
+struct EditorialFilterPill: View {
+    let title: String
+    let active: Bool
+    var accessibilityIdentifier: String? = nil
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(RoomTheme.font(13, weight: .heavy, relativeTo: .footnote, maxScale: 1.2))
+                .foregroundStyle(active ? RoomTheme.cream : RoomTheme.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 34)
+                .background {
+                    Capsule()
+                        .fill(active ? RoomTheme.ink : RoomTheme.paper)
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    active
+                                        ? Color.white.opacity(colorScheme == .dark ? 0.14 : 0.22)
+                                        : RoomTheme.wood.opacity(colorScheme == .dark ? 0.55 : 0.72),
+                                    lineWidth: 1.05
+                                )
+                        }
+                        .shadow(
+                            color: .black.opacity(active ? 0.12 : 0.04),
+                            radius: active ? 4 : 2,
+                            y: active ? 2 : 1
+                        )
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(CraftIconBadgeButtonStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .modifier(OptionalAccessibilityIdentifier(id: accessibilityIdentifier))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}

@@ -147,6 +147,10 @@ extension GameStrings {
         "shop.wishlistTag": "心愿家具",
         "shop.boughtNotice": "买下了%@，小橘立刻去试用了！",
         "shop.wishlistPinned": "已将%@设为心愿家具，攒够金币就能买下",
+        "shop.collectionProgress": "已收集 %d / %d 件",
+        "shop.roomRemaining": "%@ · 还差 %d 件",
+        "shop.wishlistReady": "金币足够，现在就能带回家",
+        "shop.wishlistBuyNow": "立即购买",
 
         // Diary & Modals
         "diary.title": "小橘的日记",

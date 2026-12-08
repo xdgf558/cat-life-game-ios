@@ -138,6 +138,10 @@ extension GameStrings {
         "shop.wishlistTag": "Wishlist",
         "shop.boughtNotice": "Bought %@—Marmalade went right over to try it!",
         "shop.wishlistPinned": "Pinned %@ to your wishlist",
+        "shop.collectionProgress": "Collected %d / %d",
+        "shop.roomRemaining": "%@ · %d left",
+        "shop.wishlistReady": "Ready to bring home",
+        "shop.wishlistBuyNow": "Buy Now",
 
         "diary.title": "Cat Diary",
         "diary.daysTogether": "Day %d with Marmalade",

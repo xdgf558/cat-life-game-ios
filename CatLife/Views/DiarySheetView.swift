@@ -310,19 +310,7 @@ struct DiarySheetView: View {
     }
 
     private func filterPill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(RoomTheme.controlFont)
-                .foregroundStyle(active ? RoomTheme.rareBadgeInk : RoomTheme.ink)
-                .padding(.horizontal, 13)
-                .frame(minHeight: 34)
-                .background(active ? RoomTheme.rareBadgeFill : RoomTheme.paper, in: Capsule())
-                .overlay(Capsule().stroke(active ? .clear : RoomTheme.wood.opacity(0.75), lineWidth: 1))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        EditorialFilterPill(title: title, active: active, action: action)
     }
 
     private func lockedCard(icon: String, text: String) -> some View {
