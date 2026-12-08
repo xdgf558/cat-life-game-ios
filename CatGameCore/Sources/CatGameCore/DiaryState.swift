@@ -729,11 +729,9 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             let hasRenovationProgress = !decodedHome.renovation.owned.isEmpty || !decodedHome.renovation.equipped.isEmpty
             let allSlotsDone = RenoSlot.allCases.allSatisfy { decodedHome.renovation.equipped[$0] != nil }
             func backfillPhoto(_ id: String) {
+                // Omit `photoDates[id]` for backfilled v6 photos so unknown historical capture dates are never fabricated.
                 if !decodedDiary.photos.contains(id) {
                     decodedDiary.photos.append(id)
-                }
-                if decodedDiary.photoDates[id] == nil {
-                    decodedDiary.photoDates[id] = backfillAt
                 }
             }
             if hasRenovationProgress {

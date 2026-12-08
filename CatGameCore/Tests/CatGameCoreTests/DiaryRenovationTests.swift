@@ -404,6 +404,7 @@ final class DiaryRenovationTests: XCTestCase {
         XCTAssertNil(DiaryRenovation.renovationDays(migrated, now: baseNow))
         for def in DiaryCatalog.renovationPhotos {
             XCTAssertTrue(migrated.diary.photos.contains(def.id), "Expected v6->v7 migration to backfill \(def.id)")
+            XCTAssertNil(migrated.diary.photoDates[def.id], "Backfilled v6 photo \(def.id) must not fabricate a capture date")
         }
         XCTAssertTrue(migrated.isValid)
 
@@ -434,6 +435,9 @@ final class DiaryRenovationTests: XCTestCase {
         let v6Data = try JSONSerialization.data(withJSONObject: obj)
         var migrated = try JSONDecoder().decode(DiaryGameState.self, from: v6Data)
         XCTAssertEqual(Set(migrated.diary.photos), ["photo_reno_01", "photo_reno_02", "photo_reno_03"])
+        XCTAssertNil(migrated.diary.photoDates["photo_reno_01"])
+        XCTAssertNil(migrated.diary.photoDates["photo_reno_02"])
+        XCTAssertNil(migrated.diary.photoDates["photo_reno_03"])
         XCTAssertNil(migrated.home.renovation.movedInAt)
         XCTAssertNil(migrated.home.renovation.completedAt)
 
@@ -447,6 +451,10 @@ final class DiaryRenovationTests: XCTestCase {
         XCTAssertNil(migrated.home.renovation.movedInAt)
         XCTAssertEqual(migrated.home.renovation.completedAt, later + 3_000)
         XCTAssertNil(DiaryRenovation.renovationDays(migrated, now: later + 3_000))
+        XCTAssertNil(migrated.diary.photoDates["photo_reno_01"])
+        XCTAssertEqual(migrated.diary.photoDates["photo_reno_04"], later + 1_000)
+        XCTAssertEqual(migrated.diary.photoDates["photo_reno_05"], later + 2_000)
+        XCTAssertEqual(migrated.diary.photoDates["photo_reno_06"], later + 3_000)
         for def in DiaryCatalog.renovationPhotos {
             XCTAssertTrue(migrated.diary.photos.contains(def.id), "Expected \(def.id) after finishing remaining slots")
         }
