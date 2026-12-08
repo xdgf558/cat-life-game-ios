@@ -167,6 +167,7 @@ extension GameStrings {
         "reno.state.equipped": "使用中",
         "reno.state.cleared": "已清理",
         "reno.boughtNotice": "新阁楼焕然一新！已换上%@",
+        "reno.purchasedOnlyNotice": "已买下%@，可随时在改造清单中换上",
         "reno.equippedNotice": "已免费切换为%@",
         "reno.allCompletedNotice": "5 步硬装全部完工，小阁楼变成暖烘烘的新家啦！",
         "reno.invite.title": "街角毛坯小阁楼 · 新家钥匙",
