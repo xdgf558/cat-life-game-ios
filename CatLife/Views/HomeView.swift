@@ -48,6 +48,15 @@ struct HomeView: View {
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
 
+                    if store.activeRoom == .loft {
+                        LoftRoomLayersView(
+                            renovation: store.state.home.renovation,
+                            light: store.sceneLight,
+                            frame: frame,
+                            flashSlot: store.activeRenovationFlashSlot
+                        )
+                    }
+
                     // Room Skin subtle color tint
                     if let tint = skinTintColor(store.state.home.activeSkin) {
                         tint
@@ -1450,29 +1459,80 @@ struct HomeView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
-                    if !store.state.home.furnitureOwned.isEmpty {
+                    if store.activeRoom == .loft || !store.state.home.furnitureOwned.isEmpty {
                         Spacer(minLength: 8)
+                        renovateButton(showLabel: true)
                         decorateButton(showLabel: true)
                     }
                 }
                 HStack(spacing: 8) {
                     if store.unlockedRooms.count > 1 { roomSegmentedPill(inScrollContainer: false) }
-                    if !store.state.home.furnitureOwned.isEmpty {
+                    if store.activeRoom == .loft || !store.state.home.furnitureOwned.isEmpty {
                         Spacer(minLength: 6)
+                        renovateButton(showLabel: false)
                         decorateButton(showLabel: false)
                     }
                 }
                 HStack(spacing: 8) {
                     if store.unlockedRooms.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            roomSegmentedPill(inScrollContainer: true)
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                roomSegmentedPill(inScrollContainer: true)
+                            }
+                            .onAppear {
+                                proxy.scrollTo(store.activeRoom, anchor: .trailing)
+                            }
+                            .onChange(of: store.activeRoom) { _, newRoom in
+                                withAnimation(reduceMotion ? LiquidGlassTokens.reducedFade : LiquidGlassTokens.lensSpring) {
+                                    proxy.scrollTo(newRoom, anchor: .center)
+                                }
+                            }
                         }
                         .clipShape(Capsule())
                         .background(WarmGlassBackground(cornerRadius: 24))
                     }
+                    renovateButton(showLabel: false)
                     decorateButton(showLabel: false)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func renovateButton(showLabel: Bool) -> some View {
+        if !store.isDecorating && store.activeRoom == .loft && store.isLoftUnlocked {
+            let prog = store.renovationProgress
+            let incomplete = prog.done < prog.total
+            Button {
+                store.openRenovationSheet()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "hammer.fill")
+                        .font(.system(size: 14, weight: .bold))
+                    if showLabel {
+                        Text(GameStrings.text("home.renovate"))
+                            .font(RoomTheme.controlFont)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    if incomplete {
+                        Text("\(prog.done)/\(prog.total)")
+                            .font(RoomTheme.badgeFont)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(RoomTheme.coral, in: Capsule())
+                    }
+                }
+                .foregroundStyle(RoomTheme.coralDeep)
+                .padding(.horizontal, showLabel || incomplete ? 12 : 0)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(WarmGlassBackground(cornerRadius: 22))
+            }
+            .buttonStyle(CraftIconBadgeButtonStyle())
+            .accessibilityLabel(GameStrings.text("home.renovate"))
+            .accessibilityIdentifier("homeRenovateButton")
         }
     }
 
@@ -1541,6 +1601,7 @@ struct HomeView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .id(room)
                 .accessibilityIdentifier("roomTab_\(room.rawValue)")
             }
         }

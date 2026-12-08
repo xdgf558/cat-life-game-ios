@@ -154,6 +154,22 @@ enum GameStrings {
         text("room.\(id.rawValue)")
     }
 
+    static func renoSlotName(_ slot: RenoSlot) -> String {
+        text("reno.slot.\(slot.rawValue)")
+    }
+
+    static func renoStyleName(_ id: RenoStyleID) -> String {
+        text("reno.style.\(id.rawValue).name")
+    }
+
+    static func renoStyleDesc(_ id: RenoStyleID) -> String {
+        text("reno.style.\(id.rawValue).desc")
+    }
+
+    static func renoReaction(_ slot: RenoSlot) -> String {
+        text("reno.reaction.\(slot.rawValue)")
+    }
+
     static func photoTitle(_ id: String) -> String {
         text("photo.\(id).title")
     }

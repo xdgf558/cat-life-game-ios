@@ -215,6 +215,7 @@ public struct DiaryBalance: Equatable, Sendable {
             .init(level: 6, kind: .room(.entrance)),
             .init(level: 8, kind: .room(.balcony)),
             .init(level: 8, kind: .chain(.garden)),
+            .init(level: 9, kind: .room(.loft)),
         ],
         orders: .init(
             activeCount: 3,

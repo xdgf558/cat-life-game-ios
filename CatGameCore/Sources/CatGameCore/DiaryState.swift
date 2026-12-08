@@ -407,6 +407,8 @@ public struct HomeState: Codable, Equatable, Sendable {
     // v3 additions (decoded with safe defaults for v1/v2 saves)
     public var outingsTotal: Int
     public var storedPlacements: [PlacedFurniture]
+    // v6 additions (decoded with safe defaults for v1..v5 saves)
+    public var renovation: RenovationState
 
     public init(
         toys: [OwnedToy],
@@ -429,7 +431,8 @@ public struct HomeState: Codable, Equatable, Sendable {
         awaySatiety: Double? = nil,
         awayMood: Double? = nil,
         outingsTotal: Int = 0,
-        storedPlacements: [PlacedFurniture] = []
+        storedPlacements: [PlacedFurniture] = [],
+        renovation: RenovationState = .empty
     ) {
         self.toys = toys
         self.food = food
@@ -452,6 +455,7 @@ public struct HomeState: Codable, Equatable, Sendable {
         self.awayMood = awayMood
         self.outingsTotal = outingsTotal
         self.storedPlacements = storedPlacements
+        self.renovation = renovation
     }
 
     enum CodingKeys: String, CodingKey {
@@ -459,7 +463,7 @@ public struct HomeState: Codable, Equatable, Sendable {
         case stray, skinsOwned, activeSkin
         case basket, outing, pendingArrival, treasures, outingsToday, outingsDay, recallUsedToday
         case awaySatiety, awayMood
-        case outingsTotal, storedPlacements
+        case outingsTotal, storedPlacements, renovation
     }
 
     public init(from decoder: Decoder) throws {
@@ -484,6 +488,7 @@ public struct HomeState: Codable, Equatable, Sendable {
         awaySatiety = try c.decodeIfPresent(Double.self, forKey: .awaySatiety)
         awayMood = try c.decodeIfPresent(Double.self, forKey: .awayMood)
         storedPlacements = try c.decodeIfPresent([PlacedFurniture].self, forKey: .storedPlacements) ?? []
+        renovation = try c.decodeIfPresent(RenovationState.self, forKey: .renovation) ?? .empty
         let decodedOutingsTotal = try c.decodeIfPresent(Int.self, forKey: .outingsTotal)
         outingsTotal = decodedOutingsTotal ?? 0
         guard let inferredOutings = inferredOutingsLowerBound() else {
@@ -562,9 +567,9 @@ public enum TutorialStep: String, Equatable, Sendable {
 
 public struct DiaryGameState: Codable, Equatable, Sendable {
     public static let minimumSupportedSchemaVersion = 1
-    /// v5 adds optional per-cat `customName` on `DiaryCatState`.
-    /// Bumping from 4 → 5 ensures 1.1.0 (schema v4) throws `unsupportedSchemaVersion` instead of silently dropping `customName` on downgrade.
-    public static let currentSchemaVersion = 5
+    /// v6 adds `home.renovation` (`RenovationState`) for the Lv.9 corner attic loft & 5-step hard renovation.
+    /// Bumping from 5 → 6 ensures 1.2.0 (schema v5) rejects downgrade cleanly instead of dropping renovation progress.
+    public static let currentSchemaVersion = 6
 
     public var schemaVersion: Int
     public var createdAt: Int64
@@ -685,6 +690,15 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
                         forKey: .festivalCards,
                         in: c,
                         debugDescription: "Missing festivalCards in schemaVersion \(rawVersion)"
+                    )
+                }
+            }
+            if rawVersion >= 6 {
+                guard homeContainer.contains(.renovation), !(try homeContainer.decodeNil(forKey: .renovation)) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .home,
+                        in: c,
+                        debugDescription: "Missing renovation in schemaVersion \(rawVersion)"
                     )
                 }
             }
@@ -865,7 +879,8 @@ public struct DiaryGameState: Codable, Equatable, Sendable {
             }
         }
         guard home.skinsOwned.contains(.defaultSkin),
-              home.skinsOwned.contains(home.activeSkin) else {
+              home.skinsOwned.contains(home.activeSkin),
+              home.renovation.isValid else {
             return false
         }
         let ownedSet = Set(home.furnitureOwned)

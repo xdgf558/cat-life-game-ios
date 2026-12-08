@@ -1999,6 +1999,132 @@ final class DiaryAppStoreTests: XCTestCase {
         XCTAssertTrue(diskAfterRetry.home.furnitureOwned.contains(.winterKotatsu))
     }
 
+    func testRenovationPurchaseWaitsForSuccessfulSaveBeforeCreditingOwnershipOrToast() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        var noonComps = DateComponents()
+        noonComps.calendar = utcCal
+        noonComps.timeZone = utcCal.timeZone
+        noonComps.year = 2026
+        noonComps.month = 11
+        noonComps.day = 28
+        noonComps.hour = 12
+        let noon = try XCTUnwrap(noonComps.date)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskRepo = DiarySaveRepository(directory: dir)
+
+        let price = DiaryRenovation.styleDef(.debrisClear).price
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 9
+        initial.coins = price + 300
+        try await diskRepo.save(initial, now: noon)
+
+        let gateRepo = GatedDiskSaveRepository(backing: diskRepo)
+        let store = DiaryAppStore(
+            repository: gateRepo,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal,
+            saveRetryDelays: [.milliseconds(20), .milliseconds(30), .milliseconds(40)]
+        )
+        try await bootstrapReady(store)
+        store.activeSheet = .renovation
+        store.notices.dismiss()
+
+        // Force disk write failure when buying debrisClear
+        await gateRepo.setFailuresRemaining(10)
+        store.buyRenovation(.debrisClear)
+        try await waitUntil(timeoutMs: 1200) { store.saveError == GameStrings.text("save.writeFailedManual") && !store.isSaving }
+
+        // While write failed: coins, ownership, sheet, and toast must NOT commit prematurely!
+        XCTAssertEqual(store.state.coins, price + 300)
+        XCTAssertFalse(store.state.home.renovation.owned.contains(.debrisClear))
+        XCTAssertNil(store.notices.toast)
+        XCTAssertEqual(store.activeSheet, .renovation)
+        XCTAssertEqual(store.renovationPurchaseStatus(for: .debrisClear), .retrySave)
+        XCTAssertEqual(store.availableCoinsForPurchase, 300)
+
+        // Restore disk and retry -> commits coins, ownership, toast, and closes renovation sheet cleanly!
+        await gateRepo.setFailuresRemaining(0)
+        store.retrySaveNow()
+        try await waitUntil { store.saveError == nil && !store.isSaving && store.pendingRenovationPurchases.isEmpty }
+
+        XCTAssertEqual(store.state.coins, 300)
+        XCTAssertTrue(store.state.home.renovation.owned.contains(.debrisClear))
+        XCTAssertEqual(store.state.home.renovation.equipped[.debris], .debrisClear)
+        XCTAssertEqual(store.notices.toast, GameStrings.format("reno.boughtNotice", GameStrings.renoStyleName(.debrisClear)))
+        XCTAssertNil(store.activeSheet)
+
+        let diskAfterRetry = try await diskRepo.loadOrCreate(now: noon, calendar: utcCal)
+        XCTAssertEqual(diskAfterRetry.coins, 300)
+        XCTAssertTrue(diskAfterRetry.home.renovation.owned.contains(.debrisClear))
+    }
+
+    func testDelayedRenovationPurchasePreservesLaterFloorSelectionAndRoomNavigation() async throws {
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let noon = Date(timeIntervalSince1970: 1_764_331_200)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let diskRepo = DiarySaveRepository(directory: dir)
+
+        let price = DiaryRenovation.styleDef(.floorHerringbone).price
+        var initial = DiaryGameState.fresh(now: DayClock.epochMs(noon), calendar: utcCal)
+        initial.tutorialActive = false
+        initial.primaryCat.level = 9
+        initial.coins = price + 500
+        initial.home.renovation = RenovationState(
+            owned: [.debrisClear, .floorOak, .floorTerrazzo],
+            equipped: [.debris: .debrisClear, .floor: .floorOak],
+            inviteSeen: true
+        )
+        try await diskRepo.save(initial, now: noon)
+
+        let gateRepo = GatedDiskSaveRepository(backing: diskRepo)
+        let store = DiaryAppStore(
+            repository: gateRepo,
+            adService: MockRewardedAdService(),
+            clock: { noon },
+            calendar: utcCal
+        )
+        try await bootstrapReady(store)
+        store.selectRoom(.loft)
+        store.activeSheet = .renovation
+
+        // Pause the in-flight renovation purchase save, then switch floor and navigate to another room.
+        await gateRepo.pauseOnSaveNumber(1)
+        store.buyRenovation(.floorHerringbone)
+        try await waitUntil { await gateRepo.inFlightSaves == 1 }
+
+        store.equipRenovation(.floorTerrazzo)
+        store.activeSheet = nil
+        store.selectRoom(.bedroom)
+        store.notices.dismiss()
+        XCTAssertEqual(store.state.home.renovation.equipped[.floor], .floorTerrazzo)
+        XCTAssertEqual(store.activeRoom, .bedroom)
+
+        // Unpause the delayed save -> must credit ownership & coins WITHOUT overwriting floorTerrazzo or activeRoom!
+        await gateRepo.setPaused(false)
+        try await waitUntil { !store.isSaving && store.pendingRenovationPurchases.isEmpty }
+
+        XCTAssertEqual(store.state.coins, 500)
+        XCTAssertTrue(store.state.home.renovation.owned.contains(.floorHerringbone))
+        XCTAssertEqual(store.state.home.renovation.equipped[.floor], .floorTerrazzo)
+        XCTAssertEqual(store.activeRoom, .bedroom)
+        XCTAssertEqual(
+            store.notices.toast,
+            GameStrings.format("reno.purchasedOnlyNotice", GameStrings.renoStyleName(.floorHerringbone))
+        )
+
+        let disk = try await diskRepo.loadOrCreate(now: noon, calendar: utcCal)
+        XCTAssertTrue(disk.home.renovation.owned.contains(.floorHerringbone))
+        XCTAssertEqual(disk.home.renovation.equipped[.floor], .floorTerrazzo)
+    }
+
     func testWeekendOrderRetriedOnNextWeekendSucceedsAndKeepsNewWeekendOrder() async throws {
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
@@ -5600,8 +5726,8 @@ final class DiaryAppStoreTests: XCTestCase {
             XCTAssertFalse(coldVisitor.hasEntered, "Cold-launched visitor mode must not trigger enterDiary() while visiting")
             XCTAssertNotNil(coldVisitor.activeVisitSession)
             XCTAssertEqual(coldVisitor.activeVisitSession?.selectedRoom, .livingroom)
-            // Host A is Lv.8 -> all 4 rooms (Living Room, Bedroom, empty Entrance, empty Balcony) are unlocked and switchable!
-            XCTAssertEqual(coldVisitor.activeVisitSession?.card.homeSnapshot.availableRooms, RoomID.allCases)
+            // Host A is Lv.8 -> all 4 pre-loft rooms (Living Room, Bedroom, empty Entrance, empty Balcony) are unlocked and switchable!
+            XCTAssertEqual(coldVisitor.activeVisitSession?.card.homeSnapshot.availableRooms, [.livingroom, .bedroom, .entrance, .balcony])
             XCTAssertFalse(FileManager.default.fileExists(atPath: diskRepoB.saveURL.path), "Cold visit must NOT create save file on disk")
 
             for tap in 1...10 {

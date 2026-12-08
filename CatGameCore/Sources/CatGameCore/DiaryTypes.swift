@@ -81,6 +81,7 @@ public enum RoomID: String, Codable, CaseIterable, Hashable, Sendable {
     case bedroom
     case entrance
     case balcony
+    case loft
 
     public var backgroundBaseKey: String { "bg_home_\(rawValue)" }
 }

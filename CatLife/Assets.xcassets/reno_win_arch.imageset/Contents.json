@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "reno_win_arch.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

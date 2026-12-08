@@ -12,6 +12,8 @@ public enum DiaryGameEvent: Equatable, Sendable {
     case orderRerolled(oldID: String, order: CustomerOrder)
     case furnitureBought(furniture: FurnitureID, price: Int)
     case roomSkinApplied(skin: RoomSkinID, price: Int)
+    case renovationBought(slot: RenoSlot, id: RenoStyleID, price: Int, firstForSlot: Bool, allCompleted: Bool)
+    case renovationEquipped(slot: RenoSlot, id: RenoStyleID)
     case broughtHome(MergeItem)
     case catPlayed(cat: CatID, item: MergeItem, wornOut: Bool)
     case catFed(cat: CatID, item: MergeItem)
@@ -339,6 +341,38 @@ public final class DiaryGameEngine {
                 events.append(.roomSkinApplied(skin: skin, price: price))
             }
             return result
+        }
+    }
+
+    public func buyRenovation(id: RenoStyleID, equip: Bool = true, now: Int64) -> EngineCommandOutput<BuyRenovationResult> {
+        run(now: now) { events in
+            let result = DiaryRenovation.buy(&state, id: id, equip: equip, balance: balance)
+            if case .bought(let slot, let styleID, let price, let firstForSlot, let allCompleted) = result {
+                events.append(.renovationBought(
+                    slot: slot,
+                    id: styleID,
+                    price: price,
+                    firstForSlot: firstForSlot,
+                    allCompleted: allCompleted
+                ))
+            }
+            return result
+        }
+    }
+
+    public func equipRenovation(id: RenoStyleID, now: Int64) -> EngineCommandOutput<EquipRenovationResult> {
+        run(now: now) { events in
+            let result = DiaryRenovation.equip(&state, id: id, balance: balance)
+            if case .equipped(let slot, let styleID) = result {
+                events.append(.renovationEquipped(slot: slot, id: styleID))
+            }
+            return result
+        }
+    }
+
+    public func markLoftInviteSeen(now: Int64) -> EngineCommandOutput<Void> {
+        run(now: now) { _ in
+            state.home.renovation.inviteSeen = true
         }
     }
 
