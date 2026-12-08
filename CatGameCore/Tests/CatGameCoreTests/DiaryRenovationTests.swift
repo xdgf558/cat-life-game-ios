@@ -168,4 +168,38 @@ final class DiaryRenovationTests: XCTestCase {
         XCTAssertEqual(DiaryLayout.storeFurniture(&mutableReloaded, id: .catBed), .stored)
         XCTAssertNil(DiaryLayout.placement(of: .catBed, in: mutableReloaded))
     }
+
+    func testMissingRenovationOwnedInPrimarySaveRecoversIntactBackup() async throws {
+        var state = stateAtLevel(9, coins: 2_000)
+        _ = DiaryRenovation.buy(&state, id: .debrisClear)
+        _ = DiaryRenovation.buy(&state, id: .floorOak)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repo = DiarySaveRepository(directory: dir)
+        let t0 = Date(timeIntervalSince1970: Double(baseNow) / 1000)
+        // Two distinct saves rotate the intact renovated state into the backup file.
+        try await repo.save(state, now: t0)
+        var state2 = state
+        state2.coins += 10
+        try await repo.save(state2, now: t0.addingTimeInterval(360))
+
+        // Corrupt the primary file by removing `home.renovation.owned`.
+        let primaryURL = repo.saveURL
+        let rawData = try Data(contentsOf: primaryURL)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: rawData) as? [String: Any])
+        var homeObj = try XCTUnwrap(obj["home"] as? [String: Any])
+        var renoObj = try XCTUnwrap(homeObj["renovation"] as? [String: Any])
+        renoObj.removeValue(forKey: "owned")
+        homeObj["renovation"] = renoObj
+        obj["home"] = homeObj
+        try JSONSerialization.data(withJSONObject: obj).write(to: primaryURL, options: .atomic)
+
+        let freshRepo = DiarySaveRepository(directory: dir)
+        let recovered = try await freshRepo.loadOrCreate(now: t0.addingTimeInterval(400))
+        let disposition = await freshRepo.lastLoadDisposition
+        XCTAssertEqual(disposition, .recoveredBackup)
+        XCTAssertEqual(recovered.home.renovation.owned, [.debrisClear, .floorOak])
+        XCTAssertEqual(recovered.home.renovation.equipped[.floor], .floorOak)
+    }
 }
